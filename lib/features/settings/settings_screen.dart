@@ -1,0 +1,236 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/cassette_theme.dart';
+import '../../core/theme/cassette_tokens.dart';
+import '../../core/theme/cassette_typography.dart';
+import '../../core/theme/theme_settings.dart';
+import '../../widgets/accent_picker.dart';
+import '../../widgets/page_layout.dart';
+import '../../widgets/section_header.dart';
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  static const _legalNotice =
+      'MediaBrah is for personal use with content you own, have permission to '
+      'download, or that is Creative Commons / public domain.\n\n'
+      'You are responsible for complying with each site\'s terms and your local '
+      'copyright law. MediaBrah does not circumvent DRM-protected content.';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cassette;
+    final settings = ref.watch(themeSettingsProvider);
+    final notifier = ref.read(themeSettingsProvider.notifier);
+
+    return PageLayout(
+      maxWidth: 820,
+      children: [
+        const PageHeader(title: 'Settings', subtitle: 'Tune the deck'),
+        const SizedBox(height: CassetteSpace.lg),
+        const SectionHeader(label: 'Appearance'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SettingLead(
+                icon: Icons.palette_outlined,
+                title: 'Theme',
+                subtitle: 'System, light, dark or AMOLED',
+                iconColor: c.mustard,
+              ),
+              const SizedBox(height: CassetteSpace.md),
+              Wrap(
+                spacing: CassetteSpace.sm,
+                runSpacing: CassetteSpace.sm,
+                children: [
+                  for (final mode in CassetteThemeMode.values)
+                    ChoiceChip(
+                      label: Text(_modeLabel(mode).toUpperCase()),
+                      selected: settings.mode == mode,
+                      onSelected: (_) => notifier.setMode(mode),
+                    ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: CassetteSpace.md),
+                child: Divider(height: 1),
+              ),
+              _SettingLead(
+                icon: Icons.color_lens_outlined,
+                title: 'Accent colour',
+                subtitle: 'Used for buttons, pills and progress',
+                iconColor: c.teal,
+              ),
+              const SizedBox(height: CassetteSpace.md),
+              AccentPicker(
+                selected: settings.accent,
+                onSelected: notifier.setAccent,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        const SectionHeader(label: 'Sounds & motion'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          padding: const EdgeInsets.symmetric(horizontal: CassetteSpace.sm),
+          child: Column(
+            children: [
+              SwitchListTile(
+                value: settings.soundsEnabled,
+                onChanged: notifier.setSoundsEnabled,
+                title: const Text('Cassette click sounds'),
+                subtitle: const Text(
+                  'Soft clicks on play and download complete',
+                ),
+                secondary: Icon(Icons.volume_up_outlined, color: c.inkMuted),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                value: settings.reduceMotion,
+                onChanged: notifier.setReduceMotion,
+                title: const Text('Reduce motion'),
+                subtitle: const Text('Stops the reels from spinning'),
+                secondary: Icon(
+                  Icons.motion_photos_off_outlined,
+                  color: c.inkMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        const SectionHeader(label: 'About'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          padding: const EdgeInsets.symmetric(vertical: CassetteSpace.xs),
+          child: Column(
+            children: [
+              const _InfoRow(
+                icon: Icons.album_outlined,
+                title: 'MediaBrah',
+                value: 'v1.0.0 · Step 1',
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.shield_outlined, color: c.inkMuted),
+                title: const Text('Legal & safety'),
+                subtitle: const Text('Personal use, no DRM, no tracking'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _showLegal(context),
+              ),
+              const Divider(height: 1),
+              const _InfoRow(
+                icon: Icons.lock_outline_rounded,
+                title: 'Local only',
+                value: 'No account · no ads · no tracking',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        Center(
+          child: Text(
+            'MADE WITH ♥ AND A LOT OF TAPE',
+            style: CassetteTypography.tapeLabel(size: 9, color: c.inkMuted),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _modeLabel(CassetteThemeMode mode) {
+    return switch (mode) {
+      CassetteThemeMode.system => 'System',
+      CassetteThemeMode.light => 'Light',
+      CassetteThemeMode.dark => 'Dark',
+      CassetteThemeMode.amoled => 'AMOLED',
+    };
+  }
+
+  void _showLegal(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Legal & safety'),
+        content: const SingleChildScrollView(child: Text(_legalNotice)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingLead extends StatelessWidget {
+  const _SettingLead({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.iconColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: iconColor,
+            borderRadius: BorderRadius.circular(CassetteRadii.xs),
+            border: Border.all(color: c.outline, width: CassetteStroke.regular),
+          ),
+          child: Icon(icon, size: 18, color: c.tapeWindow),
+        ),
+        const SizedBox(width: CassetteSpace.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return ListTile(
+      leading: Icon(icon, color: c.inkMuted),
+      title: Text(title),
+      subtitle: Text(value),
+    );
+  }
+}
