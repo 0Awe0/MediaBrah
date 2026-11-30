@@ -1,0 +1,111 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# VS Code / Cursor
+.vscode/
+!.vscode/settings.json
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+coverage/
+htmlcov/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android related
+**/android/**/gradle-wrapper.jar
+**/android/.gradle
+**/android/captures/
+**/android/gradlew
+**/android/gradlew.bat
+**/android/local.properties
+**/android/**/GeneratedPluginRegistrant.java
+**/android/key.properties
+*.jks
+*.keystore
+
+# iOS / macOS related
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/macos/Pods/
+**/macos/.symlinks/
+**/macos/Flutter/ephemeral/
+
+# Windows related
+**/windows/flutter/ephemeral/
+**/windows/runner/engine/
+**/windows/**/Build/
+**/windows/**/Debug/
+**/windows/**/Release/
+**/windows/**/x64/
+**/*.vcxproj.user
+
+# Linux related
+**/linux/flutter/ephemeral/
+
+# Web related
+lib/generated_plugin_registrant.dart
+web/favicon.png
+
+# Bundled media engines (fetched by tool/fetch_engine.ps1, never committed)
+assets/bin/
+*.exe.tmp
+*.zip.tmp
+
+# Local media, downloads and generated test fixtures
+downloads/
+test_downloads/
+*.m3u.tmp
+
+# Packaging output
+dist/
+*.msix
+*.msixbundle
+*.apk
+*.aab
+*.ipa
+*.pdb
+
+# Secrets and signing
+secrets/
+*.pem
+*.pfx
+*.cer
+.env
+.env.*
+
+# OS / editor junk
+Thumbs.db
+Desktop.ini
+*.bak
+*.orig
