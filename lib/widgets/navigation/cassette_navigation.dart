@@ -1,0 +1,250 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme/cassette_theme.dart';
+import '../../core/theme/cassette_tokens.dart';
+import '../../core/theme/cassette_typography.dart';
+import '../mascot_badge.dart';
+import 'cassette_destination.dart';
+
+/// The phone navigation: a floating cream bar with the active tab shown as a
+/// coral pill, exactly like the cassette mockup.
+class CassetteBottomNav extends StatelessWidget {
+  const CassetteBottomNav({
+    super.key,
+    required this.currentIndex,
+    required this.onSelected,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: CassetteSpace.sm),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          CassetteSpace.md,
+          0,
+          CassetteSpace.md,
+          CassetteSpace.xs,
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(CassetteSpace.xs + 2),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(CassetteRadii.lg),
+            border: Border.all(color: c.outline, width: CassetteStroke.regular),
+            boxShadow: cassetteShadow(c.shadow),
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < kCassetteDestinations.length; i++)
+                Expanded(
+                  child: _BottomNavItem(
+                    destination: kCassetteDestinations[i],
+                    selected: i == currentIndex,
+                    onTap: () => onSelected(i),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavItem extends StatelessWidget {
+  const _BottomNavItem({
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final CassetteDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: destination.semanticLabel,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: destination.label,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(CassetteRadii.sm),
+          child: SizedBox(
+            height: 46,
+            child: Center(
+              child: AnimatedContainer(
+                duration: CassetteMotion.fast,
+                curve: Curves.easeOut,
+                width: 46,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: selected ? c.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(CassetteRadii.sm),
+                ),
+                child: Icon(
+                  selected ? destination.selectedIcon : destination.icon,
+                  size: 22,
+                  color: selected ? c.onAccent : c.inkMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Windows navigation: a slim cream rail with the same destinations,
+/// a mascot badge on top and a version stamp at the bottom.
+class CassetteNavRail extends StatelessWidget {
+  const CassetteNavRail({
+    super.key,
+    required this.currentIndex,
+    required this.onSelected,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Container(
+      width: CassetteSizes.navRailWidth,
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(
+          right: BorderSide(color: c.outline, width: CassetteStroke.regular),
+        ),
+      ),
+      child: SafeArea(
+        child: Column(
+          children: [
+            const SizedBox(height: CassetteSpace.md),
+            const _RailBrand(),
+            const SizedBox(height: CassetteSpace.lg),
+            for (var i = 0; i < kCassetteDestinations.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CassetteSpace.sm,
+                  vertical: CassetteSpace.xxs,
+                ),
+                child: _RailItem(
+                  destination: kCassetteDestinations[i],
+                  selected: i == currentIndex,
+                  onTap: () => onSelected(i),
+                ),
+              ),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.only(bottom: CassetteSpace.md),
+              child: Text(
+                'v1.0.0',
+                style: CassetteTypography.monoStyle(
+                  size: 9,
+                  color: c.inkMuted,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailBrand extends StatelessWidget {
+  const _RailBrand();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Column(
+      children: [
+        const MascotBadge(size: 46),
+        const SizedBox(height: CassetteSpace.xs),
+        Text(
+          'MEDIABRAH',
+          style: CassetteTypography.tapeLabel(size: 8, color: c.inkMuted),
+        ),
+      ],
+    );
+  }
+}
+
+class _RailItem extends StatelessWidget {
+  const _RailItem({
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final CassetteDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: destination.semanticLabel,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(CassetteRadii.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: CassetteSpace.xs),
+          child: Column(
+            children: [
+              AnimatedContainer(
+                duration: CassetteMotion.fast,
+                curve: Curves.easeOut,
+                width: 46,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: selected ? c.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(CassetteRadii.sm),
+                ),
+                child: Icon(
+                  selected ? destination.selectedIcon : destination.icon,
+                  size: 22,
+                  color: selected ? c.onAccent : c.inkMuted,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                destination.label.toUpperCase(),
+                style: CassetteTypography.monoStyle(
+                  size: 8.5,
+                  weight: selected ? FontWeight.w700 : FontWeight.w400,
+                  color: selected ? c.ink : c.inkMuted,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
