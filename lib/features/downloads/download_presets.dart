@@ -35,7 +35,12 @@ class DownloadPreset {
     subtitle: 'Highest resolution available',
     kind: DownloadKind.video,
     formatSelector: 'bv*+ba/b',
-    extraArguments: ['--merge-output-format', 'mp4/mkv'],
+    extraArguments: [
+      '--merge-output-format',
+      'mp4/mkv',
+      '--embed-metadata',
+      '--embed-thumbnail',
+    ],
   );
 
   static const DownloadPreset video1080 = DownloadPreset(
@@ -44,7 +49,12 @@ class DownloadPreset {
     subtitle: 'Full HD, good balance',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=1080]+ba/b[height<=1080]/b',
-    extraArguments: ['--merge-output-format', 'mp4/mkv'],
+    extraArguments: [
+      '--merge-output-format',
+      'mp4/mkv',
+      '--embed-metadata',
+      '--embed-thumbnail',
+    ],
   );
 
   static const DownloadPreset video720 = DownloadPreset(
@@ -53,7 +63,12 @@ class DownloadPreset {
     subtitle: 'HD, smaller file',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=720]+ba/b[height<=720]/b',
-    extraArguments: ['--merge-output-format', 'mp4/mkv'],
+    extraArguments: [
+      '--merge-output-format',
+      'mp4/mkv',
+      '--embed-metadata',
+      '--embed-thumbnail',
+    ],
   );
 
   static const DownloadPreset video480 = DownloadPreset(
@@ -62,7 +77,12 @@ class DownloadPreset {
     subtitle: 'SD, easy on storage',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=480]+ba/b[height<=480]/b',
-    extraArguments: ['--merge-output-format', 'mp4/mkv'],
+    extraArguments: [
+      '--merge-output-format',
+      'mp4/mkv',
+      '--embed-metadata',
+      '--embed-thumbnail',
+    ],
   );
 
   static const DownloadPreset audioMp3 = DownloadPreset(
@@ -77,6 +97,8 @@ class DownloadPreset {
       'mp3',
       '--audio-quality',
       '320K',
+      '--embed-metadata',
+      '--embed-thumbnail',
     ],
   );
 
@@ -92,6 +114,8 @@ class DownloadPreset {
       'm4a',
       '--audio-quality',
       '0',
+      '--embed-metadata',
+      '--embed-thumbnail',
     ],
   );
 
@@ -101,6 +125,7 @@ class DownloadPreset {
     subtitle: 'No re-encode',
     kind: DownloadKind.audio,
     formatSelector: 'ba/b',
+    extraArguments: ['--embed-metadata', '--embed-thumbnail'],
   );
 
   static const List<DownloadPreset> all = [

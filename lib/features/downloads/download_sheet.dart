@@ -33,12 +33,25 @@ class _DownloadSheet extends ConsumerStatefulWidget {
   ConsumerState<_DownloadSheet> createState() => _DownloadSheetState();
 }
 
+enum _SubtitleMode { off, english, all }
+
 class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   late DownloadKind _kind;
   late DownloadPreset _preset;
   late bool _playlist;
+  _SubtitleMode _subtitleMode = _SubtitleMode.off;
+  bool _trimEnabled = false;
+  final TextEditingController _trimStartController = TextEditingController();
+  final TextEditingController _trimEndController = TextEditingController();
 
   InspectedLink get _inspected => widget.inspected;
+
+  @override
+  void dispose() {
+    _trimStartController.dispose();
+    _trimEndController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -66,6 +79,27 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   void _queue() {
+    final extras = <String>[];
+    switch (_subtitleMode) {
+      case _SubtitleMode.off:
+        break;
+      case _SubtitleMode.english:
+        extras.addAll(['--embed-subs', '--sub-langs', 'en,en-orig']);
+      case _SubtitleMode.all:
+        extras.addAll(['--embed-subs', '--sub-langs', 'all']);
+    }
+    if (_trimEnabled) {
+      final start = _trimStartController.text.trim();
+      final end = _trimEndController.text.trim();
+      if (start.isNotEmpty || end.isNotEmpty) {
+        extras.addAll([
+          '--download-sections',
+          '*${start.isEmpty ? '' : start}-${end.isEmpty ? '' : end}',
+          '--force-keyframes-at-cuts',
+        ]);
+      }
+    }
+
     ref
         .read(downloadQueueProvider.notifier)
         .enqueue(
@@ -76,6 +110,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
           channel: _inspected.metadata.channelLabel,
           duration: _inspected.metadata.duration,
           playlist: _playlist,
+          extraArguments: extras,
         );
     Navigator.of(context).pop(true);
   }
@@ -181,6 +216,70 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     color: c.inkMuted,
                   ),
                 ),
+                const SizedBox(height: CassetteSpace.lg),
+                Text(
+                  'EXTRAS',
+                  style: CassetteTypography.tapeLabel(
+                    size: 9.5,
+                    color: c.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: CassetteSpace.sm),
+                Text(
+                  'Subtitles',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: CassetteSpace.xs),
+                Wrap(
+                  spacing: CassetteSpace.sm,
+                  runSpacing: CassetteSpace.sm,
+                  children: [
+                    for (final mode in _SubtitleMode.values)
+                      ChoiceChip(
+                        label: Text(_subtitleLabel(mode)),
+                        selected: _subtitleMode == mode,
+                        onSelected: (_) => setState(() => _subtitleMode = mode),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: CassetteSpace.sm),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _trimEnabled,
+                  onChanged: (value) => setState(() => _trimEnabled = value),
+                  title: const Text('Trim this tape'),
+                  subtitle: const Text('Cut a section by timestamps'),
+                  secondary: Icon(Icons.content_cut_rounded, color: c.inkMuted),
+                ),
+                if (_trimEnabled) ...[
+                  const SizedBox(height: CassetteSpace.xs),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _trimStartController,
+                          decoration: const InputDecoration(
+                            labelText: 'Start',
+                            hintText: '0:30',
+                          ),
+                          keyboardType: TextInputType.text,
+                        ),
+                      ),
+                      const SizedBox(width: CassetteSpace.sm),
+                      Expanded(
+                        child: TextField(
+                          controller: _trimEndController,
+                          decoration: const InputDecoration(
+                            labelText: 'End',
+                            hintText: '1:30',
+                          ),
+                          keyboardType: TextInputType.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 if (link.playlistId != null) ...[
                   const SizedBox(height: CassetteSpace.md),
                   if (link.videoId != null)
@@ -448,6 +547,14 @@ class _PlaylistNote extends StatelessWidget {
       ),
     );
   }
+}
+
+String _subtitleLabel(_SubtitleMode mode) {
+  return switch (mode) {
+    _SubtitleMode.off => 'None',
+    _SubtitleMode.english => 'English',
+    _SubtitleMode.all => 'All',
+  };
 }
 
 String _sourceLabel(MediaSource source) {
