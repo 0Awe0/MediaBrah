@@ -1,0 +1,416 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/engine/download_engine.dart';
+import '../../core/engine/download_engine_provider.dart';
+import '../../core/engine/download_job.dart';
+import '../../core/engine/download_paths.dart';
+import 'download_presets.dart';
+import 'download_task.dart';
+
+/// Queue-wide settings and the current task list.
+@immutable
+class DownloadQueueState {
+  const DownloadQueueState({
+    this.tasks = const <DownloadTask>[],
+    this.maxConcurrent = 2,
+    this.wifiOnly = true,
+    this.isPaused = false,
+    this.isOnWifi = true,
+    this.downloadDirectory,
+  });
+
+  final List<DownloadTask> tasks;
+
+  /// How many tapes download at the same time (1–5).
+  final int maxConcurrent;
+
+  /// When true the queue waits for a Wi-Fi connection on Android.
+  final bool wifiOnly;
+
+  /// Global pause. Running tasks are stopped and kept for resuming.
+  final bool isPaused;
+
+  /// Updated by the connectivity watcher on Android.
+  final bool isOnWifi;
+
+  /// Folder for finished tapes. Null until one is chosen on Android.
+  final String? downloadDirectory;
+
+  List<DownloadTask> get active =>
+      tasks.where((task) => task.isRunning).toList(growable: false);
+
+  List<DownloadTask> get pending =>
+      tasks.where((task) => task.isQueued).toList(growable: false);
+
+  List<DownloadTask> get finished =>
+      tasks.where((task) => task.isFinished).toList(growable: false);
+
+  int get runningCount => tasks.where((task) => task.isRunning).length;
+
+  int get queuedCount => tasks.where((task) => task.isQueued).length;
+
+  int get completedCount =>
+      tasks.where((task) => task.status == DownloadStatus.completed).length;
+
+  bool get isEmpty => tasks.isEmpty;
+
+  bool get isBlockedByNetwork => wifiOnly && !isOnWifi;
+
+  bool get canRun => !isPaused && !isBlockedByNetwork;
+
+  DownloadTask? taskById(String id) {
+    for (final task in tasks) {
+      if (task.id == id) return task;
+    }
+    return null;
+  }
+
+  DownloadQueueState copyWith({
+    List<DownloadTask>? tasks,
+    int? maxConcurrent,
+    bool? wifiOnly,
+    bool? isPaused,
+    bool? isOnWifi,
+    String? downloadDirectory,
+    bool clearDownloadDirectory = false,
+  }) {
+    return DownloadQueueState(
+      tasks: tasks ?? this.tasks,
+      maxConcurrent: maxConcurrent ?? this.maxConcurrent,
+      wifiOnly: wifiOnly ?? this.wifiOnly,
+      isPaused: isPaused ?? this.isPaused,
+      isOnWifi: isOnWifi ?? this.isOnWifi,
+      downloadDirectory: clearDownloadDirectory
+          ? null
+          : (downloadDirectory ?? this.downloadDirectory),
+    );
+  }
+}
+
+/// Owns the batch queue: scheduling, progress, pause/resume/cancel and retry.
+///
+/// The engine sessions live here rather than in [DownloadQueueState] so state
+/// stays plain data that is easy to test and, later, persist.
+class DownloadQueue extends Notifier<DownloadQueueState> {
+  final Map<String, DownloadSession> _sessions = <String, DownloadSession>{};
+  int _nextId = 0;
+  bool _disposed = false;
+
+  @override
+  DownloadQueueState build() {
+    ref.onDispose(() {
+      _disposed = true;
+      for (final session in _sessions.values) {
+        unawaited(session.stop());
+      }
+      _sessions.clear();
+    });
+
+    return DownloadQueueState(
+      downloadDirectory: DownloadPaths.defaultDirectory,
+    );
+  }
+
+  /// Adds a task and starts it when a slot is free. Returns the new task id.
+  String enqueue({
+    required Uri url,
+    required String title,
+    required DownloadPreset preset,
+    String? thumbnailUrl,
+    String channel = 'Unknown channel',
+    Duration? duration,
+    bool playlist = false,
+    List<String> extraArguments = const <String>[],
+  }) {
+    final id = 'dl-${DateTime.now().microsecondsSinceEpoch}-${_nextId++}';
+    final task = DownloadTask(
+      id: id,
+      url: url,
+      title: title.trim().isEmpty ? 'Untitled tape' : title.trim(),
+      thumbnailUrl: thumbnailUrl,
+      channel: channel,
+      duration: duration,
+      playlist: playlist,
+      preset: preset,
+      createdAt: DateTime.now(),
+      extraArguments: extraArguments,
+    );
+
+    _set(state.copyWith(tasks: [...state.tasks, task]));
+    _pump();
+    return id;
+  }
+
+  /// Pauses one task. Running engines are stopped; partial files stay on disk
+  /// so resuming continues with `--continue`.
+  Future<void> pause(String id) async {
+    final task = state.taskById(id);
+    if (task == null || !task.canPause) return;
+
+    _replace(id, (task) => task.copyWith(status: DownloadStatus.paused));
+    await _sessions[id]?.stop();
+  }
+
+  /// Puts a paused task back in the queue.
+  void resume(String id) {
+    final task = state.taskById(id);
+    if (task == null || !task.canResume) return;
+
+    _replace(id, (task) => task.copyWith(status: DownloadStatus.queued));
+    _pump();
+  }
+
+  /// Stops a task and marks it cancelled. The partial file is kept.
+  Future<void> cancel(String id) async {
+    final task = state.taskById(id);
+    if (task == null || !task.canCancel) return;
+
+    _replace(
+      id,
+      (task) =>
+          task.copyWith(status: DownloadStatus.cancelled, clearError: true),
+    );
+    await _sessions[id]?.stop();
+  }
+
+  /// Queues a failed or cancelled task again from the beginning of its file.
+  void retry(String id) {
+    final task = state.taskById(id);
+    if (task == null || !task.canRetry) return;
+
+    _replace(
+      id,
+      (task) => task.copyWith(
+        status: DownloadStatus.queued,
+        progress: const DownloadProgress(stage: DownloadStage.starting),
+        clearError: true,
+      ),
+    );
+    _pump();
+  }
+
+  /// Removes a task. Running tasks are stopped first.
+  Future<void> remove(String id) async {
+    await _sessions.remove(id)?.stop();
+    _set(
+      state.copyWith(
+        tasks: state.tasks.where((task) => task.id != id).toList(),
+      ),
+    );
+  }
+
+  /// Clears completed tapes from the list (files stay on disk).
+  void clearCompleted() {
+    _set(
+      state.copyWith(
+        tasks: state.tasks
+            .where((task) => task.status != DownloadStatus.completed)
+            .toList(),
+      ),
+    );
+  }
+
+  /// Stops every running task and holds the queue.
+  Future<void> pauseAll() async {
+    if (state.isPaused) return;
+    _set(
+      state.copyWith(
+        isPaused: true,
+        tasks: [
+          for (final task in state.tasks)
+            if (task.isRunning || task.isQueued)
+              task.copyWith(status: DownloadStatus.paused)
+            else
+              task,
+        ],
+      ),
+    );
+    await Future.wait(_sessions.values.map((session) => session.stop()));
+  }
+
+  /// Releases the queue and resumes everything that was paused by [pauseAll].
+  void resumeAll() {
+    if (!state.isPaused) return;
+    _set(
+      state.copyWith(
+        isPaused: false,
+        tasks: [
+          for (final task in state.tasks)
+            if (task.isPaused)
+              task.copyWith(status: DownloadStatus.queued)
+            else
+              task,
+        ],
+      ),
+    );
+    _pump();
+  }
+
+  void setMaxConcurrent(int value) {
+    final clamped = value < 1 ? 1 : (value > 5 ? 5 : value);
+    if (clamped == state.maxConcurrent) return;
+    _set(state.copyWith(maxConcurrent: clamped));
+    _pump();
+  }
+
+  void setWifiOnly(bool value) {
+    if (value == state.wifiOnly) return;
+    _set(state.copyWith(wifiOnly: value));
+    _pump();
+  }
+
+  /// Called by the connectivity watcher. Pausing happens automatically while
+  /// Wi-Fi is required but missing.
+  void setOnWifi(bool value) {
+    if (value == state.isOnWifi) return;
+    _set(state.copyWith(isOnWifi: value));
+    _pump();
+  }
+
+  void setDownloadDirectory(String? path) {
+    final trimmed = path?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      _set(state.copyWith(clearDownloadDirectory: true));
+      return;
+    }
+    _set(state.copyWith(downloadDirectory: trimmed));
+  }
+
+  void _pump() {
+    if (_disposed || !state.canRun) return;
+
+    var running = state.runningCount;
+    while (running < state.maxConcurrent) {
+      DownloadTask? next;
+      for (final task in state.tasks) {
+        if (task.isQueued) {
+          next = task;
+          break;
+        }
+      }
+      if (next == null) return;
+      // Mark as running synchronously so the loop cannot pick it twice.
+      _replace(
+        next.id,
+        (task) => task.copyWith(
+          status: DownloadStatus.running,
+          progress: const DownloadProgress(stage: DownloadStage.starting),
+          clearError: true,
+        ),
+      );
+      unawaited(_start(next));
+      running++;
+    }
+  }
+
+  Future<void> _start(DownloadTask task) async {
+    final directory = state.downloadDirectory;
+    if (directory == null) {
+      _fail(task.id, 'Pick a download folder in Settings first.');
+      _pump();
+      return;
+    }
+
+    final DownloadEngine engine;
+    try {
+      engine = ref.read(downloadEngineProvider);
+    } on Object catch (error) {
+      _fail(task.id, error.toString());
+      _pump();
+      return;
+    }
+
+    try {
+      final session = await engine.startDownload(_jobFor(task, directory));
+      if (_disposed) {
+        await session.stop();
+        return;
+      }
+      _sessions[task.id] = session;
+
+      session.progress.listen((progress) {
+        _replace(
+          task.id,
+          (current) => current.copyWith(
+            progress: progress,
+            filePath: progress.filePath ?? current.filePath,
+          ),
+        );
+      }, onError: (Object error) => _fail(task.id, _messageFor(error)));
+
+      final result = await session.done;
+      _sessions.remove(task.id);
+      if (_disposed || result.stopped) return;
+
+      if (result.isSuccess) {
+        _replace(
+          task.id,
+          (current) => current.copyWith(
+            status: DownloadStatus.completed,
+            progress: const DownloadProgress(
+              stage: DownloadStage.completed,
+              fraction: 1,
+            ),
+            filePath: result.filePath ?? current.filePath,
+            clearError: true,
+          ),
+        );
+      } else {
+        _fail(task.id, result.error ?? 'The tape stopped before it finished.');
+      }
+    } on EngineException catch (error) {
+      _sessions.remove(task.id);
+      _fail(task.id, error.message);
+    } on Object {
+      _sessions.remove(task.id);
+      _fail(task.id, 'Something went wrong while saving that tape.');
+    } finally {
+      _pump();
+    }
+  }
+
+  DownloadJob _jobFor(DownloadTask task, String directory) {
+    return DownloadJob(
+      url: task.url,
+      formatSelector: task.preset.formatSelector,
+      outputTemplate: DownloadPaths.outputTemplate(
+        directory,
+        playlist: task.playlist,
+      ),
+      playlist: task.playlist,
+      extraArguments: [...task.preset.extraArguments, ...task.extraArguments],
+    );
+  }
+
+  void _fail(String id, String message) {
+    _replace(
+      id,
+      (task) => task.copyWith(status: DownloadStatus.failed, error: message),
+    );
+  }
+
+  void _replace(String id, DownloadTask Function(DownloadTask) update) {
+    if (_disposed) return;
+    final index = state.tasks.indexWhere((task) => task.id == id);
+    if (index == -1) return;
+    final tasks = [...state.tasks];
+    tasks[index] = update(tasks[index]);
+    _set(state.copyWith(tasks: tasks));
+  }
+
+  void _set(DownloadQueueState next) {
+    if (_disposed) return;
+    state = next;
+  }
+
+  static String _messageFor(Object error) {
+    if (error is EngineException) return error.message;
+    return 'Something went wrong while saving that tape.';
+  }
+}
+
+final downloadQueueProvider =
+    NotifierProvider<DownloadQueue, DownloadQueueState>(DownloadQueue.new);

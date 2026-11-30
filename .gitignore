@@ -82,9 +82,9 @@ assets/bin/
 *.exe.tmp
 *.zip.tmp
 
-# Local media, downloads and generated test fixtures
-downloads/
-test_downloads/
+# Local media, downloads and generated test fixtures (root-level only)
+/downloads/
+/test_downloads/
 *.m3u.tmp
 
 # Packaging output

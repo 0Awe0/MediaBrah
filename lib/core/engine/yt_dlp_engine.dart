@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'download_engine.dart';
+import 'download_job.dart';
 import 'engine_paths.dart';
 import 'media_metadata.dart';
 
@@ -93,6 +95,47 @@ class YtDlpEngine implements DownloadEngine {
     }
   }
 
+  @override
+  Future<DownloadSession> startDownload(DownloadJob job) async {
+    final arguments = <String>[
+      '--newline',
+      '--progress',
+      '--progress-delta',
+      '0.5',
+      '--no-warnings',
+      '--ignore-config',
+      '--no-colors',
+      '--continue',
+      '--no-simulate',
+      '--progress-template',
+      'download:${YtDlpOutputParser.progressPrefix}%(progress)j',
+      '--print',
+      'after_move:${YtDlpOutputParser.filePrefix}%(filepath)s',
+      if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
+      if (!job.playlist) '--no-playlist',
+      '-f',
+      job.formatSelector,
+      '-o',
+      job.outputTemplate,
+      ...job.extraArguments,
+      job.url.toString(),
+    ];
+
+    try {
+      final process = await Process.start(
+        executablePath,
+        arguments,
+        runInShell: false,
+      );
+      return _YtDlpSession(process);
+    } on ProcessException catch (error) {
+      throw EngineException(
+        'The download engine could not start. Re-run tool/fetch_engine.ps1.',
+        details: error.message,
+      );
+    }
+  }
+
   static String? _tail(Object? stderr, {int maxLines = 6}) {
     final text = stderr?.toString().trim();
     if (text == null || text.isEmpty) return null;
@@ -100,4 +143,160 @@ class YtDlpEngine implements DownloadEngine {
     if (lines.length <= maxLines) return text;
     return lines.sublist(lines.length - maxLines).join('\n');
   }
+}
+
+/// Parses yt-dlp's stdout/stderr lines into progress updates. Kept separate
+/// from the process so it can be unit-tested with captured engine output.
+class YtDlpOutputParser {
+  static const String progressPrefix = 'MBPROG:';
+  static const String filePrefix = 'MBFILE:';
+
+  static const List<String> _processingMarkers = [
+    '[Merger]',
+    '[ExtractAudio]',
+    '[VideoConvertor]',
+    '[VideoRemuxer]',
+    '[EmbedThumbnail]',
+    '[Metadata]',
+    '[FixupM3u8]',
+    '[SubtitlesConvertor]',
+    '[MoveFiles]',
+  ];
+
+  String? filePath;
+  final List<String> _errors = [];
+
+  String? get errorText => _errors.isEmpty ? null : _errors.last;
+
+  DownloadProgress? parse(String rawLine) {
+    final line = rawLine.trim();
+    if (line.isEmpty) return null;
+
+    if (line.startsWith(progressPrefix)) {
+      return _parseProgress(line.substring(progressPrefix.length));
+    }
+    if (line.startsWith(filePrefix)) {
+      filePath = line.substring(filePrefix.length).trim();
+      return DownloadProgress(
+        stage: DownloadStage.completed,
+        fraction: 1,
+        filePath: filePath,
+      );
+    }
+    if (line.startsWith('ERROR:')) {
+      _errors.add(line);
+      return null;
+    }
+    if (line.startsWith('[download] Destination:')) {
+      filePath = line.substring('[download] Destination:'.length).trim();
+      return null;
+    }
+    if (_processingMarkers.any(line.startsWith)) {
+      return const DownloadProgress(
+        stage: DownloadStage.processing,
+        fraction: 1,
+      );
+    }
+    return null;
+  }
+
+  DownloadProgress? _parseProgress(String payload) {
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map) return null;
+
+      if (decoded['status'] == 'finished') {
+        return const DownloadProgress(
+          stage: DownloadStage.processing,
+          fraction: 1,
+        );
+      }
+
+      final total =
+          _num(decoded['total_bytes']) ?? _num(decoded['total_bytes_estimate']);
+      final downloaded = _num(decoded['downloaded_bytes']);
+      var fraction = _num(decoded['_percent'])?.toDouble();
+      if (fraction == null &&
+          total != null &&
+          total > 0 &&
+          downloaded != null) {
+        fraction = downloaded / total;
+      }
+
+      final filename = decoded['filename'];
+      if (filename is String && filename.isNotEmpty) filePath = filename;
+
+      final etaSeconds = _num(decoded['eta']);
+      return DownloadProgress(
+        stage: DownloadStage.downloading,
+        fraction: fraction?.clamp(0.0, 1.0),
+        downloadedBytes: downloaded?.toInt(),
+        totalBytes: total?.toInt(),
+        speed: _num(decoded['speed'])?.toDouble(),
+        eta: etaSeconds == null ? null : Duration(seconds: etaSeconds.toInt()),
+        filePath: filePath,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+class _YtDlpSession implements DownloadSession {
+  _YtDlpSession(this._process) {
+    final parser = YtDlpOutputParser();
+    void handleLine(String line) {
+      final update = parser.parse(line);
+      if (update != null) _controller.add(update);
+    }
+
+    _stdoutDone = _process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach(handleLine);
+    _stderrDone = _process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach(handleLine);
+    _done = _finish(parser);
+  }
+
+  final Process _process;
+  final StreamController<DownloadProgress> _controller =
+      StreamController<DownloadProgress>();
+  late final Future<void> _stdoutDone;
+  late final Future<void> _stderrDone;
+  late final Future<DownloadResult> _done;
+  bool _stopped = false;
+
+  @override
+  Stream<DownloadProgress> get progress => _controller.stream;
+
+  @override
+  Future<DownloadResult> get done => _done;
+
+  Future<DownloadResult> _finish(YtDlpOutputParser parser) async {
+    final exitCode = await _process.exitCode;
+    await Future.wait([_stdoutDone, _stderrDone]);
+    await _controller.close();
+    return DownloadResult(
+      exitCode: exitCode,
+      filePath: parser.filePath,
+      error: parser.errorText,
+      stopped: _stopped,
+    );
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_stopped) return;
+    _stopped = true;
+    _process.kill();
+  }
+}
+
+double? _num(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
 }
