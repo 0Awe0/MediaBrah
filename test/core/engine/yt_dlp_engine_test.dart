@@ -70,6 +70,7 @@ void main() {
         playlist: true,
       );
 
+      expect(calls.single, contains('--flat-playlist'));
       expect(calls.single, isNot(contains('--no-playlist')));
       expect(calls.single, isNot(contains('--ffmpeg-location')));
       expect(metadata.isPlaylist, isTrue);

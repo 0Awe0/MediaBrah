@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/cassette_theme.dart';
@@ -9,13 +11,18 @@ import '../../widgets/mascot_badge.dart';
 import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/speech_bubble.dart';
+import '../downloads/download_flow.dart';
+import '../downloads/download_queue.dart';
+import '../downloads/download_task_tile.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
+    final queueState = ref.watch(downloadQueueProvider);
+    final recent = queueState.tasks.reversed.take(3).toList(growable: false);
 
     return PageLayout(
       children: [
@@ -29,16 +36,38 @@ class HomeScreen extends StatelessWidget {
         const SizedBox(height: CassetteSpace.md),
         const _PasteBar(),
         const SizedBox(height: CassetteSpace.xl),
-        const SectionHeader(label: 'Recent tapes'),
-        const SizedBox(height: CassetteSpace.md),
-        EmptyStateCard(
-          icon: Icons.album_outlined,
-          title: 'No tapes yet',
-          message: "Paste a link and I'll start recording.",
-          actionLabel: 'Paste from clipboard',
-          actionIcon: Icons.content_paste_rounded,
-          onAction: () => _pasteFromClipboard(context),
+        SectionHeader(
+          label: 'Recent tapes',
+          trailing: recent.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () => context.go('/downloads'),
+                  child: const Text('View all'),
+                ),
         ),
+        const SizedBox(height: CassetteSpace.md),
+        if (recent.isEmpty)
+          EmptyStateCard(
+            icon: Icons.album_outlined,
+            title: 'No tapes yet',
+            message: "Paste a link and I'll start recording.",
+            actionLabel: 'Paste from clipboard',
+            actionIcon: Icons.content_paste_rounded,
+            onAction: () => _pasteFromClipboard(context, ref),
+          )
+        else
+          Column(
+            children: [
+              for (var i = 0; i < recent.length; i++) ...[
+                if (i > 0) const SizedBox(height: CassetteSpace.sm),
+                DownloadTaskTile(
+                  task: recent[i],
+                  compact: true,
+                  onTap: () => context.go('/downloads'),
+                ),
+              ],
+            ],
+          ),
         const SizedBox(height: CassetteSpace.xl),
         const SectionHeader(label: 'Quick presets'),
         const SizedBox(height: CassetteSpace.md),
@@ -84,7 +113,7 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _pasteFromClipboard(BuildContext context) async {
+  Future<void> _pasteFromClipboard(BuildContext context, WidgetRef ref) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (!context.mounted) return;
     final text = data?.text?.trim();
@@ -94,25 +123,20 @@ class HomeScreen extends StatelessWidget {
       );
       return;
     }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Got it: ${_shorten(text)}')));
+    await inspectAndDownload(context, ref, text);
   }
 }
 
-String _shorten(String text, {int max = 42}) {
-  if (text.length <= max) return text;
-  return '${text.substring(0, max)}…';
-}
-
-class _PasteBar extends StatefulWidget {
+class _PasteBar extends ConsumerStatefulWidget {
   const _PasteBar();
 
   @override
-  State<_PasteBar> createState() => _PasteBarState();
+  ConsumerState<_PasteBar> createState() => _PasteBarState();
 }
 
-class _PasteBarState extends State<_PasteBar> {
+class _PasteBarState extends ConsumerState<_PasteBar> {
   final TextEditingController _controller = TextEditingController();
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -132,13 +156,19 @@ class _PasteBarState extends State<_PasteBar> {
     _controller.selection = TextSelection.collapsed(offset: text.length);
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_busy) return;
     final link = _controller.text.trim();
     if (link.isEmpty) {
       _say('Paste a link first, brah.');
       return;
     }
-    _say('Nice link! The downloader lands in Step 2.');
+
+    setState(() => _busy = true);
+    final queued = await inspectAndDownload(context, ref, link);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (queued) _controller.clear();
   }
 
   void _say(String message) {
@@ -161,12 +191,13 @@ class _PasteBarState extends State<_PasteBar> {
         children: [
           IconButton(
             tooltip: 'Paste from clipboard',
-            onPressed: _paste,
+            onPressed: _busy ? null : _paste,
             icon: const Icon(Icons.content_paste_rounded, size: 20),
           ),
           Expanded(
             child: TextField(
               controller: _controller,
+              enabled: !_busy,
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _submit(),
@@ -187,12 +218,18 @@ class _PasteBarState extends State<_PasteBar> {
           ),
           const SizedBox(width: CassetteSpace.xs),
           FilledButton(
-            onPressed: _submit,
+            onPressed: _busy ? null : _submit,
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: CassetteSpace.md),
             ),
-            child: const Text('Get'),
+            child: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Get'),
           ),
         ],
       ),

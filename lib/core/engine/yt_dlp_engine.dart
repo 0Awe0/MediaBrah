@@ -61,7 +61,7 @@ class YtDlpEngine implements DownloadEngine {
       '--ignore-config',
       '--no-colors',
       if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
-      if (!playlist) '--no-playlist',
+      if (playlist) '--flat-playlist' else '--no-playlist',
       url.toString(),
     ];
 
