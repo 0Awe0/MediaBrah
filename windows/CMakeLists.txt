@@ -87,6 +87,15 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Bundle the download engine next to the executable when it has been fetched
+# with tool/fetch_engine.ps1. The binaries themselves are gitignored.
+set(ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/runner/resources/engine")
+if(EXISTS "${ENGINE_DIR}/yt-dlp.exe")
+  install(DIRECTORY "${ENGINE_DIR}/"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}/engine"
+    COMPONENT Runtime)
+endif()
+
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
