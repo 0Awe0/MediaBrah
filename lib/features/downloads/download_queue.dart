@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,8 @@ import '../../core/engine/download_engine.dart';
 import '../../core/engine/download_engine_provider.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
+import '../../core/models/media_item.dart';
+import '../../core/storage/json_library_repository.dart';
 import 'download_presets.dart';
 import 'download_task.dart';
 
@@ -279,6 +282,32 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     _set(state.copyWith(downloadDirectory: trimmed));
   }
 
+  Future<void> _importToLibrary(DownloadTask task, String? filePath) async {
+    if (filePath == null || filePath.isEmpty) return;
+    try {
+      final repo = JsonLibraryRepository();
+      final file = File(filePath);
+      final ext = filePath.split('.').last.toLowerCase();
+      final format = ext.isEmpty ? task.preset.id : ext;
+      final item = MediaItem(
+        id: task.id,
+        title: task.title,
+        localPath: filePath,
+        kind: task.preset.isAudio ? MediaKind.audio : MediaKind.video,
+        format: format,
+        createdAt: DateTime.now(),
+        sourceUrl: task.url.toString(),
+        channel: task.channel,
+        durationSeconds: task.duration?.inSeconds,
+        sizeBytes: file.existsSync() ? file.lengthSync() : null,
+        thumbnailUrl: task.thumbnailUrl,
+      );
+      await repo.upsert(item);
+    } catch (_) {
+      // Best-effort; ignore storage failures.
+    }
+  }
+
   void _pump() {
     if (_disposed || !state.canRun) return;
 
@@ -346,6 +375,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       if (_disposed || result.stopped) return;
 
       if (result.isSuccess) {
+        final finishedPath = result.filePath ?? task.filePath;
         _replace(
           task.id,
           (current) => current.copyWith(
@@ -354,10 +384,12 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
               stage: DownloadStage.completed,
               fraction: 1,
             ),
-            filePath: result.filePath ?? current.filePath,
+            filePath: finishedPath,
             clearError: true,
           ),
         );
+        // Best-effort: drop the finished tape into the library.
+        unawaited(_importToLibrary(task, finishedPath));
       } else {
         _fail(task.id, result.error ?? 'The tape stopped before it finished.');
       }

@@ -37,6 +37,6 @@ void main() {
     await tester.tap(find.byIcon(Icons.video_library_outlined));
     await tester.pumpAndSettle();
 
-    expect(find.text('Your shelf is empty'), findsOneWidget);
+    expect(find.text('YOUR SHELF OF TAPES'), findsOneWidget);
   });
 }

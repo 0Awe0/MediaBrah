@@ -1,0 +1,213 @@
+import 'dart:io';
+
+import 'package:just_audio/just_audio.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/media_item.dart';
+import '../../core/theme/cassette_theme.dart';
+import '../../core/theme/cassette_typography.dart';
+
+class MusicPlayerScreen extends StatefulWidget {
+  const MusicPlayerScreen({super.key, required this.item});
+
+  final MediaItem item;
+
+  @override
+  State<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
+}
+
+class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
+  final AudioPlayer _player = AudioPlayer();
+  bool _ready = false;
+  bool _error = false;
+  bool _shuffle = false;
+  LoopMode _repeat = LoopMode.off;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final file = File(widget.item.localPath);
+      if (file.existsSync()) {
+        await _player.setFilePath(file.path);
+      } else if (widget.item.sourceUrl != null) {
+        await _player.setUrl(widget.item.sourceUrl!);
+      } else {
+        throw StateError('No source');
+      }
+      await _player.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      if (mounted) setState(() => _error = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return Scaffold(
+      backgroundColor: c.background,
+      appBar: AppBar(
+        title: const Text('Now playing'),
+        backgroundColor: Colors.transparent,
+      ),
+      body: _error
+          ? Center(
+              child: Text('Could not play this tape',
+                  style: TextStyle(color: c.ink)),
+            )
+          : !_ready
+              ? const Center(child: CircularProgressIndicator())
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 240,
+                        height: 240,
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: c.outline, width: 2),
+                        ),
+                        child: Icon(Icons.audiotrack_rounded,
+                            size: 96, color: c.accent),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        widget.item.title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (widget.item.channel != null)
+                        Text(
+                          widget.item.channel!,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      const SizedBox(height: 24),
+                      StreamBuilder<Duration>(
+                        stream: _player.positionStream,
+                        builder: (context, snap) {
+                          final pos = snap.data ?? Duration.zero;
+                          final dur = _player.duration ?? Duration.zero;
+                          return Column(
+                            children: [
+                              Slider(
+                                value: dur.inMilliseconds == 0
+                                    ? 0
+                                    : pos.inMilliseconds
+                                        .clamp(0, dur.inMilliseconds)
+                                        .toDouble(),
+                                max: dur.inMilliseconds == 0
+                                    ? 1
+                                    : dur.inMilliseconds.toDouble(),
+                                onChanged: (v) =>
+                                    _player.seek(Duration(milliseconds: v.toInt())),
+                              ),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(_fmt(pos),
+                                      style: CassetteTypography.monoStyle(
+                                          size: 11, color: c.inkMuted)),
+                                  Text(_fmt(dur),
+                                      style: CassetteTypography.monoStyle(
+                                          size: 11, color: c.inkMuted)),
+                                ],
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            icon: Icon(Icons.shuffle_rounded,
+                                color: _shuffle ? c.accent : c.inkMuted),
+                            onPressed: () =>
+                                setState(() => _shuffle = !_shuffle),
+                          ),
+                          IconButton(
+                            iconSize: 40,
+                            icon: const Icon(Icons.skip_previous_rounded),
+                            onPressed: () {},
+                          ),
+                          StreamBuilder<PlayerState>(
+                            stream: _player.playerStateStream,
+                            builder: (context, snap) {
+                              final playing = snap.data?.playing ?? false;
+                              return IconButton(
+                                iconSize: 64,
+                                icon: Icon(
+                                  playing
+                                      ? Icons.pause_circle_filled_rounded
+                                      : Icons.play_circle_filled_rounded,
+                                  color: c.accent,
+                                ),
+                                onPressed: () {
+                                  if (playing) {
+                                    _player.pause();
+                                  } else {
+                                    _player.play();
+                                  }
+                                },
+                              );
+                            },
+                          ),
+                          IconButton(
+                            iconSize: 40,
+                            icon: const Icon(Icons.skip_next_rounded),
+                            onPressed: () {},
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              _repeat == LoopMode.off
+                                  ? Icons.repeat_rounded
+                                  : _repeat == LoopMode.one
+                                      ? Icons.repeat_one_rounded
+                                      : Icons.repeat_rounded,
+                              color: _repeat == LoopMode.off
+                                  ? c.inkMuted
+                                  : c.accent,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _repeat = _repeat == LoopMode.off
+                                    ? LoopMode.all
+                                    : _repeat == LoopMode.all
+                                        ? LoopMode.one
+                                        : LoopMode.off;
+                              });
+                              _player.setLoopMode(_repeat);
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+    );
+  }
+}

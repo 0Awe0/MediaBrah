@@ -1,12 +1,21 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/media_item.dart';
+import '../../core/theme/cassette_colors.dart';
+import '../../widgets/tape_progress_bar.dart';
+import '../player/video_player_screen.dart';
+import '../player/music_player_screen.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
+import '../../core/theme/cassette_typography.dart';
+import '../../core/util/formatters.dart';
 import '../../widgets/empty_state_card.dart';
+import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
-import '../../widgets/section_header.dart';
+import 'library_provider.dart';
 
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   static const _tabs = <String>[
@@ -18,7 +27,9 @@ class LibraryScreen extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     final c = context.cassette;
 
     return PageLayout(
@@ -33,45 +44,375 @@ class LibraryScreen extends StatelessWidget {
                 if (i > 0) const SizedBox(width: CassetteSpace.sm),
                 ChoiceChip(
                   label: Text(_tabs[i].toUpperCase()),
-                  selected: i == 0,
-                  onSelected: (_) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Library tabs land in Step 4.'),
-                      ),
-                    );
-                  },
+                  selected: state.selectedTab == i,
+                  onSelected: (_) => notifier.setTab(i),
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: CassetteSpace.lg),
-        const SectionHeader(label: 'Videos'),
         const SizedBox(height: CassetteSpace.md),
-        EmptyStateCard(
-          icon: Icons.video_library_rounded,
-          iconColor: c.teal,
-          title: 'Your shelf is empty',
-          message:
-              'Videos you download will line up here like tapes on a shelf.',
-        ),
-        const SizedBox(height: CassetteSpace.lg),
-        CassettePanel(
-          child: Row(
-            children: [
-              Icon(Icons.sort_rounded, color: c.inkMuted, size: 20),
-              const SizedBox(width: CassetteSpace.sm),
-              Expanded(
-                child: Text(
-                  'Search, sort and filters arrive with the library.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildTabContent(context, ref, state, notifier, c),
       ],
     );
+  }
+
+  Widget _buildTabContent(
+    BuildContext context,
+    WidgetRef ref,
+    LibraryState state,
+    LibraryNotifier notifier,
+    CassetteColors c,
+  ) {
+    switch (state.selectedTab) {
+      case 0:
+        return _MediaTab(
+          items: state.visible.where((e) => e.kind == MediaKind.video).toList(),
+          state: state,
+          notifier: notifier,
+          emptyIcon: Icons.video_library_rounded,
+          emptyTitle: 'Your video shelf is empty',
+          emptyMessage: 'Downloaded videos will line up here like tapes.',
+          accent: c.teal,
+        );
+      case 1:
+        return _MediaTab(
+          items: state.visible.where((e) => e.kind == MediaKind.audio).toList(),
+          state: state,
+          notifier: notifier,
+          emptyIcon: Icons.library_music_rounded,
+          emptyTitle: 'Your music shelf is empty',
+          emptyMessage: 'Saved audio tapes will appear here.',
+          accent: c.accent,
+        );
+      case 2:
+        return _PlaylistsTabPlaceholder();
+      case 3:
+        return _DownloadsTab(state: state, notifier: notifier);
+      case 4:
+        return _HistoryTab(state: state, notifier: notifier);
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+class _MediaTab extends StatelessWidget {
+  const _MediaTab({
+    required this.items,
+    required this.state,
+    required this.notifier,
+    required this.emptyIcon,
+    required this.emptyTitle,
+    required this.emptyMessage,
+    required this.accent,
+  });
+
+  final List<MediaItem> items;
+  final LibraryState state;
+  final LibraryNotifier notifier;
+  final IconData emptyIcon;
+  final String emptyTitle;
+  final String emptyMessage;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Search
+        TextField(
+          onChanged: notifier.setQuery,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search_rounded),
+            hintText: 'Search tapes...',
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.sm),
+        // Controls row
+        Row(
+          children: [
+            // Filter
+            DropdownButton<LibraryFilter>(
+              value: state.filter,
+              onChanged: (v) => v != null ? notifier.setFilter(v) : null,
+              items: const [
+                DropdownMenuItem(value: LibraryFilter.all, child: Text('All')),
+                DropdownMenuItem(
+                    value: LibraryFilter.video, child: Text('Video')),
+                DropdownMenuItem(
+                    value: LibraryFilter.audio, child: Text('Audio')),
+              ],
+            ),
+            const SizedBox(width: CassetteSpace.sm),
+            // Sort
+            DropdownButton<LibrarySort>(
+              value: state.sort,
+              onChanged: (v) => v != null ? notifier.setSort(v) : null,
+              items: const [
+                DropdownMenuItem(value: LibrarySort.date, child: Text('Date')),
+                DropdownMenuItem(value: LibrarySort.name, child: Text('Name')),
+                DropdownMenuItem(value: LibrarySort.size, child: Text('Size')),
+                DropdownMenuItem(
+                    value: LibrarySort.duration, child: Text('Duration')),
+              ],
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Grid view',
+              icon: Icon(
+                Icons.grid_view_rounded,
+                color: state.viewMode == LibraryViewMode.grid
+                    ? accent
+                    : c.inkMuted,
+              ),
+              onPressed: () => notifier.setViewMode(LibraryViewMode.grid),
+            ),
+            IconButton(
+              tooltip: 'List view',
+              icon: Icon(
+                Icons.view_list_rounded,
+                color: state.viewMode == LibraryViewMode.list
+                    ? accent
+                    : c.inkMuted,
+              ),
+              onPressed: () => notifier.setViewMode(LibraryViewMode.list),
+            ),
+          ],
+        ),
+        const SizedBox(height: CassetteSpace.md),
+        if (state.loading)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('Loading tapes...')),
+          )
+        else if (items.isEmpty)
+          EmptyStateCard(
+            icon: emptyIcon,
+            iconColor: accent,
+            title: emptyTitle,
+            message: emptyMessage,
+          )
+        else if (state.viewMode == LibraryViewMode.grid)
+          _Grid(items: items, notifier: notifier)
+        else
+          _List(items: items, notifier: notifier),
+      ],
+    );
+  }
+}
+
+class _Grid extends StatelessWidget {
+  const _Grid({required this.items, required this.notifier});
+  final List<MediaItem> items;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.85,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) =>
+          _MediaCard(item: items[i], notifier: notifier),
+    );
+  }
+}
+
+class _List extends StatelessWidget {
+  const _List({required this.items, required this.notifier});
+  final List<MediaItem> items;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, i) =>
+          _MediaListTile(item: items[i], notifier: notifier),
+    );
+  }
+}
+
+class _MediaCard extends StatelessWidget {
+  const _MediaCard({required this.item, required this.notifier});
+  final MediaItem item;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return CassettePanel(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: () => _open(context, item, notifier),
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: MediaThumbnail(
+                url: item.thumbnailUrl ?? item.thumbnailPath,
+                icon: item.kind == MediaKind.video
+                    ? Icons.movie_rounded
+                    : Icons.audiotrack_rounded,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
+                    style: CassetteTypography.monoStyle(
+                      size: 10,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  if (item.positionSeconds > 0 &&
+                      (item.durationSeconds ?? 0) > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: TapeProgressBar(
+                        value: item.positionSeconds /
+                            (item.durationSeconds ?? 1),
+                        height: 4,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _open(BuildContext context, MediaItem item, LibraryNotifier notifier) {
+    notifier.markPlayed(item.id);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => item.kind == MediaKind.video
+            ? VideoPlayerScreen(item: item)
+            : MusicPlayerScreen(item: item),
+      ),
+    );
+  }
+}
+
+class _MediaListTile extends StatelessWidget {
+  const _MediaListTile({required this.item, required this.notifier});
+  final MediaItem item;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return CassettePanel(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: SizedBox(
+          width: 48,
+          height: 48,
+          child: MediaThumbnail(
+            url: item.thumbnailUrl ?? item.thumbnailPath,
+            icon: item.kind == MediaKind.video
+                ? Icons.movie_rounded
+                : Icons.audiotrack_rounded,
+          ),
+        ),
+        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
+          style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
+        ),
+        trailing: IconButton(
+          icon: Icon(
+            item.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: item.isFavorite ? c.accent : c.inkMuted,
+          ),
+          onPressed: () => notifier.toggleFavorite(item.id),
+        ),
+        onTap: () {
+          notifier.markPlayed(item.id);
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => item.kind == MediaKind.video
+                  ? VideoPlayerScreen(item: item)
+                  : MusicPlayerScreen(item: item),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PlaylistsTabPlaceholder extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return const EmptyStateCard(
+      icon: Icons.queue_music_rounded,
+      title: 'Mixtape shelf',
+      message: 'Open the Playlists tab to manage your mixtapes.',
+    );
+  }
+}
+
+class _DownloadsTab extends StatelessWidget {
+  const _DownloadsTab({required this.state, required this.notifier});
+  final LibraryState state;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final downloaded = state.items;
+    if (downloaded.isEmpty) {
+      return const EmptyStateCard(
+        icon: Icons.download_rounded,
+        title: 'No downloads yet',
+        message: 'Downloaded tapes will appear here.',
+      );
+    }
+    return _List(items: downloaded, notifier: notifier);
+  }
+}
+
+class _HistoryTab extends StatelessWidget {
+  const _HistoryTab({required this.state, required this.notifier});
+  final LibraryState state;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = state.recentlyPlayed;
+    if (history.isEmpty) {
+      return const EmptyStateCard(
+        icon: Icons.history_rounded,
+        title: 'Nothing played yet',
+        message: 'Tapes you play will show up here.',
+      );
+    }
+    return _List(items: history, notifier: notifier);
   }
 }

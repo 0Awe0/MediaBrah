@@ -1,0 +1,125 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/models/media_item.dart';
+import '../../core/models/playlist.dart';
+import '../../core/storage/playlist_repository.dart';
+
+final playlistRepositoryProvider = Provider<PlaylistRepository>((ref) {
+  return JsonPlaylistRepository();
+});
+
+class PlaylistState {
+  const PlaylistState({
+    this.playlists = const <Playlist>[],
+    this.loading = false,
+  });
+
+  final List<Playlist> playlists;
+  final bool loading;
+
+  PlaylistState copyWith({List<Playlist>? playlists, bool? loading}) {
+    return PlaylistState(
+      playlists: playlists ?? this.playlists,
+      loading: loading ?? this.loading,
+    );
+  }
+}
+
+class PlaylistNotifier extends Notifier<PlaylistState> {
+  @override
+  PlaylistState build() {
+    final repo = ref.read(playlistRepositoryProvider);
+    final items = repo.loadAllSync();
+    return PlaylistState(playlists: items, loading: false);
+  }
+
+  Future<void> refresh() async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final items = await repo.loadAll();
+    state = state.copyWith(playlists: items, loading: false);
+  }
+
+  Future<Playlist> create(String name, {String? description}) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final playlist = Playlist(
+      id: const Uuid().v4(),
+      name: name,
+      description: description,
+      createdAt: DateTime.now(),
+    );
+    await repo.upsert(playlist);
+    await refresh();
+    return playlist;
+  }
+
+  Future<void> rename(String id, String name) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final existing = state.playlists.firstWhere((p) => p.id == id);
+    await repo.upsert(existing.copyWith(name: name, updatedAt: DateTime.now()));
+    await refresh();
+  }
+
+  Future<void> delete(String id) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    await repo.delete(id);
+    await refresh();
+  }
+
+  Future<void> addItems(String playlistId, List<String> itemIds) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final existing = state.playlists.firstWhere((p) => p.id == playlistId);
+    final merged = <String>{...existing.itemIds, ...itemIds}.toList();
+    await repo.upsert(existing.copyWith(itemIds: merged, updatedAt: DateTime.now()));
+    await refresh();
+  }
+
+  Future<void> removeItem(String playlistId, String itemId) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final existing = state.playlists.firstWhere((p) => p.id == playlistId);
+    final updated = existing.itemIds.where((e) => e != itemId).toList();
+    await repo.upsert(existing.copyWith(itemIds: updated, updatedAt: DateTime.now()));
+    await refresh();
+  }
+
+  Future<void> reorder(String playlistId, int oldIndex, int newIndex) async {
+    final repo = ref.read(playlistRepositoryProvider);
+    final existing = state.playlists.firstWhere((p) => p.id == playlistId);
+    final items = List<String>.from(existing.itemIds);
+    if (newIndex > oldIndex) newIndex -= 1;
+    final moved = items.removeAt(oldIndex);
+    items.insert(newIndex, moved);
+    await repo.upsert(existing.copyWith(itemIds: items, updatedAt: DateTime.now()));
+    await refresh();
+  }
+
+  /// Resolves a playlist's items against the library.
+  List<MediaItem> resolveItems(Playlist playlist, List<MediaItem> library) {
+    final byId = {for (final m in library) m.id: m};
+    return playlist.itemIds
+        .map((id) => byId[id])
+        .whereType<MediaItem>()
+        .toList();
+  }
+
+  /// Smart playlist: recently added (last 20 by createdAt).
+  List<MediaItem> recentlyAdded(List<MediaItem> library) =>
+      (List<MediaItem>.from(library)
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+          .take(20)
+          .toList();
+
+  /// Smart playlist: most played.
+  List<MediaItem> mostPlayed(List<MediaItem> library) =>
+      (List<MediaItem>.from(library)
+        ..sort((a, b) => b.playCount.compareTo(a.playCount)))
+          .take(20)
+          .toList();
+
+  /// Smart playlist: favorites.
+  List<MediaItem> favorites(List<MediaItem> library) =>
+      library.where((e) => e.isFavorite).toList();
+}
+
+final playlistProvider =
+    NotifierProvider<PlaylistNotifier, PlaylistState>(PlaylistNotifier.new);
