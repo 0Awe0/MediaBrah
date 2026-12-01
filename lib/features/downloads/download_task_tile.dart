@@ -8,6 +8,7 @@ import '../../core/theme/cassette_typography.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/util/formatters.dart';
 import '../../widgets/media_thumbnail.dart';
+import '../../widgets/spinning_reel.dart';
 import '../../widgets/tape_progress_bar.dart';
 import 'download_queue.dart';
 import 'download_task.dart';
@@ -57,11 +58,22 @@ class DownloadTaskTile extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        task.title,
-                        maxLines: compact ? 1 : 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
+                      child: Row(
+                        children: [
+                          if (task.isRunning)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: SpinningReel(size: 14, spinning: true),
+                            ),
+                          Expanded(
+                            child: Text(
+                              task.title,
+                              maxLines: compact ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (!compact) ...[
