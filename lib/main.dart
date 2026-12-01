@@ -1,15 +1,57 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/audio/audio_handler.dart';
 import 'core/audio/audio_provider.dart';
 
+class _TrayListener extends TrayListener {
+  @override
+  void onTrayIconMouseDown() {
+    windowManager.show();
+    windowManager.focus();
+  }
+
+  @override
+  void onTrayIconRightMouseDown() {
+    trayManager.popUpContextMenu();
+  }
+
+  @override
+  void onTrayMenuItemClick(MenuItem menuItem) {
+    if (menuItem.key == 'show') {
+      windowManager.show();
+      windowManager.focus();
+    } else if (menuItem.key == 'quit') {
+      windowManager.destroy();
+    }
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+  if (Platform.isWindows) {
+    await windowManager.ensureInitialized();
+    const windowOptions = WindowOptions(
+      size: Size(1100, 720),
+      center: true,
+      backgroundColor: Colors.transparent,
+      skipTaskbar: false,
+      titleBarStyle: TitleBarStyle.normal,
+    );
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
 
   MediaBrahAudioHandler? handler;
   try {
@@ -23,6 +65,20 @@ Future<void> main() async {
     );
   } catch (_) {
     handler = null;
+  }
+
+  if (Platform.isWindows) {
+    try {
+      await trayManager.setIcon('assets/icons/tray_icon.png');
+    } catch (_) {}
+    await trayManager.setContextMenu(Menu(
+      items: [
+        MenuItem(key: 'show', label: 'Show MediaBrah'),
+        MenuItem.separator(),
+        MenuItem(key: 'quit', label: 'Quit'),
+      ],
+    ));
+    trayManager.addListener(_TrayListener());
   }
 
   runApp(
