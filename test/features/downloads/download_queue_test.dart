@@ -1,0 +1,392 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mediabrah/core/engine/download_engine.dart';
+import 'package:mediabrah/core/engine/download_engine_provider.dart';
+import 'package:mediabrah/core/engine/download_job.dart';
+import 'package:mediabrah/core/engine/media_metadata.dart';
+import 'package:mediabrah/features/downloads/download_presets.dart';
+import 'package:mediabrah/features/downloads/download_queue.dart';
+import 'package:mediabrah/features/downloads/download_task.dart';
+
+void main() {
+  group('DownloadQueue', () {
+    test('starts a task, tracks progress and completes it', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      final id = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Test tape',
+        preset: DownloadPreset.video1080,
+        thumbnailUrl: 'https://example.com/thumb.jpg',
+        channel: 'Tape Lord',
+        duration: const Duration(minutes: 3),
+      );
+      await settle();
+
+      expect(engine.jobs, hasLength(1));
+      final job = engine.jobs.single;
+      expect(job.url.toString(), 'https://youtu.be/abc12345678');
+      expect(job.formatSelector, DownloadPreset.video1080.formatSelector);
+      expect(job.playlist, isFalse);
+      expect(job.outputTemplate, contains('%(title)s.%(ext)s'));
+
+      final session = engine.sessions.single;
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.running,
+      );
+
+      session.emit(
+        const DownloadProgress(
+          stage: DownloadStage.downloading,
+          fraction: 0.4,
+          downloadedBytes: 40,
+          totalBytes: 100,
+          speed: 2048,
+          eta: Duration(seconds: 3),
+        ),
+      );
+      await settle();
+
+      var task = container.read(downloadQueueProvider).taskById(id)!;
+      expect(task.fraction, 0.4);
+      expect(task.progress.speed, 2048);
+      expect(task.progress.eta, const Duration(seconds: 3));
+
+      session.complete(filePath: r'C:\media\tape.mp4');
+      await settle();
+
+      task = container.read(downloadQueueProvider).taskById(id)!;
+      expect(task.status, DownloadStatus.completed);
+      expect(task.filePath, r'C:\media\tape.mp4');
+      expect(task.fraction, 1);
+      expect(task.error, isNull);
+    });
+
+    test('respects the parallel limit', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+      queue.setMaxConcurrent(1);
+
+      final first = queue.enqueue(
+        url: Uri.parse('https://youtu.be/aaaaaaaaaaa'),
+        title: 'First',
+        preset: DownloadPreset.videoBest,
+      );
+      final second = queue.enqueue(
+        url: Uri.parse('https://youtu.be/bbbbbbbbbbb'),
+        title: 'Second',
+        preset: DownloadPreset.videoBest,
+      );
+      await settle();
+
+      expect(engine.jobs, hasLength(1));
+      expect(
+        container.read(downloadQueueProvider).taskById(first)!.status,
+        DownloadStatus.running,
+      );
+      expect(
+        container.read(downloadQueueProvider).taskById(second)!.status,
+        DownloadStatus.queued,
+      );
+
+      engine.sessions.single.complete(filePath: 'first.mp4');
+      await settle();
+
+      expect(engine.jobs, hasLength(2));
+      expect(
+        container.read(downloadQueueProvider).taskById(second)!.status,
+        DownloadStatus.running,
+      );
+    });
+
+    test('pauses a running task and resumes it', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      final id = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Pause me',
+        preset: DownloadPreset.audioMp3,
+      );
+      await settle();
+      final session = engine.sessions.single;
+
+      await queue.pause(id);
+      await settle();
+
+      expect(session.stopped, isTrue);
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.paused,
+      );
+
+      queue.resume(id);
+      await settle();
+
+      expect(engine.jobs, hasLength(2));
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.running,
+      );
+    });
+
+    test('cancels and retries a task', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      final id = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Cancel me',
+        preset: DownloadPreset.video720,
+      );
+      await settle();
+      final session = engine.sessions.single;
+
+      await queue.cancel(id);
+      await settle();
+
+      expect(session.stopped, isTrue);
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.cancelled,
+      );
+
+      queue.retry(id);
+      await settle();
+
+      expect(engine.jobs, hasLength(2));
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.running,
+      );
+    });
+
+    test('records failures and retries them', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      final id = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Broken tape',
+        preset: DownloadPreset.video480,
+      );
+      await settle();
+      engine.sessions.single.fail('ERROR: Video unavailable');
+      await settle();
+
+      var task = container.read(downloadQueueProvider).taskById(id)!;
+      expect(task.status, DownloadStatus.failed);
+      expect(task.error, contains('Video unavailable'));
+
+      queue.retry(id);
+      await settle();
+
+      task = container.read(downloadQueueProvider).taskById(id)!;
+      expect(task.status, DownloadStatus.running);
+      expect(task.error, isNull);
+    });
+
+    test('waits for Wi-Fi when the setting is on', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+      queue.setWifiOnly(true);
+      queue.setOnWifi(false);
+
+      final id = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Wait for Wi-Fi',
+        preset: DownloadPreset.videoBest,
+      );
+      await settle();
+
+      expect(engine.jobs, isEmpty);
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.queued,
+      );
+
+      queue.setOnWifi(true);
+      await settle();
+
+      expect(engine.jobs, hasLength(1));
+      expect(
+        container.read(downloadQueueProvider).taskById(id)!.status,
+        DownloadStatus.running,
+      );
+    });
+
+    test('pauseAll and resumeAll stop and restart every task', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/aaaaaaaaaaa'),
+        title: 'One',
+        preset: DownloadPreset.videoBest,
+      );
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/bbbbbbbbbbb'),
+        title: 'Two',
+        preset: DownloadPreset.videoBest,
+      );
+      await settle();
+      expect(engine.sessions, hasLength(2));
+
+      await queue.pauseAll();
+      await settle();
+
+      var state = container.read(downloadQueueProvider);
+      expect(state.isPaused, isTrue);
+      expect(state.tasks.every((task) => task.isPaused), isTrue);
+      expect(engine.sessions.every((session) => session.stopped), isTrue);
+
+      queue.resumeAll();
+      await settle();
+
+      state = container.read(downloadQueueProvider);
+      expect(state.isPaused, isFalse);
+      expect(state.runningCount, 2);
+      expect(engine.jobs, hasLength(4));
+    });
+
+    test('clears completed tasks but keeps the rest', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/aaaaaaaaaaa'),
+        title: 'Done',
+        preset: DownloadPreset.videoBest,
+      );
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/bbbbbbbbbbb'),
+        title: 'Still going',
+        preset: DownloadPreset.videoBest,
+      );
+      await settle();
+
+      engine.sessions.first.complete(filePath: 'done.mp4');
+      await settle();
+      queue.clearCompleted();
+
+      final state = container.read(downloadQueueProvider);
+      expect(state.tasks, hasLength(1));
+      expect(state.tasks.single.title, 'Still going');
+    });
+
+    test(
+      'builds audio jobs with conversion flags and playlist folders',
+      () async {
+        final engine = FakeEngine();
+        final container = ProviderContainer.test(
+          overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        );
+        final queue = container.read(downloadQueueProvider.notifier);
+
+        queue.enqueue(
+          url: Uri.parse('https://www.youtube.com/playlist?list=PL1'),
+          title: 'Mixtape',
+          preset: DownloadPreset.audioMp3,
+          playlist: true,
+        );
+        await settle();
+
+        final job = engine.jobs.single;
+        expect(job.playlist, isTrue);
+        expect(job.extraArguments, containsAll(['--extract-audio', 'mp3']));
+        expect(job.outputTemplate, contains('%(playlist_title|Playlist)s'));
+      },
+    );
+  });
+}
+
+Future<void> settle() => pumpEventQueue(times: 20);
+
+class FakeEngine implements DownloadEngine {
+  final List<DownloadJob> jobs = [];
+  final List<FakeSession> sessions = [];
+
+  @override
+  Future<String> version() async => 'fake-1.0';
+
+  @override
+  Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<DownloadSession> startDownload(DownloadJob job) async {
+    final session = FakeSession(job);
+    jobs.add(job);
+    sessions.add(session);
+    return session;
+  }
+}
+
+class FakeSession implements DownloadSession {
+  FakeSession(this.job);
+
+  final DownloadJob job;
+  final StreamController<DownloadProgress> _progress =
+      StreamController<DownloadProgress>.broadcast();
+  final Completer<DownloadResult> _done = Completer<DownloadResult>();
+  bool stopped = false;
+
+  @override
+  Stream<DownloadProgress> get progress => _progress.stream;
+
+  @override
+  Future<DownloadResult> get done => _done.future;
+
+  void emit(DownloadProgress progress) => _progress.add(progress);
+
+  void complete({String? filePath}) {
+    _progress.close();
+    if (!_done.isCompleted) {
+      _done.complete(DownloadResult(exitCode: 0, filePath: filePath));
+    }
+  }
+
+  void fail(String error) {
+    _progress.close();
+    if (!_done.isCompleted) {
+      _done.complete(DownloadResult(exitCode: 1, error: error));
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+    _progress.close();
+    if (!_done.isCompleted) {
+      _done.complete(const DownloadResult(exitCode: -1, stopped: true));
+    }
+  }
+}

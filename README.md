@@ -50,9 +50,12 @@ each site's terms and your local copyright law. MediaBrah does not circumvent DR
 
 ```powershell
 flutter pub get
+powershell -ExecutionPolicy Bypass -File tool/fetch_engine.ps1
 flutter run -d windows
 flutter run -d emulator-5554
 ```
 
-Bundled engines (yt-dlp, FFmpeg) are fetched into the Windows build by
-`tool/fetch_engine.ps1` and are never committed.
+Bundled engines (yt-dlp, FFmpeg) are fetched into
+`windows/runner/resources/engine/` by `tool/fetch_engine.ps1`, copied next to
+the executable at build time and never committed. See
+[`docs/licenses/ENGINES.md`](docs/licenses/ENGINES.md) for their licences.

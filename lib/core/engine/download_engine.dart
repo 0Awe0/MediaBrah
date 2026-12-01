@@ -1,0 +1,46 @@
+import 'download_job.dart';
+import 'media_metadata.dart';
+
+/// A failure reported by the bundled yt-dlp process. [details] keeps the last
+/// lines of stderr so the UI can show something more useful than "failed".
+class EngineException implements Exception {
+  const EngineException(this.message, {this.details});
+
+  final String message;
+  final String? details;
+
+  @override
+  String toString() => 'EngineException: $message';
+}
+
+/// The extraction engine behind MediaBrah. Windows runs the bundled yt-dlp
+/// binary; Android talks to the same tool through a Kotlin bridge.
+abstract interface class DownloadEngine {
+  /// The yt-dlp version string, shown in settings and used by the updater.
+  Future<String> version();
+
+  /// Fetches metadata for [url] without downloading the media.
+  Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false});
+
+  /// Starts a download and returns a session the queue can watch and stop.
+  Future<DownloadSession> startDownload(DownloadJob job);
+}
+
+/// Placeholder for platforms whose native bridge is not wired up yet. It
+/// keeps the rest of the app runnable and explains the problem when used.
+class UnavailableEngine implements DownloadEngine {
+  const UnavailableEngine(this.message);
+
+  final String message;
+
+  @override
+  Future<String> version() async => throw EngineException(message);
+
+  @override
+  Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
+      throw EngineException(message);
+
+  @override
+  Future<DownloadSession> startDownload(DownloadJob job) async =>
+      throw EngineException(message);
+}

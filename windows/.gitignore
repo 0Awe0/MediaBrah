@@ -15,3 +15,6 @@ x86/
 *.[Cc]ache
 # but keep track of directories ending in .cache
 !*.[Cc]ache/
+
+# Bundled download engine, fetched by tool/fetch_engine.ps1 (never commit).
+runner/resources/engine/
