@@ -338,6 +338,9 @@ class FakeEngine implements DownloadEngine {
   Future<String> version() async => 'fake-1.0';
 
   @override
+  Future<String> updateEngine() async => 'fake update';
+
+  @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
       throw UnimplementedError();
 

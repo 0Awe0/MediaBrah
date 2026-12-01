@@ -19,6 +19,10 @@ abstract interface class DownloadEngine {
   /// The yt-dlp version string, shown in settings and used by the updater.
   Future<String> version();
 
+  /// Attempts to update the bundled yt-dlp engine. Returns a human-readable
+  /// result string. Platforms without an updater throw [EngineException].
+  Future<String> updateEngine();
+
   /// Fetches metadata for [url] without downloading the media.
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false});
 
@@ -35,6 +39,9 @@ class UnavailableEngine implements DownloadEngine {
 
   @override
   Future<String> version() async => throw EngineException(message);
+
+  @override
+  Future<String> updateEngine() async => throw EngineException(message);
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>

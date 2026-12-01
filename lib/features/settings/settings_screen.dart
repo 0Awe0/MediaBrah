@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
+import '../../core/engine/download_engine_provider.dart';
+import '../../core/storage/storage_paths.dart';
 import '../../core/theme/theme_settings.dart';
 import '../../widgets/accent_picker.dart';
 import '../../widgets/page_layout.dart';
@@ -98,6 +102,57 @@ class SettingsScreen extends ConsumerWidget {
                   Icons.motion_photos_off_outlined,
                   color: c.inkMuted,
                 ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        const SectionHeader(label: 'Storage & engine'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          padding: const EdgeInsets.symmetric(horizontal: CassetteSpace.sm),
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(Icons.folder_outlined, color: c.inkMuted),
+                title: const Text('Data folder'),
+                subtitle: Text(StoragePaths.appDataDirSync().path),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.system_update_alt_rounded, color: c.inkMuted),
+                title: const Text('Update yt-dlp engine'),
+                subtitle: const Text('Keep downloads working'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    final engine = ref.read(downloadEngineProvider);
+                    final result = await engine.updateEngine();
+                    messenger.showSnackBar(SnackBar(content: Text(result)));
+                  } catch (e) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Update failed: $e')),
+                    );
+                  }
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.cleaning_services_outlined, color: c.inkMuted),
+                title: const Text('Clear library data'),
+                subtitle: const Text('Removes the saved library index (files stay)'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  final dir = StoragePaths.appDataDirSync();
+                  for (final name in ['library.json', 'playlists.json', 'history.json']) {
+                    final f = File('${dir.path}/$name');
+                    if (f.existsSync()) f.deleteSync();
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Library index cleared.')),
+                  );
+                },
               ),
             ],
           ),
