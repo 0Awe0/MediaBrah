@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
+import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../widgets/empty_state_card.dart';
+import '../../widgets/media_thumbnail.dart';
 import '../../widgets/mascot_badge.dart';
 import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
@@ -14,6 +16,9 @@ import '../../widgets/speech_bubble.dart';
 import '../downloads/download_flow.dart';
 import '../downloads/download_queue.dart';
 import '../downloads/download_task_tile.dart';
+import '../library/library_provider.dart';
+import '../player/video_player_screen.dart';
+import '../player/music_player_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -68,6 +73,8 @@ class HomeScreen extends ConsumerWidget {
               ],
             ],
           ),
+        const SizedBox(height: CassetteSpace.xl),
+        _RecentlyPlayedSection(),
         const SizedBox(height: CassetteSpace.xl),
         const SectionHeader(label: 'Quick presets'),
         const SizedBox(height: CassetteSpace.md),
@@ -233,6 +240,72 @@ class _PasteBarState extends ConsumerState<_PasteBar> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RecentlyPlayedSection extends ConsumerWidget {
+  const _RecentlyPlayedSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cassette;
+    final library = ref.watch(libraryProvider);
+    final recent = library.recentlyPlayed.take(4).toList();
+    if (recent.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          label: 'Recently played',
+          trailing: TextButton(
+            onPressed: () => context.go('/library'),
+            child: const Text('View all'),
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.md),
+        for (var i = 0; i < recent.length; i++) ...[
+          if (i > 0) const SizedBox(height: CassetteSpace.sm),
+          CassettePanel(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: SizedBox(
+                width: 40,
+                height: 40,
+                child: MediaThumbnail(
+                  url: recent[i].thumbnailUrl ?? recent[i].thumbnailPath,
+                  icon: recent[i].kind == MediaKind.video
+                      ? Icons.movie_rounded
+                      : Icons.audiotrack_rounded,
+                ),
+              ),
+              title: Text(recent[i].title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                recent[i].kind == MediaKind.video ? 'Video' : 'Audio',
+                style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
+              ),
+              trailing: Icon(
+                recent[i].kind == MediaKind.video
+                    ? Icons.play_circle_rounded
+                    : Icons.play_circle_rounded,
+                color: c.accent,
+              ),
+              onTap: () {
+                ref.read(libraryProvider.notifier).markPlayed(recent[i].id);
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => recent[i].kind == MediaKind.video
+                        ? VideoPlayerScreen(item: recent[i])
+                        : MusicPlayerScreen(item: recent[i]),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
