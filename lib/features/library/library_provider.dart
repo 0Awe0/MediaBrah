@@ -1,0 +1,169 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/models/media_item.dart';
+import '../../core/storage/json_library_repository.dart';
+import '../../core/storage/library_repository.dart';
+
+final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
+  return JsonLibraryRepository();
+});
+
+class LibraryState {
+  const LibraryState({
+    this.items = const <MediaItem>[],
+    this.loading = false,
+    this.query = '',
+    this.sort = LibrarySort.date,
+    this.filter = LibraryFilter.all,
+    this.viewMode = LibraryViewMode.grid,
+    this.selectedTab = 0,
+  });
+
+  final List<MediaItem> items;
+  final bool loading;
+  final String query;
+  final LibrarySort sort;
+  final LibraryFilter filter;
+  final LibraryViewMode viewMode;
+  final int selectedTab;
+
+  LibraryState copyWith({
+    List<MediaItem>? items,
+    bool? loading,
+    String? query,
+    LibrarySort? sort,
+    LibraryFilter? filter,
+    LibraryViewMode? viewMode,
+    int? selectedTab,
+  }) {
+    return LibraryState(
+      items: items ?? this.items,
+      loading: loading ?? this.loading,
+      query: query ?? this.query,
+      sort: sort ?? this.sort,
+      filter: filter ?? this.filter,
+      viewMode: viewMode ?? this.viewMode,
+      selectedTab: selectedTab ?? this.selectedTab,
+    );
+  }
+
+  List<MediaItem> get visible {
+    var result = items.where((item) {
+      if (filter == LibraryFilter.video && item.kind != MediaKind.video) {
+        return false;
+      }
+      if (filter == LibraryFilter.audio && item.kind != MediaKind.audio) {
+        return false;
+      }
+      if (query.trim().isEmpty) return true;
+      final q = query.toLowerCase();
+      return item.title.toLowerCase().contains(q) ||
+          (item.channel?.toLowerCase().contains(q) ?? false) ||
+          item.format.toLowerCase().contains(q);
+    }).toList();
+
+    result.sort((a, b) {
+      switch (sort) {
+        case LibrarySort.date:
+          return b.createdAt.compareTo(a.createdAt);
+        case LibrarySort.name:
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        case LibrarySort.size:
+          return (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
+        case LibrarySort.duration:
+          return (b.durationSeconds ?? 0).compareTo(a.durationSeconds ?? 0);
+      }
+    });
+    return result;
+  }
+
+  List<MediaItem> get favorites =>
+      items.where((e) => e.isFavorite).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<MediaItem> get recentlyPlayed => (items
+        .where((e) => e.lastPlayedAt != null)
+        .toList()
+      ..sort((a, b) => b.lastPlayedAt!.compareTo(a.lastPlayedAt!)))
+        .take(20)
+        .toList();
+
+  List<String> get channels => (items
+        .map((e) => e.channel)
+        .whereType<String>()
+        .toSet()
+        .toList()
+      ..sort());
+}
+
+enum LibraryViewMode { grid, list }
+
+class LibraryNotifier extends Notifier<LibraryState> {
+  LibraryNotifier() : super();
+
+  @override
+  LibraryState build() {
+    final repo = ref.read(libraryRepositoryProvider);
+    final items = repo.loadAllSync();
+    return LibraryState(items: items, loading: false);
+  }
+
+  Future<void> _load() async {
+    try {
+      final repo = ref.read(libraryRepositoryProvider);
+      final items = await repo.loadAll();
+      state = state.copyWith(items: items, loading: false);
+    } catch (_) {
+      state = state.copyWith(loading: false);
+    }
+  }
+
+  Future<void> refresh() async {
+    state = state.copyWith(loading: true);
+    await _load();
+  }
+
+  Future<void> add(MediaItem item) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.upsert(item);
+    await _load();
+  }
+
+  Future<void> remove(String id) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.delete(id);
+    await _load();
+  }
+
+  Future<void> toggleFavorite(String id) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    final item = state.items.firstWhere((e) => e.id == id);
+    await repo.setFavorite(id, !item.isFavorite);
+    await _load();
+  }
+
+  Future<void> updateProgress(String id, int positionSeconds) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.updateProgress(id, positionSeconds);
+    await _load();
+  }
+
+  Future<void> markPlayed(String id) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.markPlayed(id);
+    await _load();
+  }
+
+  void setQuery(String q) => state = state.copyWith(query: q);
+  void setSort(LibrarySort s) => state = state.copyWith(sort: s);
+  void setFilter(LibraryFilter f) => state = state.copyWith(filter: f);
+  void setViewMode(LibraryViewMode m) => state = state.copyWith(viewMode: m);
+  void setTab(int i) => state = state.copyWith(selectedTab: i);
+
+  static const uuid = Uuid();
+  static String newId() => uuid.v4();
+}
+
+final libraryProvider =
+    NotifierProvider<LibraryNotifier, LibraryState>(LibraryNotifier.new);

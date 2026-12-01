@@ -54,6 +54,19 @@ class YtDlpEngine implements DownloadEngine {
   }
 
   @override
+  Future<String> updateEngine() async {
+    final result = await _runner(const ['--update']);
+    if (result.exitCode != 0) {
+      throw EngineException(
+        'The engine could not update itself.',
+        details: _tail(result.stderr),
+      );
+    }
+    final out = result.stdout.toString().trim();
+    return out.isEmpty ? 'Update finished.' : out;
+  }
+
+  @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
     final arguments = <String>[
       '--dump-single-json',
