@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/cassette_colors.dart';
+import 'features/lock/lock_screen.dart';
 import 'core/theme/cassette_theme.dart';
 import 'core/theme/cassette_tokens.dart';
 import 'core/theme/theme_settings.dart';
@@ -38,7 +39,8 @@ class MediaBrahApp extends ConsumerWidget {
       themeAnimationCurve: Curves.easeOutCubic,
       builder: (context, child) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return AnnotatedRegion<SystemUiOverlayStyle>(
+        return LockGate(
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             systemNavigationBarColor: Colors.transparent,
@@ -52,7 +54,8 @@ class MediaBrahApp extends ConsumerWidget {
                 : Brightness.dark,
           ),
           child: child ?? const SizedBox.shrink(),
-        );
+        ),
+      );
       },
     );
   }

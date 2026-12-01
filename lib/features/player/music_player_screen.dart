@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:just_audio/just_audio.dart';
@@ -23,6 +24,8 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   bool _error = false;
   bool _shuffle = false;
   LoopMode _repeat = LoopMode.off;
+  Timer? _sleepTimer;
+  int? _sleepMinutes;
 
   @override
   void initState() {
@@ -49,6 +52,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -107,6 +111,55 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         );
       },
     );
+  }
+
+  void _showSleepTimer() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in [15, 30, 45, 60])
+              ListTile(
+                title: Text('$m minutes'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _startSleepTimer(m);
+                },
+              ),
+            ListTile(
+              title: const Text('Turn off'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _cancelSleepTimer();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _startSleepTimer(int minutes) {
+    _sleepTimer?.cancel();
+    _sleepMinutes = minutes;
+    _sleepTimer = Timer(Duration(minutes: minutes), () {
+      _player.pause();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sleep timer: paused. Goodnight!')),
+        );
+      }
+      setState(() => _sleepMinutes = null);
+    });
+    setState(() {});
+  }
+
+  void _cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    setState(() => _sleepMinutes = null);
   }
 
   String _fmt(Duration d) {
@@ -207,6 +260,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          IconButton(
+                            tooltip: 'Sleep timer',
+                            icon: Icon(Icons.bedtime_outlined,
+                                color: _sleepMinutes == null
+                                    ? c.inkMuted
+                                    : c.accent),
+                            onPressed: _showSleepTimer,
+                          ),
                           IconButton(
                             icon: Icon(Icons.shuffle_rounded,
                                 color: _shuffle ? c.accent : c.inkMuted),

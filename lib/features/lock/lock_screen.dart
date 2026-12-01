@@ -1,0 +1,105 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/cassette_theme.dart';
+import 'lock_provider.dart';
+
+class LockScreen extends ConsumerStatefulWidget {
+  const LockScreen({super.key});
+
+  @override
+  ConsumerState<LockScreen> createState() => _LockScreenState();
+}
+
+class _LockScreenState extends ConsumerState<LockScreen> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final ok = await ref.read(lockProvider.notifier).unlock(_controller.text);
+    if (!mounted) return;
+    if (ok) {
+      _controller.clear();
+    } else {
+      setState(() {
+        _error = 'Wrong PIN, brah.';
+        _busy = false;
+      });
+      _controller.clear();
+    }
+    setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return Scaffold(
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_rounded, size: 64, color: c.accent),
+                const SizedBox(height: 16),
+                Text('MediaBrah is locked',
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: _controller,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 8,
+                  textAlign: TextAlign.center,
+                  decoration: InputDecoration(
+                    hintText: 'PIN',
+                    errorText: _error,
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  child: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Unlock'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Wraps the app and shows the lock screen when needed.
+class LockGate extends ConsumerWidget {
+  const LockGate({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lock = ref.watch(lockProvider);
+    if (!lock.checked) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (lock.locked) return const LockScreen();
+    return child;
+  }
+}

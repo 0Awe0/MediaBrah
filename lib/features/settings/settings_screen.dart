@@ -7,7 +7,9 @@ import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../core/engine/download_engine_provider.dart';
+import '../../core/security/app_lock.dart';
 import '../../core/storage/storage_paths.dart';
+import '../lock/lock_provider.dart';
 import '../../core/theme/theme_settings.dart';
 import '../../widgets/accent_picker.dart';
 import '../../widgets/page_layout.dart';
@@ -104,6 +106,35 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        const SectionHeader(label: 'Security'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          padding: const EdgeInsets.symmetric(horizontal: CassetteSpace.sm),
+          child: Consumer(
+            builder: (context, ref, _) {
+              final lock = ref.watch(lockProvider);
+              return SwitchListTile(
+                value: lock.enabled,
+                onChanged: (value) async {
+                  if (value) {
+                    final pin = await _promptPin(context);
+                    if (pin != null && pin.isNotEmpty) {
+                      await AppLock.instance.setPin(pin);
+                      await ref.read(lockProvider.notifier).refresh();
+                    }
+                  } else {
+                    await AppLock.instance.disable();
+                    await ref.read(lockProvider.notifier).refresh();
+                  }
+                },
+                title: const Text('App lock (PIN)'),
+                subtitle: const Text('Require a PIN to open MediaBrah'),
+                secondary: Icon(Icons.lock_outline_rounded, color: c.inkMuted),
+              );
+            },
           ),
         ),
         const SizedBox(height: CassetteSpace.xl),
@@ -204,6 +235,35 @@ class SettingsScreen extends ConsumerWidget {
       CassetteThemeMode.dark => 'Dark',
       CassetteThemeMode.amoled => 'AMOLED',
     };
+  }
+
+  static Future<String?> _promptPin(BuildContext context) async {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Set a PIN'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          maxLength: 8,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'PIN (4-8 digits)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showLegal(BuildContext context) {

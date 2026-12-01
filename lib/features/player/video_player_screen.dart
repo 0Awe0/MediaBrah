@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
@@ -24,6 +25,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _error = false;
   double _speed = 1.0;
   bool _showControls = true;
+  BoxFit _videoFit = BoxFit.contain;
 
   @override
   void initState() {
@@ -102,10 +104,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: _error
+    return KeyboardListener(
+      focusNode: FocusNode()..requestFocus(),
+      onKeyEvent: (event) {
+        if (event is! KeyDownEvent) return;
+        if (event.logicalKey == LogicalKeyboardKey.space) {
+          _togglePlay();
+        } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          _seekBy(10);
+        } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          _seekBy(-10);
+        } else if (event.logicalKey == LogicalKeyboardKey.keyF) {
+          // Fullscreen toggle placeholder
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: _error
             ? Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -128,13 +144,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 : GestureDetector(
                     onTap: () =>
                         setState(() => _showControls = !_showControls),
+                    onDoubleTap: () => _seekBy(10),
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
                         Center(
-                          child: AspectRatio(
-                            aspectRatio: _controller!.value.aspectRatio,
-                            child: VideoPlayer(_controller!),
+                          child: FittedBox(
+                            fit: _videoFit,
+                            child: SizedBox(
+                              width: _controller!.value.size.width,
+                              height: _controller!.value.size.height,
+                              child: VideoPlayer(_controller!),
+                            ),
                           ),
                         ),
                         if (_showControls) _buildControls(context, c),
@@ -142,7 +163,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     ),
                   ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildControls(BuildContext context, CassetteColors c) {
@@ -188,6 +210,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                             child: Text('${s}x'),
                           ))
                       .toList(),
+                ),
+                PopupMenuButton<BoxFit>(
+                  icon: const Icon(Icons.aspect_ratio_rounded, color: Colors.white),
+                  onSelected: (v) => setState(() => _videoFit = v),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: BoxFit.contain, child: Text('Fit')),
+                    PopupMenuItem(value: BoxFit.cover, child: Text('Fill')),
+                    PopupMenuItem(value: BoxFit.fill, child: Text('Stretch')),
+                  ],
                 ),
                 IconButton(
                   icon: const Icon(Icons.fullscreen_rounded,
