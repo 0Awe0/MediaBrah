@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/lyrics/lrc_parser.dart';
+import 'eq_band_slider.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
@@ -19,13 +20,20 @@ class MusicPlayerScreen extends StatefulWidget {
 }
 
 class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
-  final AudioPlayer _player = AudioPlayer();
+  late final AndroidEqualizer? _eq =
+      Platform.isAndroid ? AndroidEqualizer() : null;
+  late final AudioPlayer _player = AudioPlayer(
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: _eq == null ? const [] : [_eq],
+    ),
+  );
   bool _ready = false;
   bool _error = false;
   bool _shuffle = false;
   LoopMode _repeat = LoopMode.off;
   Timer? _sleepTimer;
   int? _sleepMinutes;
+  dynamic _equalizer; // AndroidEqualizer when supported
 
   @override
   void initState() {
@@ -42,6 +50,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         await _player.setUrl(widget.item.sourceUrl!);
       } else {
         throw StateError('No source');
+      }
+      if (_eq != null) {
+        try {
+          await _eq.setEnabled(true);
+          _equalizer = _eq;
+        } catch (_) {}
       }
       await _player.play();
       if (mounted) setState(() => _ready = true);
@@ -162,6 +176,36 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     setState(() => _sleepMinutes = null);
   }
 
+  Future<void> _showEq() async {
+    final eq = _equalizer;
+    if (eq == null) return;
+    final params = await (eq as dynamic).parameters;
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.7,
+          builder: (context, controller) {
+            return ListView(
+              controller: controller,
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text('10-band EQ',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                for (final band in params.bands)
+                  EqBandSlider(band: band, min: params.minDecibels, max: params.maxDecibels),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -182,6 +226,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             icon: const Icon(Icons.lyrics_outlined),
             onPressed: _showLyrics,
           ),
+          if (_equalizer != null)
+            IconButton(
+              tooltip: 'Equalizer',
+              icon: const Icon(Icons.equalizer_rounded),
+              onPressed: _showEq,
+            ),
         ],
       ),
       body: _error
