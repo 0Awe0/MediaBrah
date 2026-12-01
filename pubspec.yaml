@@ -20,6 +20,7 @@ dependencies:
   uuid: ^4.5.1
   video_player: ^2.9.2
   just_audio: ^0.9.40
+  audio_service: ^0.18.18
   crypto: ^3.0.5
 dev_dependencies:
   flutter_test:
