@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/lyrics/lrc_parser.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
@@ -52,6 +53,62 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     super.dispose();
   }
 
+  void _showLyrics() {
+    final path = LrcParser.companionPath(widget.item.localPath);
+    List<LrcLine> lines = const <LrcLine>[];
+    if (path != null) {
+      final file = File(path);
+      if (file.existsSync()) {
+        lines = LrcParser.parse(file.readAsStringSync());
+      }
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        final c = context.cassette;
+        if (lines.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'No lyrics found. Drop a .lrc file next to the audio.',
+              style: TextStyle(color: c.inkMuted),
+            ),
+          );
+        }
+        return StreamBuilder<Duration>(
+          stream: _player.positionStream,
+          builder: (context, snap) {
+            final pos = snap.data ?? Duration.zero;
+            var currentIndex = 0;
+            for (var i = 0; i < lines.length; i++) {
+              if (lines[i].time <= pos) currentIndex = i;
+            }
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.6,
+              builder: (context, controller) => ListView.builder(
+                controller: controller,
+                itemCount: lines.length,
+                itemBuilder: (context, i) => ListTile(
+                  title: Text(
+                    lines[i].text,
+                    style: TextStyle(
+                      fontWeight: i == currentIndex
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                      color: i == currentIndex ? c.accent : c.ink,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -66,6 +123,13 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
       appBar: AppBar(
         title: const Text('Now playing'),
         backgroundColor: Colors.transparent,
+        actions: [
+          IconButton(
+            tooltip: 'Lyrics',
+            icon: const Icon(Icons.lyrics_outlined),
+            onPressed: _showLyrics,
+          ),
+        ],
       ),
       body: _error
           ? Center(
