@@ -135,7 +135,10 @@ class _MediaTab extends StatelessWidget {
         ),
         const SizedBox(height: CassetteSpace.sm),
         // Controls row
-        Row(
+        Wrap(
+          spacing: CassetteSpace.sm,
+          runSpacing: CassetteSpace.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             // Filter
             DropdownButton<LibraryFilter>(
@@ -153,7 +156,6 @@ class _MediaTab extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(width: CassetteSpace.sm),
             // Sort
             DropdownButton<LibrarySort>(
               value: state.sort,
@@ -168,7 +170,19 @@ class _MediaTab extends StatelessWidget {
                 ),
               ],
             ),
-            const Spacer(),
+            if (state.channels.isNotEmpty)
+              DropdownButton<String>(
+                value: state.channel ?? '',
+                onChanged: notifier.setChannel,
+                items: [
+                  const DropdownMenuItem(
+                    value: '',
+                    child: Text('All channels'),
+                  ),
+                  for (final channel in state.channels)
+                    DropdownMenuItem(value: channel, child: Text(channel)),
+                ],
+              ),
             IconButton(
               tooltip: 'Grid view',
               icon: Icon(

@@ -21,6 +21,7 @@ class LibraryState {
     this.filter = LibraryFilter.all,
     this.viewMode = LibraryViewMode.grid,
     this.selectedTab = 0,
+    this.channel,
   });
 
   final List<MediaItem> items;
@@ -30,6 +31,7 @@ class LibraryState {
   final LibraryFilter filter;
   final LibraryViewMode viewMode;
   final int selectedTab;
+  final String? channel;
 
   LibraryState copyWith({
     List<MediaItem>? items,
@@ -39,6 +41,8 @@ class LibraryState {
     LibraryFilter? filter,
     LibraryViewMode? viewMode,
     int? selectedTab,
+    String? channel,
+    bool clearChannel = false,
   }) {
     return LibraryState(
       items: items ?? this.items,
@@ -48,11 +52,15 @@ class LibraryState {
       filter: filter ?? this.filter,
       viewMode: viewMode ?? this.viewMode,
       selectedTab: selectedTab ?? this.selectedTab,
+      channel: clearChannel ? null : (channel ?? this.channel),
     );
   }
 
   List<MediaItem> get visible {
     var result = items.where((item) {
+      if (channel != null && channel!.isNotEmpty && item.channel != channel) {
+        return false;
+      }
       if (filter == LibraryFilter.video && item.kind != MediaKind.video) {
         return false;
       }
@@ -190,6 +198,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
   void setSort(LibrarySort s) => state = state.copyWith(sort: s);
   void setFilter(LibraryFilter f) => state = state.copyWith(filter: f);
   void setViewMode(LibraryViewMode m) => state = state.copyWith(viewMode: m);
+  void setChannel(String? channel) => state = channel == null || channel.isEmpty
+      ? state.copyWith(clearChannel: true)
+      : state.copyWith(channel: channel);
   void setTab(int i) => state = state.copyWith(selectedTab: i);
 
   static const uuid = Uuid();
