@@ -426,6 +426,7 @@ class _MediaListTile extends ConsumerWidget {
           ],
         ),
         onTap: () {
+          SoundService.instance.click();
           notifier.markPlayed(item.id);
           final queue = ref
               .read(libraryProvider)

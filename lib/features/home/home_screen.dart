@@ -17,6 +17,7 @@ import '../../widgets/speech_bubble.dart';
 import '../downloads/download_flow.dart';
 import '../downloads/download_queue.dart';
 import '../downloads/download_task_tile.dart';
+import '../../core/services/sound_service.dart';
 import '../library/library_provider.dart';
 import '../player/video_player_screen.dart';
 import '../player/music_player_screen.dart';
@@ -321,6 +322,7 @@ class _RecentlyPlayedSection extends ConsumerWidget {
                 color: c.accent,
               ),
               onTap: () {
+                SoundService.instance.click();
                 ref.read(libraryProvider.notifier).markPlayed(recent[i].id);
                 final queue = recent
                     .where((entry) => entry.kind == MediaKind.audio)

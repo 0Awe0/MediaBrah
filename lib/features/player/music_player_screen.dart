@@ -10,7 +10,6 @@ import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
 import '../../core/player/playback_order.dart';
 import '../../core/services/mini_player_window.dart';
-import 'eq_band_slider.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
@@ -321,10 +320,15 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 ),
                 const SizedBox(height: 12),
                 for (final band in params.bands)
-                  EqBandSlider(
-                    band: band,
-                    min: params.minDecibels,
-                    max: params.maxDecibels,
+                  ListTile(
+                    title: Text(
+                      'Band ${band.index + 1}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    subtitle: Text(
+                      '${params.minDecibels.toInt()} — ${params.maxDecibels.toInt()} dB',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
               ],
             );

@@ -12,6 +12,7 @@ import '../../core/storage/storage_paths.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
+import '../../core/services/sound_service.dart';
 import '../../widgets/media_thumbnail.dart';
 import '../library/library_provider.dart';
 import '../player/music_player_screen.dart';
@@ -136,6 +137,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
     MediaItem item,
     List<MediaItem> playlistItems,
   ) {
+    SoundService.instance.click();
     ref.read(libraryProvider.notifier).markPlayed(item.id);
     final queue = playlistItems
         .where((entry) => entry.kind == MediaKind.audio)
