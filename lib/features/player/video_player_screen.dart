@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/services/native_video.dart';
+import '../../core/subtitles/subtitle_parser.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../library/library_provider.dart';
@@ -40,6 +42,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   String? _gestureLabel;
   double _gestureValue = 0;
   Timer? _gestureTimer;
+  List<SubtitleCue> _cues = const <SubtitleCue>[];
+  bool _captionsOn = false;
 
   @override
   void initState() {
@@ -50,6 +54,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _init() async {
     try {
       final file = File(widget.item.localPath);
+      if (file.existsSync()) {
+        _loadSubtitles(file.path);
+      }
       VideoPlayerController controller;
       if (file.existsSync()) {
         controller = VideoPlayerController.file(file);
@@ -77,6 +84,31 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   void _onTick() {
     if (mounted) setState(() {});
+  }
+
+  void _loadSubtitles(String mediaPath) {
+    for (final extension in const ['.srt', '.vtt']) {
+      final candidate = File('${p.withoutExtension(mediaPath)}$extension');
+      if (!candidate.existsSync()) continue;
+      try {
+        final cues = SubtitleParser.parse(candidate.readAsStringSync());
+        if (cues.isNotEmpty) {
+          _cues = cues;
+          _captionsOn = true;
+          return;
+        }
+      } catch (_) {}
+    }
+  }
+
+  String? get _currentCaption {
+    final controller = _controller;
+    if (controller == null) return null;
+    final position = controller.value.position;
+    for (final cue in _cues) {
+      if (cue.contains(position)) return cue.text;
+    }
+    return null;
   }
 
   @override
@@ -194,6 +226,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           _seekBy(-10);
         } else if (event.logicalKey == LogicalKeyboardKey.keyF) {
           _toggleFullscreen();
+        } else if (event.logicalKey == LogicalKeyboardKey.keyC &&
+            _cues.isNotEmpty) {
+          setState(() => _captionsOn = !_captionsOn);
         }
       },
       child: Scaffold(
@@ -248,11 +283,41 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         ),
                       ),
                       if (_showControls) _buildControls(context, c),
+                      if (_captionsOn && _currentCaption != null)
+                        _buildCaption(_currentCaption!),
                       if (_gestureLabel != null)
                         _buildGestureOverlay(_gestureLabel!),
                     ],
                   ),
                 ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCaption(String text) {
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: _showControls ? 150 : 40,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                height: 1.3,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -326,6 +391,17 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (_cues.isNotEmpty)
+                  IconButton(
+                    tooltip: _captionsOn ? 'Hide subtitles' : 'Show subtitles',
+                    icon: Icon(
+                      _captionsOn
+                          ? Icons.closed_caption_rounded
+                          : Icons.closed_caption_off_rounded,
+                      color: Colors.white,
+                    ),
+                    onPressed: () => setState(() => _captionsOn = !_captionsOn),
+                  ),
                 // Speed
                 PopupMenuButton<double>(
                   icon: const Icon(Icons.speed_rounded, color: Colors.white),
