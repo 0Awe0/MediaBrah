@@ -457,6 +457,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       final item = _queue[index];
                       final isCurrent = index == _index;
                       return _QueueTile(
+                        key: ValueKey(item.id),
                         item: item,
                         isCurrent: isCurrent,
                         onTap: () {
@@ -770,6 +771,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 /// Tile for a single queue item in the queue bottom sheet.
 class _QueueTile extends StatelessWidget {
   const _QueueTile({
+    super.key,
     required this.item,
     required this.isCurrent,
     required this.onTap,
@@ -787,7 +789,6 @@ class _QueueTile extends StatelessWidget {
     return CassettePanel(
       padding: EdgeInsets.zero,
       child: ListTile(
-        key: ValueKey(item.id),
         leading: Stack(
           children: [
             ClipRRect(
