@@ -20,8 +20,9 @@ class MusicPlayerScreen extends StatefulWidget {
 }
 
 class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
-  late final AndroidEqualizer? _eq =
-      Platform.isAndroid ? AndroidEqualizer() : null;
+  late final AndroidEqualizer? _eq = Platform.isAndroid
+      ? AndroidEqualizer()
+      : null;
   late final AudioPlayer _player = AudioPlayer(
     audioPipeline: AudioPipeline(
       androidAudioEffects: _eq == null ? const [] : [_eq],
@@ -193,11 +194,17 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
               controller: controller,
               padding: const EdgeInsets.all(16),
               children: [
-                Text('10-band EQ',
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  '10-band EQ',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 12),
                 for (final band in params.bands)
-                  EqBandSlider(band: band, min: params.minDecibels, max: params.maxDecibels),
+                  EqBandSlider(
+                    band: band,
+                    min: params.minDecibels,
+                    max: params.maxDecibels,
+                  ),
               ],
             );
           },
@@ -236,153 +243,166 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
       ),
       body: _error
           ? Center(
-              child: Text('Could not play this tape',
-                  style: TextStyle(color: c.ink)),
+              child: Text(
+                'Could not play this tape',
+                style: TextStyle(color: c.ink),
+              ),
             )
           : !_ready
-              ? const Center(child: CircularProgressIndicator())
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 240,
-                        height: 240,
-                        decoration: BoxDecoration(
-                          color: c.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: c.outline, width: 2),
-                        ),
-                        child: Icon(Icons.audiotrack_rounded,
-                            size: 96, color: c.accent),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        widget.item.title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (widget.item.channel != null)
-                        Text(
-                          widget.item.channel!,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      const SizedBox(height: 24),
-                      StreamBuilder<Duration>(
-                        stream: _player.positionStream,
-                        builder: (context, snap) {
-                          final pos = snap.data ?? Duration.zero;
-                          final dur = _player.duration ?? Duration.zero;
-                          return Column(
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 240,
+                    height: 240,
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: c.outline, width: 2),
+                    ),
+                    child: Icon(
+                      Icons.audiotrack_rounded,
+                      size: 96,
+                      color: c.accent,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    widget.item.title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (widget.item.channel != null)
+                    Text(
+                      widget.item.channel!,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  const SizedBox(height: 24),
+                  StreamBuilder<Duration>(
+                    stream: _player.positionStream,
+                    builder: (context, snap) {
+                      final pos = snap.data ?? Duration.zero;
+                      final dur = _player.duration ?? Duration.zero;
+                      return Column(
+                        children: [
+                          Slider(
+                            value: dur.inMilliseconds == 0
+                                ? 0
+                                : pos.inMilliseconds
+                                      .clamp(0, dur.inMilliseconds)
+                                      .toDouble(),
+                            max: dur.inMilliseconds == 0
+                                ? 1
+                                : dur.inMilliseconds.toDouble(),
+                            onChanged: (v) =>
+                                _player.seek(Duration(milliseconds: v.toInt())),
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Slider(
-                                value: dur.inMilliseconds == 0
-                                    ? 0
-                                    : pos.inMilliseconds
-                                        .clamp(0, dur.inMilliseconds)
-                                        .toDouble(),
-                                max: dur.inMilliseconds == 0
-                                    ? 1
-                                    : dur.inMilliseconds.toDouble(),
-                                onChanged: (v) =>
-                                    _player.seek(Duration(milliseconds: v.toInt())),
+                              Text(
+                                _fmt(pos),
+                                style: CassetteTypography.monoStyle(
+                                  size: 11,
+                                  color: c.inkMuted,
+                                ),
                               ),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(_fmt(pos),
-                                      style: CassetteTypography.monoStyle(
-                                          size: 11, color: c.inkMuted)),
-                                  Text(_fmt(dur),
-                                      style: CassetteTypography.monoStyle(
-                                          size: 11, color: c.inkMuted)),
-                                ],
+                              Text(
+                                _fmt(dur),
+                                style: CassetteTypography.monoStyle(
+                                  size: 11,
+                                  color: c.inkMuted,
+                                ),
                               ),
                             ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: 'Sleep timer',
+                        icon: Icon(
+                          Icons.bedtime_outlined,
+                          color: _sleepMinutes == null ? c.inkMuted : c.accent,
+                        ),
+                        onPressed: _showSleepTimer,
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.shuffle_rounded,
+                          color: _shuffle ? c.accent : c.inkMuted,
+                        ),
+                        onPressed: () => setState(() => _shuffle = !_shuffle),
+                      ),
+                      IconButton(
+                        iconSize: 40,
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        onPressed: () {},
+                      ),
+                      StreamBuilder<PlayerState>(
+                        stream: _player.playerStateStream,
+                        builder: (context, snap) {
+                          final playing = snap.data?.playing ?? false;
+                          return IconButton(
+                            iconSize: 64,
+                            icon: Icon(
+                              playing
+                                  ? Icons.pause_circle_filled_rounded
+                                  : Icons.play_circle_filled_rounded,
+                              color: c.accent,
+                            ),
+                            onPressed: () {
+                              if (playing) {
+                                _player.pause();
+                              } else {
+                                _player.play();
+                              }
+                            },
                           );
                         },
                       ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: 'Sleep timer',
-                            icon: Icon(Icons.bedtime_outlined,
-                                color: _sleepMinutes == null
-                                    ? c.inkMuted
-                                    : c.accent),
-                            onPressed: _showSleepTimer,
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.shuffle_rounded,
-                                color: _shuffle ? c.accent : c.inkMuted),
-                            onPressed: () =>
-                                setState(() => _shuffle = !_shuffle),
-                          ),
-                          IconButton(
-                            iconSize: 40,
-                            icon: const Icon(Icons.skip_previous_rounded),
-                            onPressed: () {},
-                          ),
-                          StreamBuilder<PlayerState>(
-                            stream: _player.playerStateStream,
-                            builder: (context, snap) {
-                              final playing = snap.data?.playing ?? false;
-                              return IconButton(
-                                iconSize: 64,
-                                icon: Icon(
-                                  playing
-                                      ? Icons.pause_circle_filled_rounded
-                                      : Icons.play_circle_filled_rounded,
-                                  color: c.accent,
-                                ),
-                                onPressed: () {
-                                  if (playing) {
-                                    _player.pause();
-                                  } else {
-                                    _player.play();
-                                  }
-                                },
-                              );
-                            },
-                          ),
-                          IconButton(
-                            iconSize: 40,
-                            icon: const Icon(Icons.skip_next_rounded),
-                            onPressed: () {},
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              _repeat == LoopMode.off
-                                  ? Icons.repeat_rounded
-                                  : _repeat == LoopMode.one
-                                      ? Icons.repeat_one_rounded
-                                      : Icons.repeat_rounded,
-                              color: _repeat == LoopMode.off
-                                  ? c.inkMuted
-                                  : c.accent,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _repeat = _repeat == LoopMode.off
-                                    ? LoopMode.all
-                                    : _repeat == LoopMode.all
-                                        ? LoopMode.one
-                                        : LoopMode.off;
-                              });
-                              _player.setLoopMode(_repeat);
-                            },
-                          ),
-                        ],
+                      IconButton(
+                        iconSize: 40,
+                        icon: const Icon(Icons.skip_next_rounded),
+                        onPressed: () {},
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          _repeat == LoopMode.off
+                              ? Icons.repeat_rounded
+                              : _repeat == LoopMode.one
+                              ? Icons.repeat_one_rounded
+                              : Icons.repeat_rounded,
+                          color: _repeat == LoopMode.off
+                              ? c.inkMuted
+                              : c.accent,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _repeat = _repeat == LoopMode.off
+                                ? LoopMode.all
+                                : _repeat == LoopMode.all
+                                ? LoopMode.one
+                                : LoopMode.off;
+                          });
+                          _player.setLoopMode(_repeat);
+                        },
                       ),
                     ],
                   ),
-                ),
+                ],
+              ),
+            ),
     );
   }
 }

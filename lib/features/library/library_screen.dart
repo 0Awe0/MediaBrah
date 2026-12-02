@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../widgets/tape_progress_bar.dart';
+import '../../core/services/sound_service.dart';
 import '../downloads/download_flow.dart';
 import '../player/video_player_screen.dart';
 import '../player/music_player_screen.dart';
@@ -142,9 +143,13 @@ class _MediaTab extends StatelessWidget {
               items: const [
                 DropdownMenuItem(value: LibraryFilter.all, child: Text('All')),
                 DropdownMenuItem(
-                    value: LibraryFilter.video, child: Text('Video')),
+                  value: LibraryFilter.video,
+                  child: Text('Video'),
+                ),
                 DropdownMenuItem(
-                    value: LibraryFilter.audio, child: Text('Audio')),
+                  value: LibraryFilter.audio,
+                  child: Text('Audio'),
+                ),
               ],
             ),
             const SizedBox(width: CassetteSpace.sm),
@@ -157,7 +162,9 @@ class _MediaTab extends StatelessWidget {
                 DropdownMenuItem(value: LibrarySort.name, child: Text('Name')),
                 DropdownMenuItem(value: LibrarySort.size, child: Text('Size')),
                 DropdownMenuItem(
-                    value: LibrarySort.duration, child: Text('Duration')),
+                  value: LibrarySort.duration,
+                  child: Text('Duration'),
+                ),
               ],
             ),
             const Spacer(),
@@ -294,8 +301,8 @@ class _MediaCard extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: TapeProgressBar(
-                        value: item.positionSeconds /
-                            (item.durationSeconds ?? 1),
+                        value:
+                            item.positionSeconds / (item.durationSeconds ?? 1),
                         height: 4,
                       ),
                     ),
@@ -309,6 +316,7 @@ class _MediaCard extends StatelessWidget {
   }
 
   void _open(BuildContext context, MediaItem item, LibraryNotifier notifier) {
+    SoundService.instance.click();
     notifier.markPlayed(item.id);
     Navigator.of(context).push(
       MaterialPageRoute(

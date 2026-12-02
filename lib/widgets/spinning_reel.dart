@@ -55,11 +55,19 @@ class _SpinningReelState extends State<SpinningReel>
     final c = context.cassette;
     final reduceMotion = MediaQuery.of(context).accessibleNavigation;
     if (reduceMotion) {
-      return Icon(Icons.album_rounded, size: widget.size, color: widget.color ?? c.accent);
+      return Icon(
+        Icons.album_rounded,
+        size: widget.size,
+        color: widget.color ?? c.accent,
+      );
     }
     return RotationTransition(
       turns: _controller,
-      child: Icon(Icons.album_rounded, size: widget.size, color: widget.color ?? c.accent),
+      child: Icon(
+        Icons.album_rounded,
+        size: widget.size,
+        color: widget.color ?? c.accent,
+      ),
     );
   }
 }

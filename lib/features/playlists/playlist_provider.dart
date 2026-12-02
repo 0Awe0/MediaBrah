@@ -70,7 +70,9 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     final repo = ref.read(playlistRepositoryProvider);
     final existing = state.playlists.firstWhere((p) => p.id == playlistId);
     final merged = <String>{...existing.itemIds, ...itemIds}.toList();
-    await repo.upsert(existing.copyWith(itemIds: merged, updatedAt: DateTime.now()));
+    await repo.upsert(
+      existing.copyWith(itemIds: merged, updatedAt: DateTime.now()),
+    );
     await refresh();
   }
 
@@ -78,7 +80,9 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     final repo = ref.read(playlistRepositoryProvider);
     final existing = state.playlists.firstWhere((p) => p.id == playlistId);
     final updated = existing.itemIds.where((e) => e != itemId).toList();
-    await repo.upsert(existing.copyWith(itemIds: updated, updatedAt: DateTime.now()));
+    await repo.upsert(
+      existing.copyWith(itemIds: updated, updatedAt: DateTime.now()),
+    );
     await refresh();
   }
 
@@ -89,7 +93,9 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     if (newIndex > oldIndex) newIndex -= 1;
     final moved = items.removeAt(oldIndex);
     items.insert(newIndex, moved);
-    await repo.upsert(existing.copyWith(itemIds: items, updatedAt: DateTime.now()));
+    await repo.upsert(
+      existing.copyWith(itemIds: items, updatedAt: DateTime.now()),
+    );
     await refresh();
   }
 
@@ -104,22 +110,20 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
 
   /// Smart playlist: recently added (last 20 by createdAt).
   List<MediaItem> recentlyAdded(List<MediaItem> library) =>
-      (List<MediaItem>.from(library)
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
-          .take(20)
-          .toList();
+      (List<MediaItem>.from(
+        library,
+      )..sort((a, b) => b.createdAt.compareTo(a.createdAt))).take(20).toList();
 
   /// Smart playlist: most played.
-  List<MediaItem> mostPlayed(List<MediaItem> library) =>
-      (List<MediaItem>.from(library)
-        ..sort((a, b) => b.playCount.compareTo(a.playCount)))
-          .take(20)
-          .toList();
+  List<MediaItem> mostPlayed(List<MediaItem> library) => (List<MediaItem>.from(
+    library,
+  )..sort((a, b) => b.playCount.compareTo(a.playCount))).take(20).toList();
 
   /// Smart playlist: favorites.
   List<MediaItem> favorites(List<MediaItem> library) =>
       library.where((e) => e.isFavorite).toList();
 }
 
-final playlistProvider =
-    NotifierProvider<PlaylistNotifier, PlaylistState>(PlaylistNotifier.new);
+final playlistProvider = NotifierProvider<PlaylistNotifier, PlaylistState>(
+  PlaylistNotifier.new,
+);

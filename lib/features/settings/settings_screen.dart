@@ -151,7 +151,10 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(Icons.system_update_alt_rounded, color: c.inkMuted),
+                leading: Icon(
+                  Icons.system_update_alt_rounded,
+                  color: c.inkMuted,
+                ),
                 title: const Text('Update yt-dlp engine'),
                 subtitle: const Text('Keep downloads working'),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -170,13 +173,22 @@ class SettingsScreen extends ConsumerWidget {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(Icons.cleaning_services_outlined, color: c.inkMuted),
+                leading: Icon(
+                  Icons.cleaning_services_outlined,
+                  color: c.inkMuted,
+                ),
                 title: const Text('Clear library data'),
-                subtitle: const Text('Removes the saved library index (files stay)'),
+                subtitle: const Text(
+                  'Removes the saved library index (files stay)',
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () async {
                   final dir = StoragePaths.appDataDirSync();
-                  for (final name in ['library.json', 'playlists.json', 'history.json']) {
+                  for (final name in [
+                    'library.json',
+                    'playlists.json',
+                    'history.json',
+                  ]) {
                     final f = File('${dir.path}/$name');
                     if (f.existsSync()) f.deleteSync();
                   }

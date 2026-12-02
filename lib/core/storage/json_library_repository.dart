@@ -33,9 +33,8 @@ class JsonLibraryRepository implements LibraryRepository {
   Future<void> _write(List<MediaItem> items) async {
     final file = await _file;
     await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(
-        items.map((e) => e.toJson()).toList(),
-      ),
+      const JsonEncoder.withIndent('  ')
+          .convert(items.map((e) => e.toJson()).toList()),
     );
   }
 

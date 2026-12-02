@@ -53,8 +53,10 @@ class _LockScreenState extends ConsumerState<LockScreen> {
               children: [
                 Icon(Icons.lock_rounded, size: 64, color: c.accent),
                 const SizedBox(height: 16),
-                Text('MediaBrah is locked',
-                    style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  'MediaBrah is locked',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
                 const SizedBox(height: 24),
                 TextField(
                   controller: _controller,

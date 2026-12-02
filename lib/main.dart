@@ -71,21 +71,21 @@ Future<void> main() async {
     try {
       await trayManager.setIcon('assets/icons/tray_icon.png');
     } catch (_) {}
-    await trayManager.setContextMenu(Menu(
-      items: [
-        MenuItem(key: 'show', label: 'Show MediaBrah'),
-        MenuItem.separator(),
-        MenuItem(key: 'quit', label: 'Quit'),
-      ],
-    ));
+    await trayManager.setContextMenu(
+      Menu(
+        items: [
+          MenuItem(key: 'show', label: 'Show MediaBrah'),
+          MenuItem.separator(),
+          MenuItem(key: 'quit', label: 'Quit'),
+        ],
+      ),
+    );
     trayManager.addListener(_TrayListener());
   }
 
   runApp(
     ProviderScope(
-      overrides: [
-        audioHandlerProvider.overrideWithValue(handler),
-      ],
+      overrides: [audioHandlerProvider.overrideWithValue(handler)],
       child: const MediaBrahApp(),
     ),
   );

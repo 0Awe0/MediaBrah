@@ -20,14 +20,16 @@ class LrcParser {
           : int.parse(millisStr.padRight(3, '0'));
       final text = match.group(4)?.trim() ?? '';
       if (text.isEmpty) continue;
-      lines.add(LrcLine(
-        time: Duration(
-          minutes: minutes,
-          seconds: seconds,
-          milliseconds: millis,
+      lines.add(
+        LrcLine(
+          time: Duration(
+            minutes: minutes,
+            seconds: seconds,
+            milliseconds: millis,
+          ),
+          text: text,
         ),
-        text: text,
-      ));
+      );
     }
     lines.sort((a, b) => a.time.compareTo(b.time));
     return lines;

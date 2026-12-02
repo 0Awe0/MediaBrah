@@ -36,14 +36,14 @@ class Playlist {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'name': name,
-        'description': description,
-        'coverPath': coverPath,
-        'itemIds': itemIds,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt?.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'coverPath': coverPath,
+    'itemIds': itemIds,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt?.toIso8601String(),
+  };
 
   factory Playlist.fromJson(Map<String, dynamic> json) {
     return Playlist(
@@ -54,7 +54,8 @@ class Playlist {
       itemIds: (json['itemIds'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     );

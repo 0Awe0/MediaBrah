@@ -8,6 +8,7 @@ import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../library/library_provider.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class VideoPlayerScreen extends ConsumerStatefulWidget {
@@ -41,7 +42,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         controller = VideoPlayerController.file(file);
       } else if (widget.item.sourceUrl != null) {
         controller = VideoPlayerController.networkUrl(
-            Uri.parse(widget.item.sourceUrl!));
+          Uri.parse(widget.item.sourceUrl!),
+        );
       } else {
         throw StateError('No media source');
       }
@@ -122,49 +124,53 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         backgroundColor: Colors.black,
         body: SafeArea(
           child: _error
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.error_outline_rounded,
-                        color: c.accent, size: 48),
-                    const SizedBox(height: 12),
-                    Text('Could not play this tape',
-                        style: TextStyle(color: c.creamWhite)),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Go back'),
-                    ),
-                  ],
-                ),
-              )
-            : !_ready || _controller == null
-                ? const Center(child: CircularProgressIndicator())
-                : GestureDetector(
-                    onTap: () =>
-                        setState(() => _showControls = !_showControls),
-                    onDoubleTap: () => _seekBy(10),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: FittedBox(
-                            fit: _videoFit,
-                            child: SizedBox(
-                              width: _controller!.value.size.width,
-                              height: _controller!.value.size.height,
-                              child: VideoPlayer(_controller!),
-                            ),
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        color: c.accent,
+                        size: 48,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Could not play this tape',
+                        style: TextStyle(color: c.creamWhite),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Go back'),
+                      ),
+                    ],
+                  ),
+                )
+              : !_ready || _controller == null
+              ? const Center(child: CircularProgressIndicator())
+              : GestureDetector(
+                  onTap: () => setState(() => _showControls = !_showControls),
+                  onDoubleTap: () => _seekBy(10),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Center(
+                        child: FittedBox(
+                          fit: _videoFit,
+                          child: SizedBox(
+                            width: _controller!.value.size.width,
+                            height: _controller!.value.size.height,
+                            child: VideoPlayer(_controller!),
                           ),
                         ),
-                        if (_showControls) _buildControls(context, c),
-                      ],
-                    ),
+                      ),
+                      if (_showControls) _buildControls(context, c),
+                    ],
                   ),
+                ),
+        ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildControls(BuildContext context, CassetteColors c) {
@@ -182,8 +188,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             child: Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded,
-                      color: Colors.white),
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                  ),
                   onPressed: () {
                     final nav = Navigator.of(context);
                     _saveProgress().then((_) {
@@ -195,7 +203,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   child: Text(
                     widget.item.title,
                     style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -205,14 +215,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   icon: const Icon(Icons.speed_rounded, color: Colors.white),
                   onSelected: _setSpeed,
                   itemBuilder: (_) => [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-                      .map((s) => PopupMenuItem(
-                            value: s,
-                            child: Text('${s}x'),
-                          ))
+                      .map((s) => PopupMenuItem(value: s, child: Text('${s}x')))
                       .toList(),
                 ),
                 PopupMenuButton<BoxFit>(
-                  icon: const Icon(Icons.aspect_ratio_rounded, color: Colors.white),
+                  icon: const Icon(
+                    Icons.aspect_ratio_rounded,
+                    color: Colors.white,
+                  ),
                   onSelected: (v) => setState(() => _videoFit = v),
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: BoxFit.contain, child: Text('Fit')),
@@ -221,8 +231,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   ],
                 ),
                 IconButton(
-                  icon: const Icon(Icons.fullscreen_rounded,
-                      color: Colors.white),
+                  icon: const Icon(
+                    Icons.fullscreen_rounded,
+                    color: Colors.white,
+                  ),
                   onPressed: () {},
                 ),
               ],
@@ -291,4 +303,3 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     return '$m:$s';
   }
 }
-

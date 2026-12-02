@@ -17,7 +17,8 @@ class JsonPlaylistRepository implements PlaylistRepository {
   final File? _fileOverride;
 
   File get _fileSync =>
-      _fileOverride ?? File('${StoragePaths.appDataDirSync().path}/playlists.json');
+      _fileOverride ??
+      File('${StoragePaths.appDataDirSync().path}/playlists.json');
 
   Future<File> get _file async => _fileSync;
 
@@ -43,9 +44,8 @@ class JsonPlaylistRepository implements PlaylistRepository {
   Future<void> _write(List<Playlist> items) async {
     final file = await _file;
     await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(
-        items.map((e) => e.toJson()).toList(),
-      ),
+      const JsonEncoder.withIndent('  ')
+          .convert(items.map((e) => e.toJson()).toList()),
     );
   }
 

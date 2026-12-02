@@ -3,7 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/security/app_lock.dart';
 
 class LockState {
-  const LockState({this.locked = false, this.enabled = false, this.checked = false});
+  const LockState({
+    this.locked = false,
+    this.enabled = false,
+    this.checked = false,
+  });
   final bool locked;
   final bool enabled;
   final bool checked;
@@ -42,4 +46,6 @@ class LockNotifier extends Notifier<LockState> {
   }
 }
 
-final lockProvider = NotifierProvider<LockNotifier, LockState>(LockNotifier.new);
+final lockProvider = NotifierProvider<LockNotifier, LockState>(
+  LockNotifier.new,
+);

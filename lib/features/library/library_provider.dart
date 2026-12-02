@@ -82,19 +82,15 @@ class LibraryState {
       items.where((e) => e.isFavorite).toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-  List<MediaItem> get recentlyPlayed => (items
-        .where((e) => e.lastPlayedAt != null)
-        .toList()
-      ..sort((a, b) => b.lastPlayedAt!.compareTo(a.lastPlayedAt!)))
-        .take(20)
-        .toList();
+  List<MediaItem> get recentlyPlayed =>
+      (items.where((e) => e.lastPlayedAt != null).toList()
+            ..sort((a, b) => b.lastPlayedAt!.compareTo(a.lastPlayedAt!)))
+          .take(20)
+          .toList();
 
-  List<String> get channels => (items
-        .map((e) => e.channel)
-        .whereType<String>()
-        .toSet()
-        .toList()
-      ..sort());
+  List<String> get channels =>
+      (items.map((e) => e.channel).whereType<String>().toSet().toList()
+        ..sort());
 }
 
 enum LibraryViewMode { grid, list }
@@ -165,5 +161,6 @@ class LibraryNotifier extends Notifier<LibraryState> {
   static String newId() => uuid.v4();
 }
 
-final libraryProvider =
-    NotifierProvider<LibraryNotifier, LibraryState>(LibraryNotifier.new);
+final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
+  LibraryNotifier.new,
+);

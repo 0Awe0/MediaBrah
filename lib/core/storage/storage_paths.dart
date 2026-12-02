@@ -10,13 +10,15 @@ class StoragePaths {
   static Directory appDataDirSync() {
     String? base;
     if (Platform.isWindows) {
-      base = Platform.environment['APPDATA'] ??
+      base =
+          Platform.environment['APPDATA'] ??
           Platform.environment['LOCALAPPDATA'];
     } else if (Platform.isMacOS) {
       base = Platform.environment['HOME'];
       if (base != null) base = p.join(base, 'Library', 'Application Support');
     } else {
-      base = Platform.environment['XDG_DATA_HOME'] ??
+      base =
+          Platform.environment['XDG_DATA_HOME'] ??
           (Platform.environment['HOME'] != null
               ? p.join(Platform.environment['HOME']!, '.local', 'share')
               : null);

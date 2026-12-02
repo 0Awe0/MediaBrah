@@ -16,9 +16,6 @@ void main() {
   });
 
   test('companion path swaps extension', () {
-    expect(
-      LrcParser.companionPath('/music/song.mp3'),
-      '/music/song.lrc',
-    );
+    expect(LrcParser.companionPath('/music/song.mp3'), '/music/song.lrc');
   });
 }

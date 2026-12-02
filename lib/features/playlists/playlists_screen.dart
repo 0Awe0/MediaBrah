@@ -52,10 +52,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
-          FilledButton(
-            onPressed: _createPlaylist,
-            child: const Text('Create'),
-          ),
+          FilledButton(onPressed: _createPlaylist, child: const Text('Create')),
         ],
       ),
     );
@@ -146,11 +143,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
     );
   }
 
-  void _openSmart(
-    BuildContext context,
-    String title,
-    List<MediaItem> items,
-  ) {
+  void _openSmart(BuildContext context, String title, List<MediaItem> items) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => _SmartPlaylistScreen(title: title, items: items),

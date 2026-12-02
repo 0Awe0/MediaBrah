@@ -280,11 +280,17 @@ class _RecentlyPlayedSection extends ConsumerWidget {
                       : Icons.audiotrack_rounded,
                 ),
               ),
-              title: Text(recent[i].title,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(
+                recent[i].title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
                 recent[i].kind == MediaKind.video ? 'Video' : 'Audio',
-                style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
+                style: CassetteTypography.monoStyle(
+                  size: 10,
+                  color: c.inkMuted,
+                ),
               ),
               trailing: Icon(
                 recent[i].kind == MediaKind.video

@@ -58,14 +58,16 @@ void main() {
 
   test('delete removes item', () async {
     final repo = JsonLibraryRepository(file: file);
-    await repo.upsert(MediaItem(
-      id: '3',
-      title: 'X',
-      localPath: '/tmp/x.mp4',
-      kind: MediaKind.video,
-      format: 'mp4',
-      createdAt: DateTime(2026, 1, 3),
-    ));
+    await repo.upsert(
+      MediaItem(
+        id: '3',
+        title: 'X',
+        localPath: '/tmp/x.mp4',
+        kind: MediaKind.video,
+        format: 'mp4',
+        createdAt: DateTime(2026, 1, 3),
+      ),
+    );
     await repo.delete('3');
     expect(await repo.loadAll(), isEmpty);
   });

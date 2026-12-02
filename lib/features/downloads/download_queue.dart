@@ -9,6 +9,7 @@ import '../../core/engine/download_engine_provider.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/services/foreground_download_service.dart';
+import '../../core/services/sound_service.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import 'download_presets.dart';
@@ -399,6 +400,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         );
         // Best-effort: drop the finished tape into the library.
         unawaited(_importToLibrary(task, finishedPath));
+        unawaited(SoundService.instance.complete());
       } else {
         _fail(task.id, result.error ?? 'The tape stopped before it finished.');
       }

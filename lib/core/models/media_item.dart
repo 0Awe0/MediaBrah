@@ -77,23 +77,23 @@ class MediaItem {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'title': title,
-        'localPath': localPath,
-        'kind': kind.name,
-        'format': format,
-        'createdAt': createdAt.toIso8601String(),
-        'sourceUrl': sourceUrl,
-        'durationSeconds': durationSeconds,
-        'sizeBytes': sizeBytes,
-        'thumbnailPath': thumbnailPath,
-        'thumbnailUrl': thumbnailUrl,
-        'channel': channel,
-        'lastPlayedAt': lastPlayedAt?.toIso8601String(),
-        'positionSeconds': positionSeconds,
-        'playCount': playCount,
-        'isFavorite': isFavorite,
-      };
+    'id': id,
+    'title': title,
+    'localPath': localPath,
+    'kind': kind.name,
+    'format': format,
+    'createdAt': createdAt.toIso8601String(),
+    'sourceUrl': sourceUrl,
+    'durationSeconds': durationSeconds,
+    'sizeBytes': sizeBytes,
+    'thumbnailPath': thumbnailPath,
+    'thumbnailUrl': thumbnailUrl,
+    'channel': channel,
+    'lastPlayedAt': lastPlayedAt?.toIso8601String(),
+    'positionSeconds': positionSeconds,
+    'playCount': playCount,
+    'isFavorite': isFavorite,
+  };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
     return MediaItem(
@@ -105,7 +105,8 @@ class MediaItem {
         orElse: () => MediaKind.video,
       ),
       format: json['format'] as String? ?? '',
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       sourceUrl: json['sourceUrl'] as String?,
       durationSeconds: (json['durationSeconds'] as num?)?.toInt(),

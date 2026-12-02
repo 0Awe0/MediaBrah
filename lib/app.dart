@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/router/app_router.dart';
+import 'core/services/sound_service.dart';
 import 'core/theme/cassette_colors.dart';
 import 'features/lock/lock_screen.dart';
 import 'core/theme/cassette_theme.dart';
@@ -15,6 +16,7 @@ class MediaBrahApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(themeSettingsProvider);
+    SoundService.instance.setEnabled(settings.soundsEnabled);
     final router = ref.watch(appRouterProvider);
     final isAmoled = settings.mode == CassetteThemeMode.amoled;
 
@@ -41,21 +43,21 @@ class MediaBrahApp extends ConsumerWidget {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return LockGate(
           child: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarDividerColor: Colors.transparent,
-            systemNavigationBarContrastEnforced: false,
-            statusBarIconBrightness: isDark
-                ? Brightness.light
-                : Brightness.dark,
-            systemNavigationBarIconBrightness: isDark
-                ? Brightness.light
-                : Brightness.dark,
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+              statusBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            ),
+            child: child ?? const SizedBox.shrink(),
           ),
-          child: child ?? const SizedBox.shrink(),
-        ),
-      );
+        );
       },
     );
   }

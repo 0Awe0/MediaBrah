@@ -6,7 +6,8 @@ import 'download_task_handler.dart';
 /// minimized on Android. On other platforms this is a no-op.
 class ForegroundDownloadService {
   ForegroundDownloadService._();
-  static final ForegroundDownloadService instance = ForegroundDownloadService._();
+  static final ForegroundDownloadService instance =
+      ForegroundDownloadService._();
 
   bool _running = false;
 
