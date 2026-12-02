@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../core/engine/download_paths.dart';
+import '../../core/engine/local_media_info.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../../core/storage/library_repository.dart';
@@ -260,6 +261,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (existingPaths.contains(entity.path)) continue;
 
       final isAudio = _isAudioExt(ext);
+      // Extract metadata (duration, thumbnail) from the file.
+      final mediaInfo = await extractLocalMediaInfo(entity.path);
+
       final item = MediaItem(
         id: Uuid().v4(),
         title: _prettyTitle(entity.path),
@@ -270,6 +274,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
           entity.lastModifiedSync().millisecondsSinceEpoch,
         ),
         sizeBytes: entity.lengthSync(),
+        durationSeconds: mediaInfo?.durationSeconds,
+        thumbnailPath: mediaInfo?.thumbnailPath,
       );
       await repo.upsert(item);
       existingPaths.add(entity.path);

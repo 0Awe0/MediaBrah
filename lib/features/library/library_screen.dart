@@ -269,7 +269,7 @@ class _Grid extends StatelessWidget {
             crossAxisCount: crossAxisCount,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 0.75,
+            childAspectRatio: 0.7,
           ),
           itemCount: items.length,
           itemBuilder: (context, i) =>
@@ -314,6 +314,18 @@ class _MediaCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Thumbnail area - fixed height to avoid layout issues in GridView
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: MediaThumbnail(
+                url: item.thumbnailUrl,
+                filePath: item.thumbnailPath,
+                icon: item.kind == MediaKind.video
+                    ? Icons.movie_rounded
+                    : Icons.audiotrack_rounded,
+              ),
+            ),
+            // Info area
             Padding(
               padding: const EdgeInsets.all(8),
               child: Column(
@@ -344,15 +356,6 @@ class _MediaCard extends ConsumerWidget {
                       ),
                     ),
                 ],
-              ),
-            ),
-            Expanded(
-              child: MediaThumbnail(
-                url: item.thumbnailUrl,
-                filePath: item.thumbnailPath,
-                icon: item.kind == MediaKind.video
-                    ? Icons.movie_rounded
-                    : Icons.audiotrack_rounded,
               ),
             ),
           ],

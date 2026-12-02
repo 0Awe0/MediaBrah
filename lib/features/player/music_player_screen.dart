@@ -33,6 +33,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   bool _ownsPlayer = false;
   bool _ready = false;
   bool _error = false;
+  String? _errorMessage;
   bool _shuffle = false;
   LoopMode _repeat = LoopMode.off;
   Timer? _sleepTimer;
@@ -166,8 +167,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       }
       await _player.play();
       if (mounted) setState(() => _ready = true);
-    } catch (_) {
-      if (mounted) setState(() => _error = true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = true;
+          _errorMessage = e.toString();
+        });
+      }
     }
   }
 
@@ -177,6 +183,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       _index = index;
       _ready = false;
       _error = false;
+      _errorMessage = null;
     });
     await _init();
   }
@@ -400,9 +407,40 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       ),
       body: _error
           ? Center(
-              child: Text(
-                'Could not play this tape',
-                style: TextStyle(color: c.ink),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: c.danger,
+                      size: 48,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Could not play this tape',
+                      style: TextStyle(color: c.ink),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _errorMessage!,
+                        style: CassetteTypography.monoStyle(
+                          size: 10,
+                          color: c.inkMuted,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Go back'),
+                    ),
+                  ],
+                ),
               ),
             )
           : !_ready
