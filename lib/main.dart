@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'core/audio/audio_handler.dart';
 import 'core/audio/audio_provider.dart';
+import 'core/engine/download_paths.dart';
 
 class _TrayListener extends TrayListener {
   @override
@@ -51,6 +52,11 @@ Future<void> main() async {
       await windowManager.show();
       await windowManager.focus();
     });
+  }
+
+  // Initialize Android default download directory (app private dir)
+  if (Platform.isAndroid) {
+    await DownloadPaths.initAndroidDefaultDir();
   }
 
   MediaBrahAudioHandler? handler;

@@ -35,7 +35,8 @@ class MainActivity : FlutterFragmentActivity() {
                     }
 
                     "setBrightness" -> {
-                        val value = call.argument<Double>("value") ?: -1.0
+                        val args = call.arguments as? Map<String, Any?> ?: emptyMap()
+                        val value = (args["value"] as? Double) ?: -1.0
                         runOnUiThread {
                             val params = window.attributes
                             params.screenBrightness =

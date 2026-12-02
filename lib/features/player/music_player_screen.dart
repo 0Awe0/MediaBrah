@@ -13,6 +13,7 @@ import '../../core/services/mini_player_window.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
+import '../../widgets/page_layout.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({super.key, required this.item, this.queue});
@@ -367,6 +368,146 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
   }
 
+  void _showQueue() {
+    final c = context.cassette;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.9,
+          minChildSize: 0.3,
+          builder: (context, scrollController) {
+            return Column(
+              children: [
+                // Handle bar
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: c.outline,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                // Header
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Up next (${_queue.length})',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (_queue.length > 1)
+                        TextButton.icon(
+                          icon: const Icon(Icons.shuffle_rounded, size: 18),
+                          label: const Text('Shuffle all'),
+                          onPressed: () {
+                            setState(() {
+                              _shuffle = !_shuffle;
+                            });
+                            Navigator.of(context).pop();
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                // Queue list
+                Expanded(
+                  child: ReorderableListView.builder(
+                    header: null,
+                    footer: null,
+                    padding: EdgeInsets.zero,
+                    proxyDecorator: (child, index, animation) {
+                      return Material(
+                        elevation: 8,
+                        color: c.surface,
+                        child: child,
+                      );
+                    },
+                    onReorderItem: _queue.length > 1
+                        ? (oldIndex, newIndex) {
+                            setState(() {
+                              final item = _queue.removeAt(oldIndex);
+                              _queue.insert(newIndex, item);
+                              // Adjust current index if needed
+                              if (oldIndex == _index) {
+                                _index = newIndex;
+                              } else if (oldIndex < _index &&
+                                  newIndex >= _index) {
+                                _index--;
+                              } else if (oldIndex > _index &&
+                                  newIndex <= _index) {
+                                _index++;
+                              }
+                            });
+                          }
+                        : null,
+                    itemCount: _queue.length,
+                    itemBuilder: (context, index) {
+                      final item = _queue[index];
+                      final isCurrent = index == _index;
+                      return _QueueTile(
+                        item: item,
+                        isCurrent: isCurrent,
+                        onTap: () {
+                          if (index != _index) {
+                            setState(() => _playAt(index));
+                          }
+                          Navigator.of(context).pop();
+                        },
+                        onRemove: _queue.length > 1
+                            ? () {
+                                setState(() {
+                                  _queue.removeAt(index);
+                                  if (index <= _index && _index > 0) {
+                                    _index--;
+                                  }
+                                  if (_queue.isEmpty) {
+                                    _index = 0;
+                                  }
+                                });
+                              }
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+                // Clear queue button
+                if (_queue.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.clear_all_rounded),
+                      label: const Text('Clear queue'),
+                      onPressed: () {
+                        setState(() {
+                          _queue
+                            ..clear()
+                            ..add(_item);
+                          _index = 0;
+                        });
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -409,6 +550,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               tooltip: 'Equalizer',
               icon: const Icon(Icons.equalizer_rounded),
               onPressed: _showEq,
+            ),
+          if (_queue.length > 1)
+            IconButton(
+              tooltip: 'Queue',
+              icon: const Icon(Icons.queue_music_rounded),
+              onPressed: _showQueue,
             ),
         ],
       ),
@@ -616,6 +763,112 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Tile for a single queue item in the queue bottom sheet.
+class _QueueTile extends StatelessWidget {
+  const _QueueTile({
+    required this.item,
+    required this.isCurrent,
+    required this.onTap,
+    this.onRemove,
+  });
+
+  final MediaItem item;
+  final bool isCurrent;
+  final VoidCallback onTap;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return CassettePanel(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        key: ValueKey(item.id),
+        leading: Stack(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: item.thumbnailPath != null
+                  ? Image.file(
+                      File(item.thumbnailPath!),
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    )
+                  : item.thumbnailUrl != null
+                  ? Image.network(
+                      item.thumbnailUrl!,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    )
+                  : Container(
+                      width: 48,
+                      height: 48,
+                      color: c.surface,
+                      child: Icon(
+                        item.kind == MediaKind.audio
+                            ? Icons.audiotrack_rounded
+                            : Icons.movie_rounded,
+                        color: c.accent,
+                      ),
+                    ),
+            ),
+            if (isCurrent)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: c.accent.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.equalizer_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        title: Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+            color: isCurrent ? c.accent : c.ink,
+          ),
+        ),
+        subtitle: item.channel != null
+            ? Text(
+                item.channel!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: c.inkMuted),
+              )
+            : null,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onRemove != null)
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: c.inkMuted, size: 20),
+                onPressed: onRemove,
+                tooltip: 'Remove from queue',
+              ),
+            Icon(Icons.drag_indicator_rounded, color: c.inkMuted, size: 24),
+          ],
+        ),
+        onTap: onTap,
+        selected: isCurrent,
+        selectedTileColor: c.accent.withValues(alpha: 0.08),
+      ),
     );
   }
 }

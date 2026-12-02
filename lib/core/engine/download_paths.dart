@@ -1,12 +1,13 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 /// Default place for finished tapes.
 ///
-/// Windows uses the user's Downloads folder. Android gets its app-scoped media
-/// folder from the Kotlin bridge later, so [defaultDirectory] is null there
-/// until a folder is chosen in Settings.
+/// Windows uses the user's Downloads folder. Android uses the app's private
+/// directory by default (no permissions needed), but users can pick any folder
+/// via the Storage Access Framework.
 abstract final class DownloadPaths {
   static const String appFolderName = 'MediaBrah';
 
@@ -17,7 +18,26 @@ abstract final class DownloadPaths {
       if (home == null || home.isEmpty) return null;
       return p.join(home, 'Downloads', appFolderName);
     }
+    if (Platform.isAndroid) {
+      // Use app's private directory as default on Android
+      // This is set synchronously via a static cache
+      return _androidDefaultDir;
+    }
     return null;
+  }
+
+  static String? _androidDefaultDir;
+
+  /// Initializes the Android default directory (must be called after Flutter init).
+  static Future<void> initAndroidDefaultDir() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      _androidDefaultDir = p.join(appDir.path, appFolderName);
+      await ensureDirectory(_androidDefaultDir!);
+    } catch (_) {
+      _androidDefaultDir = null;
+    }
   }
 
   /// yt-dlp output template that keeps playlists tidy in their own folders.

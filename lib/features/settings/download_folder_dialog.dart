@@ -49,6 +49,11 @@ Future<List<String>> _folderSuggestions() async {
     } catch (_) {
       // External storage may be unavailable; the text field still works.
     }
+    // Also add the app's private directory as a fallback
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      paths.add(p.join(appDir.path, DownloadPaths.appFolderName));
+    } catch (_) {}
   }
 
   return paths.toSet().toList(growable: false);
