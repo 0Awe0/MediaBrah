@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/settings/app_preferences.dart';
 import '../../core/theme/cassette_theme.dart';
 import 'lock_provider.dart';
 
@@ -15,6 +16,29 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   final TextEditingController _controller = TextEditingController();
   String? _error;
   bool _busy = false;
+  bool _biometricBusy = false;
+  bool _triedBiometric = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometric());
+  }
+
+  Future<void> _tryBiometric() async {
+    if (_triedBiometric) return;
+    _triedBiometric = true;
+    final enabled = ref.read(appPreferencesProvider).biometricsEnabled;
+    if (!enabled) return;
+
+    setState(() => _biometricBusy = true);
+    final ok = await ref.read(lockProvider.notifier).unlockWithBiometrics();
+    if (!mounted) return;
+    setState(() => _biometricBusy = false);
+    if (!ok) {
+      setState(() => _error = 'Biometrics cancelled — enter your PIN.');
+    }
+  }
 
   @override
   void dispose() {
@@ -42,6 +66,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
+    final biometricsOn = ref.watch(appPreferencesProvider).biometricsEnabled;
     return Scaffold(
       backgroundColor: c.background,
       body: SafeArea(
@@ -81,6 +106,20 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                         )
                       : const Text('Unlock'),
                 ),
+                if (biometricsOn) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _biometricBusy ? null : _tryBiometric,
+                    icon: _biometricBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.fingerprint_rounded),
+                    label: const Text('Use biometrics'),
+                  ),
+                ],
               ],
             ),
           ),

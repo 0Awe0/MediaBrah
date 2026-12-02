@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/security/app_lock.dart';
+import '../../core/security/biometrics.dart';
 
 class LockState {
   const LockState({
@@ -35,6 +36,14 @@ class LockNotifier extends Notifier<LockState> {
 
   Future<bool> unlock(String pin) async {
     if (await AppLock.instance.verify(pin)) {
+      state = state.copyWith(locked: false);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> unlockWithBiometrics() async {
+    if (await Biometrics.authenticate()) {
       state = state.copyWith(locked: false);
       return true;
     }

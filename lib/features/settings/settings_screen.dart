@@ -8,6 +8,7 @@ import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../core/engine/download_engine_provider.dart';
 import '../../core/security/app_lock.dart';
+import '../../core/security/biometrics.dart';
 import '../../core/settings/app_preferences.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_usage.dart';
@@ -126,23 +127,80 @@ class SettingsScreen extends ConsumerWidget {
           child: Consumer(
             builder: (context, ref, _) {
               final lock = ref.watch(lockProvider);
-              return SwitchListTile(
-                value: lock.enabled,
-                onChanged: (value) async {
-                  if (value) {
-                    final pin = await _promptPin(context);
-                    if (pin != null && pin.isNotEmpty) {
-                      await AppLock.instance.setPin(pin);
-                      await ref.read(lockProvider.notifier).refresh();
-                    }
-                  } else {
-                    await AppLock.instance.disable();
-                    await ref.read(lockProvider.notifier).refresh();
-                  }
-                },
-                title: const Text('App lock (PIN)'),
-                subtitle: const Text('Require a PIN to open MediaBrah'),
-                secondary: Icon(Icons.lock_outline_rounded, color: c.inkMuted),
+              final prefs = ref.watch(appPreferencesProvider);
+              final messenger = ScaffoldMessenger.of(context);
+              return Column(
+                children: [
+                  SwitchListTile(
+                    value: lock.enabled,
+                    onChanged: (value) async {
+                      if (value) {
+                        final pin = await _promptPin(context);
+                        if (pin != null && pin.isNotEmpty) {
+                          await AppLock.instance.setPin(pin);
+                          await ref.read(lockProvider.notifier).refresh();
+                        }
+                      } else {
+                        await AppLock.instance.disable();
+                        await ref
+                            .read(appPreferencesProvider.notifier)
+                            .setBiometricsEnabled(false);
+                        await ref.read(lockProvider.notifier).refresh();
+                      }
+                    },
+                    title: const Text('App lock (PIN)'),
+                    subtitle: const Text('Require a PIN to open MediaBrah'),
+                    secondary: Icon(
+                      Icons.lock_outline_rounded,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  if (lock.enabled) ...[
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      value: prefs.biometricsEnabled,
+                      onChanged: (value) async {
+                        if (!value) {
+                          await ref
+                              .read(appPreferencesProvider.notifier)
+                              .setBiometricsEnabled(false);
+                          return;
+                        }
+                        final available = await Biometrics.isAvailable();
+                        if (!available) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'No biometrics available on this device.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        final ok = await Biometrics.authenticate();
+                        if (!ok) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Biometric check cancelled.'),
+                            ),
+                          );
+                          return;
+                        }
+                        await ref
+                            .read(appPreferencesProvider.notifier)
+                            .setBiometricsEnabled(true);
+                      },
+                      title: const Text('Biometric unlock'),
+                      subtitle: const Text(
+                        'Use fingerprint or face as well as PIN',
+                      ),
+                      secondary: Icon(
+                        Icons.fingerprint_rounded,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  ],
+                ],
               );
             },
           ),

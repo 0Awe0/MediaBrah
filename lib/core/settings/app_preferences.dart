@@ -13,6 +13,7 @@ class AppPreferences {
     this.downloadDirectory,
     this.autoCleanDays = 0,
     this.autoCleanKeepFavorites = true,
+    this.biometricsEnabled = false,
   });
 
   final String? downloadDirectory;
@@ -20,12 +21,14 @@ class AppPreferences {
   /// 0 disables auto-clean.
   final int autoCleanDays;
   final bool autoCleanKeepFavorites;
+  final bool biometricsEnabled;
 
   AppPreferences copyWith({
     String? downloadDirectory,
     bool clearDownloadDirectory = false,
     int? autoCleanDays,
     bool? autoCleanKeepFavorites,
+    bool? biometricsEnabled,
   }) {
     return AppPreferences(
       downloadDirectory: clearDownloadDirectory
@@ -34,6 +37,7 @@ class AppPreferences {
       autoCleanDays: autoCleanDays ?? this.autoCleanDays,
       autoCleanKeepFavorites:
           autoCleanKeepFavorites ?? this.autoCleanKeepFavorites,
+      biometricsEnabled: biometricsEnabled ?? this.biometricsEnabled,
     );
   }
 
@@ -41,6 +45,7 @@ class AppPreferences {
     'downloadDirectory': downloadDirectory,
     'autoCleanDays': autoCleanDays,
     'autoCleanKeepFavorites': autoCleanKeepFavorites,
+    'biometricsEnabled': biometricsEnabled,
   };
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) {
@@ -48,6 +53,7 @@ class AppPreferences {
       downloadDirectory: json['downloadDirectory'] as String?,
       autoCleanDays: (json['autoCleanDays'] as num?)?.toInt() ?? 0,
       autoCleanKeepFavorites: json['autoCleanKeepFavorites'] as bool? ?? true,
+      biometricsEnabled: json['biometricsEnabled'] as bool? ?? false,
     );
   }
 }
@@ -101,6 +107,11 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   Future<void> setAutoCleanKeepFavorites(bool value) async {
     state = state.copyWith(autoCleanKeepFavorites: value);
+    await AppPreferencesStore.write(state);
+  }
+
+  Future<void> setBiometricsEnabled(bool value) async {
+    state = state.copyWith(biometricsEnabled: value);
     await AppPreferencesStore.write(state);
   }
 }
