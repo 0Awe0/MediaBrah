@@ -7,6 +7,7 @@ import '../../widgets/tape_progress_bar.dart';
 import '../../core/services/sound_service.dart';
 import '../downloads/download_flow.dart';
 import '../player/video_player_screen.dart';
+import '../playlists/playlist_provider.dart';
 import '../player/music_player_screen.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
@@ -367,26 +368,34 @@ class _MediaListTile extends ConsumerWidget {
               ),
               onPressed: () => notifier.toggleFavorite(item.id),
             ),
-            if (item.sourceUrl != null && item.sourceUrl!.isNotEmpty)
-              PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'redownload') {
-                    inspectAndDownload(context, ref, item.sourceUrl!);
-                  } else if (value == 'forget') {
-                    notifier.remove(item.id);
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+            PopupMenuButton<String>(
+              onSelected: (value) {
+                if (value == 'add_to_playlist') {
+                  _addToPlaylist(context, ref);
+                } else if (value == 'redownload' &&
+                    item.sourceUrl != null &&
+                    item.sourceUrl!.isNotEmpty) {
+                  inspectAndDownload(context, ref, item.sourceUrl!);
+                } else if (value == 'forget') {
+                  notifier.remove(item.id);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'add_to_playlist',
+                  child: Text('Add to mixtape'),
+                ),
+                if (item.sourceUrl != null && item.sourceUrl!.isNotEmpty)
+                  const PopupMenuItem(
                     value: 'redownload',
                     child: Text('Re-download'),
                   ),
-                  PopupMenuItem(
-                    value: 'forget',
-                    child: Text('Remove from library'),
-                  ),
-                ],
-              ),
+                const PopupMenuItem(
+                  value: 'forget',
+                  child: Text('Remove from library'),
+                ),
+              ],
+            ),
           ],
         ),
         onTap: () {
@@ -400,6 +409,38 @@ class _MediaListTile extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+
+  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) async {
+    final playlists = ref.read(playlistProvider).playlists;
+    final messenger = ScaffoldMessenger.of(context);
+    if (playlists.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('No mixtapes yet — make one in the Playlists tab.'),
+        ),
+      );
+      return;
+    }
+
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Add to mixtape'),
+        children: [
+          for (final playlist in playlists)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(playlist.id),
+              child: Text(playlist.name),
+            ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    await ref.read(playlistProvider.notifier).addItems(selected, [item.id]);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Added to your mixtape.')),
     );
   }
 }

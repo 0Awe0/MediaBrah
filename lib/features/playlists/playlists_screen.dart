@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/models/playlist.dart';
+import '../../core/playlists/playlist_transfer.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
@@ -11,6 +12,7 @@ import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
 import '../library/library_provider.dart';
+import 'playlist_detail_screen.dart';
 import 'playlist_provider.dart';
 
 class PlaylistsScreen extends ConsumerStatefulWidget {
@@ -71,6 +73,11 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
           children: [
             const Expanded(
               child: PageHeader(title: 'Playlists', subtitle: 'Mixtape shelf'),
+            ),
+            IconButton(
+              tooltip: 'Import playlist',
+              icon: Icon(Icons.file_download_outlined, color: c.inkMuted),
+              onPressed: _importPlaylist,
             ),
             IconButton(
               tooltip: 'Create playlist',
@@ -137,6 +144,11 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
                 items: notifier.resolveItems(playlist, library.items),
                 onDelete: () => notifier.delete(playlist.id),
                 onRename: () => _renameDialog(playlist),
+                onOpen: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => PlaylistDetailScreen(playlist: playlist),
+                  ),
+                ),
               ),
             ),
       ],
@@ -172,6 +184,63 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
     );
     if (result != null && result.isNotEmpty) {
       await ref.read(playlistProvider.notifier).rename(playlist.id, result);
+    }
+  }
+
+  Future<void> _importPlaylist() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import a mixtape'),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            controller: controller,
+            minLines: 8,
+            maxLines: 12,
+            autofocus: true,
+            style: CassetteTypography.monoStyle(size: 11),
+            decoration: const InputDecoration(
+              hintText: 'Paste M3U or JSON playlist content…',
+              alignLabelWithHint: true,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (text == null || text.trim().isEmpty) return;
+
+    try {
+      final imported = PlaylistTransfer.decode(text);
+      final playlist = await ref
+          .read(playlistProvider.notifier)
+          .importPlaylist(imported, ref.read(libraryProvider).items);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported "${playlist.name}" · ${playlist.itemIds.length} matched tapes.',
+          ),
+        ),
+      );
+    } on FormatException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not import that playlist.')),
+      );
     }
   }
 }
@@ -217,12 +286,14 @@ class _PlaylistTile extends StatelessWidget {
     required this.items,
     required this.onDelete,
     required this.onRename,
+    required this.onOpen,
   });
 
   final Playlist playlist;
   final List<MediaItem> items;
   final VoidCallback onDelete;
   final VoidCallback onRename;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -262,7 +333,7 @@ class _PlaylistTile extends StatelessWidget {
             PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),
-        onTap: () {},
+        onTap: onOpen,
       ),
     );
   }

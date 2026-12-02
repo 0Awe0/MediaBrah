@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/models/playlist.dart';
+import '../../core/playlists/playlist_transfer.dart';
 import '../../core/storage/playlist_repository.dart';
 
 final playlistRepositoryProvider = Provider<PlaylistRepository>((ref) {
@@ -90,13 +91,63 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     final repo = ref.read(playlistRepositoryProvider);
     final existing = state.playlists.firstWhere((p) => p.id == playlistId);
     final items = List<String>.from(existing.itemIds);
-    if (newIndex > oldIndex) newIndex -= 1;
     final moved = items.removeAt(oldIndex);
     items.insert(newIndex, moved);
     await repo.upsert(
       existing.copyWith(itemIds: items, updatedAt: DateTime.now()),
     );
     await refresh();
+  }
+
+  /// Creates a playlist from imported entries, matching each entry to a
+  /// library item by local path, source URL or title.
+  Future<Playlist> importPlaylist(
+    ImportedPlaylist imported,
+    List<MediaItem> library,
+  ) async {
+    final matchedIds = <String>[];
+    for (final entry in imported.entries) {
+      final match = _matchEntry(entry, library);
+      if (match != null && !matchedIds.contains(match.id)) {
+        matchedIds.add(match.id);
+      }
+    }
+    final repo = ref.read(playlistRepositoryProvider);
+    final playlist = Playlist(
+      id: const Uuid().v4(),
+      name: imported.name.trim().isEmpty
+          ? 'Imported mixtape'
+          : imported.name.trim(),
+      description: imported.description,
+      itemIds: matchedIds,
+      createdAt: DateTime.now(),
+    );
+    await repo.upsert(playlist);
+    await refresh();
+    return playlist;
+  }
+
+  MediaItem? _matchEntry(ImportedPlaylistEntry entry, List<MediaItem> library) {
+    final path = entry.path;
+    if (path != null && path.isNotEmpty) {
+      for (final item in library) {
+        if (item.localPath == path) return item;
+      }
+    }
+    final url = entry.sourceUrl;
+    if (url != null && url.isNotEmpty) {
+      for (final item in library) {
+        if (item.sourceUrl == url) return item;
+      }
+      // An M3U may contain the original URL as the path.
+      for (final item in library) {
+        if (item.sourceUrl == path) return item;
+      }
+    }
+    for (final item in library) {
+      if (item.title.toLowerCase() == entry.title.toLowerCase()) return item;
+    }
+    return null;
   }
 
   /// Resolves a playlist's items against the library.

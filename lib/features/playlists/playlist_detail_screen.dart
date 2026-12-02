@@ -1,0 +1,310 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../core/models/media_item.dart';
+import '../../core/models/playlist.dart';
+import '../../core/playlists/playlist_transfer.dart';
+import '../../core/storage/storage_paths.dart';
+import '../../core/theme/cassette_theme.dart';
+import '../../core/theme/cassette_tokens.dart';
+import '../../core/theme/cassette_typography.dart';
+import '../../widgets/media_thumbnail.dart';
+import '../library/library_provider.dart';
+import '../player/music_player_screen.dart';
+import '../player/video_player_screen.dart';
+import 'playlist_provider.dart';
+
+class PlaylistDetailScreen extends ConsumerWidget {
+  const PlaylistDetailScreen({super.key, required this.playlist});
+
+  final Playlist playlist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cassette;
+    final playlistState = ref.watch(playlistProvider);
+    final library = ref.watch(libraryProvider);
+    final notifier = ref.read(playlistProvider.notifier);
+
+    // Keep showing the latest stored version (name, order) after edits.
+    final current = playlistState.playlists.firstWhere(
+      (entry) => entry.id == playlist.id,
+      orElse: () => playlist,
+    );
+    final items = notifier.resolveItems(current, library.items);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(current.name),
+        actions: [
+          IconButton(
+            tooltip: 'Add tapes',
+            icon: const Icon(Icons.playlist_add_rounded),
+            onPressed: () => _addItems(context, ref, current, library.items),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (value) => _export(context, current, items, value),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'm3u', child: Text('Export as M3U')),
+              PopupMenuItem(value: 'json', child: Text('Export as JSON')),
+            ],
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _addItems(context, ref, current, library.items),
+        icon: const Icon(Icons.playlist_add_rounded),
+        label: const Text('Add tapes'),
+      ),
+      body: items.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(CassetteSpace.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.queue_music_rounded, size: 48, color: c.mustard),
+                    const SizedBox(height: CassetteSpace.md),
+                    const Text('This mixtape is still blank.'),
+                    const SizedBox(height: CassetteSpace.xs),
+                    Text(
+                      'Add tapes from your library to fill the reel.',
+                      textAlign: TextAlign.center,
+                      style: CassetteTypography.monoStyle(
+                        size: 11,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ReorderableListView.builder(
+              padding: const EdgeInsets.all(CassetteSpace.lg),
+              itemCount: items.length,
+              onReorderItem: (oldIndex, newIndex) =>
+                  notifier.reorder(current.id, oldIndex, newIndex),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return Card(
+                  key: ValueKey(item.id),
+                  margin: const EdgeInsets.only(bottom: CassetteSpace.sm),
+                  child: ListTile(
+                    leading: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: MediaThumbnail(
+                        url: item.thumbnailUrl ?? item.thumbnailPath,
+                        icon: item.kind == MediaKind.video
+                            ? Icons.movie_rounded
+                            : Icons.audiotrack_rounded,
+                      ),
+                    ),
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${item.format.toUpperCase()} · '
+                      '${item.kind == MediaKind.video ? 'Video' : 'Audio'}',
+                      style: CassetteTypography.monoStyle(
+                        size: 10,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Remove from mixtape',
+                      icon: const Icon(Icons.remove_circle_outline_rounded),
+                      onPressed: () => notifier.removeItem(current.id, item.id),
+                    ),
+                    onTap: () => _open(context, ref, item),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  void _open(BuildContext context, WidgetRef ref, MediaItem item) {
+    ref.read(libraryProvider.notifier).markPlayed(item.id);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => item.kind == MediaKind.video
+            ? VideoPlayerScreen(item: item)
+            : MusicPlayerScreen(item: item),
+      ),
+    );
+  }
+
+  Future<void> _addItems(
+    BuildContext context,
+    WidgetRef ref,
+    Playlist playlist,
+    List<MediaItem> library,
+  ) async {
+    final available = library
+        .where((item) => !playlist.itemIds.contains(item.id))
+        .toList();
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Every tape is already on this mixtape.')),
+      );
+      return;
+    }
+
+    final selected = <String>{};
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Text('Add tapes'),
+              content: SizedBox(
+                width: 460,
+                height: 420,
+                child: ListView.builder(
+                  itemCount: available.length,
+                  itemBuilder: (context, index) {
+                    final item = available[index];
+                    return CheckboxListTile(
+                      value: selected.contains(item.id),
+                      title: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        item.kind == MediaKind.video ? 'Video' : 'Audio',
+                      ),
+                      onChanged: (checked) => setState(() {
+                        if (checked == true) {
+                          selected.add(item.id);
+                        } else {
+                          selected.remove(item.id);
+                        }
+                      }),
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () => Navigator.of(context).pop(selected.toList()),
+                  child: Text('Add ${selected.length}'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == null || result.isEmpty) return;
+    await ref.read(playlistProvider.notifier).addItems(playlist.id, result);
+  }
+
+  Future<void> _export(
+    BuildContext context,
+    Playlist playlist,
+    List<MediaItem> items,
+    String format,
+  ) async {
+    final content = format == 'json'
+        ? PlaylistTransfer.toJson(playlist, items)
+        : PlaylistTransfer.toM3u(playlist, items);
+
+    String? savedPath;
+    try {
+      final folder = Directory(
+        p.join(StoragePaths.appDataDirSync().path, 'exports'),
+      );
+      if (!folder.existsSync()) folder.createSync(recursive: true);
+      final safeName = playlist.name
+          .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_')
+          .trim();
+      final file = File(
+        p.join(
+          folder.path,
+          '${safeName.isEmpty ? 'mixtape' : safeName}.${format == 'json' ? 'json' : 'm3u'}',
+        ),
+      );
+      await file.writeAsString(content);
+      savedPath = file.path;
+    } catch (_) {
+      savedPath = null;
+    }
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Export ${format.toUpperCase()}'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (savedPath != null) ...[
+                Text(
+                  'Saved to $savedPath',
+                  style: CassetteTypography.monoStyle(size: 10),
+                ),
+                const SizedBox(height: CassetteSpace.sm),
+              ],
+              Container(
+                height: 220,
+                width: double.infinity,
+                padding: const EdgeInsets.all(CassetteSpace.sm),
+                decoration: BoxDecoration(
+                  color: Theme.of(dialogContext)
+                      .colorScheme
+                      .surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(CassetteRadii.sm),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    content,
+                    style: CassetteTypography.monoStyle(size: 11),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: content));
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Playlist copied to clipboard.'),
+                  ),
+                );
+              }
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+}
