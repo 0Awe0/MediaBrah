@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../widgets/tape_progress_bar.dart';
+import '../downloads/download_flow.dart';
 import '../player/video_player_screen.dart';
 import '../player/music_player_screen.dart';
 import '../../core/theme/cassette_theme.dart';
@@ -319,13 +320,13 @@ class _MediaCard extends StatelessWidget {
   }
 }
 
-class _MediaListTile extends StatelessWidget {
+class _MediaListTile extends ConsumerWidget {
   const _MediaListTile({required this.item, required this.notifier});
   final MediaItem item;
   final LibraryNotifier notifier;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
     return CassettePanel(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -346,12 +347,39 @@ class _MediaListTile extends StatelessWidget {
           '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
           style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
         ),
-        trailing: IconButton(
-          icon: Icon(
-            item.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: item.isFavorite ? c.accent : c.inkMuted,
-          ),
-          onPressed: () => notifier.toggleFavorite(item.id),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(
+                item.isFavorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                color: item.isFavorite ? c.accent : c.inkMuted,
+              ),
+              onPressed: () => notifier.toggleFavorite(item.id),
+            ),
+            if (item.sourceUrl != null && item.sourceUrl!.isNotEmpty)
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'redownload') {
+                    inspectAndDownload(context, ref, item.sourceUrl!);
+                  } else if (value == 'forget') {
+                    notifier.remove(item.id);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'redownload',
+                    child: Text('Re-download'),
+                  ),
+                  PopupMenuItem(
+                    value: 'forget',
+                    child: Text('Remove from library'),
+                  ),
+                ],
+              ),
+          ],
         ),
         onTap: () {
           notifier.markPlayed(item.id);
