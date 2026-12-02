@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -5,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/models/media_item.dart';
+import '../../core/services/native_video.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../library/library_provider.dart';
+import 'music_player_screen.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,6 +30,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   double _speed = 1.0;
   bool _showControls = true;
   BoxFit _videoFit = BoxFit.contain;
+  bool _fullscreen = false;
+  double _volume = 1;
+  double _brightness = 1;
+  bool _dragBrightness = false;
+  double _dragStartVolume = 1;
+  double _dragStartBrightness = 1;
+  bool _doubleTapLeft = false;
+  String? _gestureLabel;
+  double _gestureValue = 0;
+  Timer? _gestureTimer;
 
   @override
   void initState() {
@@ -49,6 +62,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       }
       await controller.initialize();
       await controller.setPlaybackSpeed(_speed);
+      await controller.setVolume(_volume);
       controller.addListener(_onTick);
       if (mounted) {
         setState(() {
@@ -67,8 +81,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   @override
   void dispose() {
+    _gestureTimer?.cancel();
     _controller?.removeListener(_onTick);
     _controller?.dispose();
+    if (_fullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    if (Platform.isAndroid) {
+      NativeVideo.setBrightness(-1);
+    }
     super.dispose();
   }
 
@@ -103,6 +124,61 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     setState(() => _speed = speed);
   }
 
+  void _onVerticalStart(DragStartDetails details) {
+    final width = MediaQuery.sizeOf(context).width;
+    _dragBrightness = details.localPosition.dx < width / 2;
+    _dragStartVolume = _volume;
+    _dragStartBrightness = _brightness;
+  }
+
+  void _onVerticalUpdate(DragUpdateDetails details) {
+    final height = MediaQuery.sizeOf(context).height;
+    final delta = -(details.primaryDelta ?? 0) / (height * 0.6);
+    if (_dragBrightness) {
+      final next = (_dragStartBrightness + delta).clamp(0.1, 1.0).toDouble();
+      setState(() {
+        _brightness = next;
+        _gestureLabel = 'Brightness';
+        _gestureValue = next;
+      });
+      NativeVideo.setBrightness(next);
+    } else {
+      final next = (_dragStartVolume + delta).clamp(0.0, 1.0).toDouble();
+      setState(() {
+        _volume = next;
+        _gestureLabel = 'Volume';
+        _gestureValue = next;
+      });
+      _controller?.setVolume(next);
+    }
+    _scheduleGestureHide();
+  }
+
+  void _scheduleGestureHide() {
+    _gestureTimer?.cancel();
+    _gestureTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _gestureLabel = null);
+    });
+  }
+
+  Future<void> _toggleFullscreen() async {
+    final next = !_fullscreen;
+    setState(() => _fullscreen = next);
+    await SystemChrome.setEnabledSystemUIMode(
+      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+  }
+
+  void _playAsAudio() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => MusicPlayerScreen(item: widget.item)),
+    );
+  }
+
+  void _enterPip() {
+    NativeVideo.enterPip();
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
@@ -117,7 +193,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
           _seekBy(-10);
         } else if (event.logicalKey == LogicalKeyboardKey.keyF) {
-          // Fullscreen toggle placeholder
+          _toggleFullscreen();
         }
       },
       child: Scaffold(
@@ -150,7 +226,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               ? const Center(child: CircularProgressIndicator())
               : GestureDetector(
                   onTap: () => setState(() => _showControls = !_showControls),
-                  onDoubleTap: () => _seekBy(10),
+                  onDoubleTapDown: (details) {
+                    _doubleTapLeft =
+                        details.localPosition.dx <
+                        MediaQuery.sizeOf(context).width / 2;
+                  },
+                  onDoubleTap: () => _seekBy(_doubleTapLeft ? -10 : 10),
+                  onVerticalDragStart: _onVerticalStart,
+                  onVerticalDragUpdate: _onVerticalUpdate,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -165,9 +248,42 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         ),
                       ),
                       if (_showControls) _buildControls(context, c),
+                      if (_gestureLabel != null)
+                        _buildGestureOverlay(_gestureLabel!),
                     ],
                   ),
                 ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGestureOverlay(String label) {
+    final icon = label == 'Volume'
+        ? (_gestureValue == 0
+              ? Icons.volume_off_rounded
+              : Icons.volume_up_rounded)
+        : Icons.brightness_6_rounded;
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 30),
+            const SizedBox(height: 6),
+            Text(
+              '$label ${(_gestureValue * 100).round()}%',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -231,11 +347,31 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   ],
                 ),
                 IconButton(
+                  tooltip: 'Play as audio',
                   icon: const Icon(
-                    Icons.fullscreen_rounded,
+                    Icons.headphones_rounded,
                     color: Colors.white,
                   ),
-                  onPressed: () {},
+                  onPressed: _playAsAudio,
+                ),
+                if (NativeVideo.supportsPip)
+                  IconButton(
+                    tooltip: 'Picture in picture',
+                    icon: const Icon(
+                      Icons.picture_in_picture_alt_rounded,
+                      color: Colors.white,
+                    ),
+                    onPressed: _enterPip,
+                  ),
+                IconButton(
+                  tooltip: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
+                  icon: Icon(
+                    _fullscreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    color: Colors.white,
+                  ),
+                  onPressed: _toggleFullscreen,
                 ),
               ],
             ),
