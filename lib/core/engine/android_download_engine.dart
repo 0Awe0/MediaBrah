@@ -282,120 +282,147 @@ class _AndroidYouTubeSession implements DownloadSession {
   }
 
   Future<DownloadResult> _download() async {
-    try {
-      final videoId = _extractVideoId(job.url);
-      if (videoId == null) {
-        return DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
-      }
+    // Retry once on 403 by re-fetching manifest (stream URLs expire)
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final videoId = _extractVideoId(job.url);
+        if (videoId == null) {
+          return DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
+        }
 
-      final video = await yt.videos.get(videoId);
-      final manifest = await yt.videos.streamsClient.getManifest(videoId);
+        final video = await yt.videos.get(videoId);
+        final manifest = await yt.videos.streamsClient.getManifest(videoId);
 
-      // Determine audio vs video from extraArguments (--extract-audio indicates audio)
-      final isAudio = job.extraArguments.contains('--extract-audio');
+        // Determine audio vs video from extraArguments (--extract-audio indicates audio)
+        final isAudio = job.extraArguments.contains('--extract-audio');
 
-      // Select format based on preset
-      StreamInfo? selectedStream;
-      if (isAudio) {
-        final audioStreams =
-            manifest.audioOnly
-                .where((f) => f.container == StreamContainer.mp4)
-                .toList()
-              ..sort(
-                (a, b) =>
-                    b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-              );
-        selectedStream = audioStreams.firstOrNull;
-      } else {
-        final videoStreams =
-            manifest.muxed
-                .where((f) => f.container == StreamContainer.mp4)
-                .toList()
-              ..sort(
-                (a, b) =>
-                    b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-              );
-        selectedStream = videoStreams.firstOrNull;
-      }
+        // Select format based on preset
+        StreamInfo? selectedStream;
+        if (isAudio) {
+          final audioStreams =
+              manifest.audioOnly
+                  .where((f) => f.container == StreamContainer.mp4)
+                  .toList()
+                ..sort(
+                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
+                    a.bitrate.bitsPerSecond,
+                  ),
+                );
+          selectedStream = audioStreams.firstOrNull;
+        } else {
+          final videoStreams =
+              manifest.muxed
+                  .where((f) => f.container == StreamContainer.mp4)
+                  .toList()
+                ..sort(
+                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
+                    a.bitrate.bitsPerSecond,
+                  ),
+                );
+          selectedStream = videoStreams.firstOrNull;
+        }
 
-      if (selectedStream == null) {
-        return DownloadResult(exitCode: 1, error: 'No suitable stream found');
-      }
+        if (selectedStream == null) {
+          return DownloadResult(exitCode: 1, error: 'No suitable stream found');
+        }
 
-      // Get direct URL
-      final ext = isAudio ? 'm4a' : 'mp4';
-      final safeTitle = video.title.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-      final fileName = '$safeTitle.$ext';
+        // Get direct URL
+        final ext = isAudio ? 'm4a' : 'mp4';
+        final safeTitle = video.title.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+        final fileName = '$safeTitle.$ext';
 
-      // Use the output template directory
-      final templateDir = job.outputTemplate.replaceAll(
-        RegExp(r'%\(.*?\)'),
-        '',
-      );
-      final filePath = '$templateDir$fileName';
-
-      // Ensure directory exists
-      final dir = File(filePath).parent;
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-
-      // Download using HttpClient with progress
-      final client = HttpClient();
-      final request = await client.getUrl(selectedStream.url);
-      request.followRedirects = true;
-      final response = await request.close();
-
-      if (response.statusCode != 200) {
-        return DownloadResult(
-          exitCode: response.statusCode,
-          error: 'Download failed: HTTP ${response.statusCode}',
+        // Use the output template directory
+        final templateDir = job.outputTemplate.replaceAll(
+          RegExp(r'%\(.*?\)'),
+          '',
         );
-      }
+        final filePath = '$templateDir$fileName';
 
-      final totalBytes = response.contentLength > 0
-          ? response.contentLength
-          : null;
-      var downloadedBytes = 0;
+        // Ensure directory exists
+        final dir = File(filePath).parent;
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+        }
 
-      final file = File(filePath);
-      final sink = file.openWrite();
+        // Download using HttpClient with progress
+        final client = HttpClient();
+        final request = await client.getUrl(selectedStream.url);
+        request.followRedirects = true;
+        final response = await request.close();
 
-      await for (final chunk in response) {
-        downloadedBytes += chunk.length;
-        sink.add(chunk);
+        if (response.statusCode == 403 && attempt == 1) {
+          // Stream URL expired - retry with fresh manifest
+          await response.drain();
+          client.close();
+          continue;
+        }
 
-        if (totalBytes != null) {
-          _controller.add(
-            DownloadProgress(
-              stage: DownloadStage.downloading,
-              fraction: downloadedBytes / totalBytes,
-              downloadedBytes: downloadedBytes,
-              totalBytes: totalBytes,
-              speed: 0,
-            ),
-          );
+        if (response.statusCode != 200) {
+          String errorMsg = 'Download failed: HTTP ${response.statusCode}';
+          if (response.statusCode == 403) {
+            errorMsg +=
+                '\n\nThis usually means:\n'
+                '• Video is age-restricted, private, or members-only\n'
+                '• Geo-blocked in your region\n'
+                '• Copyright/DRM protection\n'
+                '• Stream URL expired (retried once)\n\n'
+                'Try the Windows version (uses yt-dlp with cookies) for better success.';
+          }
+          return DownloadResult(exitCode: response.statusCode, error: errorMsg);
+        }
+
+        final totalBytes = response.contentLength > 0
+            ? response.contentLength
+            : null;
+        var downloadedBytes = 0;
+
+        final file = File(filePath);
+        final sink = file.openWrite();
+
+        await for (final chunk in response) {
+          downloadedBytes += chunk.length;
+          sink.add(chunk);
+
+          if (totalBytes != null) {
+            _controller.add(
+              DownloadProgress(
+                stage: DownloadStage.downloading,
+                fraction: downloadedBytes / totalBytes,
+                downloadedBytes: downloadedBytes,
+                totalBytes: totalBytes,
+                speed: 0,
+              ),
+            );
+          }
+        }
+
+        await sink.flush();
+        await sink.close();
+
+        _controller.add(
+          DownloadProgress(
+            stage: DownloadStage.completed,
+            fraction: 1.0,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes ?? downloadedBytes,
+          ),
+        );
+
+        return DownloadResult(exitCode: 0, filePath: filePath);
+      } catch (e) {
+        if (attempt == 2) {
+          return DownloadResult(exitCode: 1, error: e.toString());
+        }
+        // On first attempt, retry on any exception
+      } finally {
+        if (attempt == 2) {
+          await _controller.close();
         }
       }
-
-      await sink.flush();
-      await sink.close();
-
-      _controller.add(
-        DownloadProgress(
-          stage: DownloadStage.completed,
-          fraction: 1.0,
-          downloadedBytes: downloadedBytes,
-          totalBytes: totalBytes ?? downloadedBytes,
-        ),
-      );
-
-      return DownloadResult(exitCode: 0, filePath: filePath);
-    } catch (e) {
-      return DownloadResult(exitCode: 1, error: e.toString());
-    } finally {
-      await _controller.close();
     }
+    // Should not reach here, but satisfy analyzer
+    await _controller.close();
+    return DownloadResult(exitCode: 1, error: 'Download failed after retry');
   }
 
   String? _extractVideoId(Uri url) {
@@ -432,74 +459,94 @@ class _AndroidDirectSession implements DownloadSession {
   }
 
   Future<DownloadResult> _download() async {
-    try {
-      final client = HttpClient();
-      final request = await client.getUrl(job.url);
-      request.followRedirects = true;
-      final response = await request.close();
+    // Retry once on 403/404 (some hosts serve fresh URLs on retry)
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final client = HttpClient();
+        final request = await client.getUrl(job.url);
+        request.followRedirects = true;
+        final response = await request.close();
 
-      if (response.statusCode != 200) {
-        return DownloadResult(
-          exitCode: response.statusCode,
-          error: 'Download failed: HTTP ${response.statusCode}',
+        if (response.statusCode == 403 && attempt == 1) {
+          await response.drain();
+          client.close();
+          continue;
+        }
+
+        if (response.statusCode != 200) {
+          String errorMsg = 'Download failed: HTTP ${response.statusCode}';
+          if (response.statusCode == 403) {
+            errorMsg +=
+                '\n\nServer returned 403 Forbidden.\n'
+                '• File may require authentication/cookies\n'
+                '• Link may be expired or region-locked\n'
+                '• Try opening the URL in a browser first';
+          }
+          return DownloadResult(exitCode: response.statusCode, error: errorMsg);
+        }
+
+        final totalBytes = response.contentLength > 0
+            ? response.contentLength
+            : null;
+        var downloadedBytes = 0;
+
+        final fileName = Uri.decodeComponent(job.url.pathSegments.last);
+        final templateDir = job.outputTemplate.replaceAll(
+          RegExp(r'%\(.*?\)'),
+          '',
         );
-      }
+        final filePath = '$templateDir$fileName';
 
-      final totalBytes = response.contentLength > 0
-          ? response.contentLength
-          : null;
-      var downloadedBytes = 0;
+        // Ensure directory exists
+        final dir = File(filePath).parent;
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+        }
 
-      final fileName = Uri.decodeComponent(job.url.pathSegments.last);
-      final templateDir = job.outputTemplate.replaceAll(
-        RegExp(r'%\(.*?\)'),
-        '',
-      );
-      final filePath = '$templateDir$fileName';
+        final file = File(filePath);
+        final sink = file.openWrite();
 
-      // Ensure directory exists
-      final dir = File(filePath).parent;
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
+        await for (final chunk in response) {
+          downloadedBytes += chunk.length;
+          sink.add(chunk);
 
-      final file = File(filePath);
-      final sink = file.openWrite();
+          if (totalBytes != null) {
+            _controller.add(
+              DownloadProgress(
+                stage: DownloadStage.downloading,
+                fraction: downloadedBytes / totalBytes,
+                downloadedBytes: downloadedBytes,
+                totalBytes: totalBytes,
+                speed: 0,
+              ),
+            );
+          }
+        }
 
-      await for (final chunk in response) {
-        downloadedBytes += chunk.length;
-        sink.add(chunk);
+        await sink.flush();
+        await sink.close();
 
-        if (totalBytes != null) {
-          _controller.add(
-            DownloadProgress(
-              stage: DownloadStage.downloading,
-              fraction: downloadedBytes / totalBytes,
-              downloadedBytes: downloadedBytes,
-              totalBytes: totalBytes,
-              speed: 0,
-            ),
-          );
+        _controller.add(
+          DownloadProgress(
+            stage: DownloadStage.completed,
+            fraction: 1.0,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes ?? downloadedBytes,
+          ),
+        );
+
+        return DownloadResult(exitCode: 0, filePath: filePath);
+      } catch (e) {
+        if (attempt == 2) {
+          return DownloadResult(exitCode: 1, error: e.toString());
+        }
+      } finally {
+        if (attempt == 2) {
+          await _controller.close();
         }
       }
-
-      await sink.flush();
-      await sink.close();
-
-      _controller.add(
-        DownloadProgress(
-          stage: DownloadStage.completed,
-          fraction: 1.0,
-          downloadedBytes: downloadedBytes,
-          totalBytes: totalBytes ?? downloadedBytes,
-        ),
-      );
-
-      return DownloadResult(exitCode: 0, filePath: filePath);
-    } catch (e) {
-      return DownloadResult(exitCode: 1, error: e.toString());
-    } finally {
-      await _controller.close();
     }
+    await _controller.close();
+    return DownloadResult(exitCode: 1, error: 'Download failed after retry');
   }
 }
