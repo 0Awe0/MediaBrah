@@ -1,33 +1,32 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/audio/audio_handler.dart';
+import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
 import 'eq_band_slider.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
 
-class MusicPlayerScreen extends StatefulWidget {
+class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({super.key, required this.item});
 
   final MediaItem item;
 
   @override
-  State<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
+  ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
 }
 
-class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
-  late final AndroidEqualizer? _eq = Platform.isAndroid
-      ? AndroidEqualizer()
-      : null;
-  late final AudioPlayer _player = AudioPlayer(
-    audioPipeline: AudioPipeline(
-      androidAudioEffects: _eq == null ? const [] : [_eq],
-    ),
-  );
+class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
+  late final MediaBrahAudioHandler? _handler;
+  late final AndroidEqualizer? _eq;
+  late final AudioPlayer _player;
+  bool _ownsPlayer = false;
   bool _ready = false;
   bool _error = false;
   bool _shuffle = false;
@@ -39,6 +38,19 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _handler = ref.read(audioHandlerProvider);
+    if (_handler != null) {
+      _player = _handler.player;
+      _eq = _handler.equalizer;
+    } else {
+      _eq = Platform.isAndroid ? AndroidEqualizer() : null;
+      _player = AudioPlayer(
+        audioPipeline: AudioPipeline(
+          androidAudioEffects: _eq == null ? const [] : [_eq],
+        ),
+      );
+      _ownsPlayer = true;
+    }
     _init();
   }
 
@@ -46,9 +58,33 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     try {
       final file = File(widget.item.localPath);
       if (file.existsSync()) {
-        await _player.setFilePath(file.path);
+        if (_handler != null) {
+          if (_handler.mediaItem.value?.id != file.path) {
+            await _handler.loadFile(
+              file.path,
+              title: widget.item.title,
+              artist: widget.item.channel,
+              duration: widget.item.durationSeconds == null
+                  ? null
+                  : Duration(seconds: widget.item.durationSeconds!),
+            );
+          }
+        } else {
+          await _player.setFilePath(file.path);
+        }
       } else if (widget.item.sourceUrl != null) {
-        await _player.setUrl(widget.item.sourceUrl!);
+        if (_handler != null) {
+          final uri = Uri.parse(widget.item.sourceUrl!);
+          if (_handler.mediaItem.value?.id != uri.toString()) {
+            await _handler.loadUri(
+              uri,
+              title: widget.item.title,
+              artist: widget.item.channel,
+            );
+          }
+        } else {
+          await _player.setUrl(widget.item.sourceUrl!);
+        }
       } else {
         throw StateError('No source');
       }
@@ -68,7 +104,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   @override
   void dispose() {
     _sleepTimer?.cancel();
-    _player.dispose();
+    if (_ownsPlayer) {
+      _player.dispose();
+    }
     super.dispose();
   }
 
