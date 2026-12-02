@@ -245,9 +245,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   /// Scans the downloads folder for media files not yet in the library and
   /// imports them. Returns the number of new tapes added.
+  ///
+  /// Also repairs existing entries that are missing metadata (duration or
+  /// thumbnail) so the library renders complete cards.
   Future<int> scanAndImportDownloads() async {
     final repo = ref.read(libraryRepositoryProvider);
-    final existingPaths = state.items.map((e) => e.localPath).toSet();
+    final existingByPath = {
+      for (final item in state.items) item.localPath: item,
+    };
     final downloadDir = DownloadPaths.defaultDirectory;
     if (downloadDir == null) return 0;
     final dir = Directory(downloadDir);
@@ -258,11 +263,30 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (entity is! File) continue;
       final ext = entity.path.toLowerCase().split('.').last;
       if (!_isMediaExt(ext)) continue;
-      if (existingPaths.contains(entity.path)) continue;
 
       final isAudio = _isAudioExt(ext);
       // Extract metadata (duration, thumbnail) from the file.
       final mediaInfo = await extractLocalMediaInfo(entity.path);
+
+      final existing = existingByPath[entity.path];
+      if (existing != null) {
+        // Repair missing metadata on an existing entry.
+        var changed = false;
+        final duration = mediaInfo?.durationSeconds;
+        final thumbnail = mediaInfo?.thumbnailPath;
+        if (existing.durationSeconds == null && duration != null) {
+          await repo.upsert(existing.copyWith(durationSeconds: duration));
+          changed = true;
+        }
+        if (existing.thumbnailPath == null && thumbnail != null) {
+          await repo.upsert(existing.copyWith(thumbnailPath: thumbnail));
+          changed = true;
+        }
+        if (changed) {
+          added++;
+        }
+        continue;
+      }
 
       final item = MediaItem(
         id: Uuid().v4(),
@@ -278,7 +302,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
         thumbnailPath: mediaInfo?.thumbnailPath,
       );
       await repo.upsert(item);
-      existingPaths.add(entity.path);
+      existingByPath[entity.path] = item;
       added++;
     }
     if (added > 0) await _load();
