@@ -6,16 +6,51 @@ import 'package:mediabrah/core/engine/download_engine.dart';
 import 'package:mediabrah/core/engine/download_engine_provider.dart';
 import 'package:mediabrah/core/engine/download_job.dart';
 import 'package:mediabrah/core/engine/media_metadata.dart';
+import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/downloads/download_presets.dart';
 import 'package:mediabrah/features/downloads/download_queue.dart';
 import 'package:mediabrah/features/downloads/download_task.dart';
+import 'package:mediabrah/features/library/library_provider.dart';
+
+class _FakeLibraryRepo implements LibraryRepository {
+  @override
+  Future<List<MediaItem>> loadAll() async => <MediaItem>[];
+
+  @override
+  List<MediaItem> loadAllSync() => <MediaItem>[];
+
+  @override
+  Future<void> saveAll(List<MediaItem> items) async {}
+
+  @override
+  Future<MediaItem?> findById(String id) async => null;
+
+  @override
+  Future<void> upsert(MediaItem item) async {}
+
+  @override
+  Future<void> delete(String id) async {}
+
+  @override
+  Future<void> setFavorite(String id, bool value) async {}
+
+  @override
+  Future<void> updateProgress(String id, int positionSeconds) async {}
+
+  @override
+  Future<void> markPlayed(String id) async {}
+}
 
 void main() {
   group('DownloadQueue', () {
     test('starts a task, tracks progress and completes it', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -72,7 +107,10 @@ void main() {
     test('respects the parallel limit', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
       queue.setMaxConcurrent(1);
@@ -112,7 +150,10 @@ void main() {
     test('pauses a running task and resumes it', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -146,7 +187,10 @@ void main() {
     test('cancels and retries a task', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -180,7 +224,10 @@ void main() {
     test('records failures and retries them', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -208,7 +255,10 @@ void main() {
     test('waits for Wi-Fi when the setting is on', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
       queue.setWifiOnly(true);
@@ -240,7 +290,10 @@ void main() {
     test('pauseAll and resumeAll stop and restart every task', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -277,7 +330,10 @@ void main() {
     test('clears completed tasks but keeps the rest', () async {
       final engine = FakeEngine();
       final container = ProviderContainer.test(
-        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
       );
       final queue = container.read(downloadQueueProvider.notifier);
 
@@ -307,7 +363,10 @@ void main() {
       () async {
         final engine = FakeEngine();
         final container = ProviderContainer.test(
-          overrides: [downloadEngineProvider.overrideWithValue(engine)],
+          overrides: [
+            downloadEngineProvider.overrideWithValue(engine),
+            libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+          ],
         );
         final queue = container.read(downloadQueueProvider.notifier);
 

@@ -99,7 +99,8 @@ class PlaylistDetailScreen extends ConsumerWidget {
                       width: 44,
                       height: 44,
                       child: MediaThumbnail(
-                        url: item.thumbnailUrl ?? item.thumbnailPath,
+                        url: item.thumbnailUrl,
+                        filePath: item.thumbnailPath,
                         icon: item.kind == MediaKind.video
                             ? Icons.movie_rounded
                             : Icons.audiotrack_rounded,

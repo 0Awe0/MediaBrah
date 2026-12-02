@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -113,7 +114,32 @@ class LibraryNotifier extends Notifier<LibraryState> {
   LibraryState build() {
     final repo = ref.read(libraryRepositoryProvider);
     final items = repo.loadAllSync();
-    return LibraryState(items: items, loading: false);
+    final cleaned = _sanitize(items);
+    if (cleaned.length != items.length) {
+      // Drop obviously invalid or duplicated entries so they stop showing up.
+      unawaited(repo.saveAll(cleaned));
+    }
+    return LibraryState(items: cleaned, loading: false);
+  }
+
+  /// Removes entries that cannot be played and collapses duplicates so the
+  /// library never grows stale junk like leftover test tapes.
+  List<MediaItem> _sanitize(List<MediaItem> items) {
+    final seen = <String, MediaItem>{};
+    final cleaned = <MediaItem>[];
+    for (final item in items) {
+      final hasSource =
+          item.localPath.trim().isNotEmpty ||
+          (item.sourceUrl ?? '').trim().isNotEmpty;
+      if (!hasSource) continue;
+      if (item.title.trim().isEmpty) continue;
+      final key = item.sourceUrl ?? item.localPath;
+      if (key.isEmpty) continue;
+      if (seen.containsKey(key)) continue;
+      seen[key] = item;
+      cleaned.add(item);
+    }
+    return cleaned;
   }
 
   Future<void> _load() async {

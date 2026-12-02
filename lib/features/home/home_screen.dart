@@ -297,7 +297,8 @@ class _RecentlyPlayedSection extends ConsumerWidget {
                 width: 40,
                 height: 40,
                 child: MediaThumbnail(
-                  url: recent[i].thumbnailUrl ?? recent[i].thumbnailPath,
+                  url: recent[i].thumbnailUrl,
+                  filePath: recent[i].thumbnailPath,
                   icon: recent[i].kind == MediaKind.video
                       ? Icons.movie_rounded
                       : Icons.audiotrack_rounded,

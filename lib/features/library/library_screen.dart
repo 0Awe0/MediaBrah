@@ -234,18 +234,28 @@ class _Grid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
-      ),
-      itemCount: items.length,
-      itemBuilder: (context, i) =>
-          _MediaCard(item: items[i], notifier: notifier),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Responsive columns: 1 on narrow, 2 on medium, 3 on wide
+        final crossAxisCount = constraints.maxWidth < 450
+            ? 1
+            : constraints.maxWidth < 700
+            ? 2
+            : 3;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.75,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, i) =>
+              _MediaCard(item: items[i], notifier: notifier),
+        );
+      },
     );
   }
 }
@@ -284,14 +294,6 @@ class _MediaCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: MediaThumbnail(
-                url: item.thumbnailUrl ?? item.thumbnailPath,
-                icon: item.kind == MediaKind.video
-                    ? Icons.movie_rounded
-                    : Icons.audiotrack_rounded,
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.all(8),
               child: Column(
@@ -324,6 +326,15 @@ class _MediaCard extends ConsumerWidget {
                 ],
               ),
             ),
+            Expanded(
+              child: MediaThumbnail(
+                url: item.thumbnailUrl,
+                filePath: item.thumbnailPath,
+                icon: item.kind == MediaKind.video
+                    ? Icons.movie_rounded
+                    : Icons.audiotrack_rounded,
+              ),
+            ),
           ],
         ),
       ),
@@ -340,7 +351,7 @@ class _MediaCard extends ConsumerWidget {
     notifier.markPlayed(item.id);
     final queue = ref
         .read(libraryProvider)
-        .visible
+        .items
         .where((entry) => entry.kind == MediaKind.audio)
         .toList(growable: false);
     Navigator.of(context).push(
@@ -372,7 +383,8 @@ class _MediaListTile extends ConsumerWidget {
           width: 48,
           height: 48,
           child: MediaThumbnail(
-            url: item.thumbnailUrl ?? item.thumbnailPath,
+            url: item.thumbnailUrl,
+            filePath: item.thumbnailPath,
             icon: item.kind == MediaKind.video
                 ? Icons.movie_rounded
                 : Icons.audiotrack_rounded,
@@ -430,7 +442,7 @@ class _MediaListTile extends ConsumerWidget {
           notifier.markPlayed(item.id);
           final queue = ref
               .read(libraryProvider)
-              .visible
+              .items
               .where((entry) => entry.kind == MediaKind.audio)
               .toList(growable: false);
           Navigator.of(context).push(

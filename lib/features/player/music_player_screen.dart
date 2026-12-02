@@ -44,7 +44,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   StreamSubscription<ProcessingState>? _stateSub;
   bool _advancing = false;
 
-  MediaItem get _item => _queue[_index];
+  MediaItem get _item {
+    if (_queue.isEmpty) return widget.item;
+    if (_index < 0 || _index >= _queue.length) _index = 0;
+    return _queue[_index];
+  }
 
   @override
   void initState() {
@@ -81,8 +85,16 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   Future<void> _onCompleted() async {
+    if (_queue.isEmpty) {
+      await _player.pause();
+      await _player.seek(Duration.zero);
+      return;
+    }
+    if (_index < 0 || _index >= _queue.length) {
+      _index = _queue.length - 1;
+    }
     final action = PlaybackOrder.nextAction(
-      current: _index,
+      current: _index.clamp(0, _queue.length - 1),
       length: _queue.length,
       shuffle: _shuffle,
       repeatAll: _repeat == LoopMode.all,
@@ -99,12 +111,21 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _player.seek(Duration.zero);
       return;
     }
+    if (next >= _queue.length) {
+      await _player.pause();
+      await _player.seek(Duration.zero);
+      return;
+    }
     await _playAt(next);
   }
 
   Future<void> _init() async {
     try {
-      final file = File(_item.localPath);
+      final item = _item;
+      if (item.localPath.isEmpty) {
+        throw StateError('No local path for item');
+      }
+      final file = File(item.localPath);
       if (file.existsSync()) {
         if (_handler != null) {
           if (_handler.mediaItem.value?.id != file.path) {
@@ -120,7 +141,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         } else {
           await _player.setFilePath(file.path);
         }
-      } else if (_item.sourceUrl != null) {
+      } else if (_item.sourceUrl != null &&
+          _item.sourceUrl!.trim().isNotEmpty) {
         if (_handler != null) {
           final uri = Uri.parse(_item.sourceUrl!);
           if (_handler.mediaItem.value?.id != uri.toString()) {

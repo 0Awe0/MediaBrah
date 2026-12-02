@@ -348,7 +348,8 @@ class _PlaylistCover extends StatelessWidget {
     final shown = items.take(4).toList();
     if (shown.length == 1) {
       return MediaThumbnail(
-        url: shown.first.thumbnailUrl ?? shown.first.thumbnailPath,
+        url: shown.first.thumbnailUrl,
+        filePath: shown.first.thumbnailPath,
         width: 48,
         height: 48,
       );
@@ -361,7 +362,8 @@ class _PlaylistCover extends StatelessWidget {
       final item = shown[index];
       return Expanded(
         child: MediaThumbnail(
-          url: item.thumbnailUrl ?? item.thumbnailPath,
+          url: item.thumbnailUrl,
+          filePath: item.thumbnailPath,
           width: 24,
           height: 24,
           radius: 0,

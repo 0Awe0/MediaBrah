@@ -13,6 +13,7 @@ import '../../core/services/sound_service.dart';
 import '../../core/settings/app_preferences.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
+import '../library/library_provider.dart';
 import 'download_presets.dart';
 import 'download_task.dart';
 
@@ -294,8 +295,11 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     );
   }
 
-  Future<void> _importToLibrary(DownloadTask task, String? filePath) async {
-    if (filePath == null || filePath.isEmpty) return;
+  Future<MediaItem?> _importToLibrary(
+    DownloadTask task,
+    String? filePath,
+  ) async {
+    if (filePath == null || filePath.isEmpty) return null;
     try {
       final repo = JsonLibraryRepository();
       final file = File(filePath);
@@ -315,8 +319,10 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         thumbnailUrl: task.thumbnailUrl,
       );
       await repo.upsert(item);
+      return item;
     } catch (_) {
       // Best-effort; ignore storage failures.
+      return null;
     }
   }
 
@@ -408,8 +414,15 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
             clearError: true,
           ),
         );
-        // Best-effort: drop the finished tape into the library.
-        unawaited(_importToLibrary(task, finishedPath));
+        // Best-effort: drop the finished tape into the library and refresh
+        // the library screen so the new tape shows up immediately. Guard on
+        // [Ref.mounted] because this runs after async gaps.
+        unawaited(
+          _importToLibrary(task, finishedPath).then((item) async {
+            if (item == null || !ref.mounted) return;
+            await ref.read(libraryProvider.notifier).add(item);
+          }),
+        );
         unawaited(SoundService.instance.complete());
       } else {
         _fail(task.id, result.error ?? 'The tape stopped before it finished.');
