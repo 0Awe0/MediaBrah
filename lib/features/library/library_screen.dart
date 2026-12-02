@@ -37,7 +37,27 @@ class LibraryScreen extends ConsumerWidget {
 
     return PageLayout(
       children: [
-        const PageHeader(title: 'Library', subtitle: 'Your shelf of tapes'),
+        PageHeader(
+          title: 'Library',
+          subtitle: 'Your shelf of tapes',
+          trailing: IconButton(
+            tooltip: 'Scan downloads folder',
+            icon: Icon(Icons.folder_open_rounded, color: c.inkMuted),
+            onPressed: () async {
+              final count = await notifier.scanAndImportDownloads();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    count > 0
+                        ? 'Imported $count tapes from downloads.'
+                        : 'No new tapes found.',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
         const SizedBox(height: CassetteSpace.md),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,

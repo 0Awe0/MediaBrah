@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../core/engine/download_paths.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../../core/storage/library_repository.dart';
@@ -119,7 +121,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
       // Drop obviously invalid or duplicated entries so they stop showing up.
       unawaited(repo.saveAll(cleaned));
     }
+    // If library is empty, schedule a post-frame auto-import from the downloads
+    // folder. Doing it in build() would cause a circular dependency on the
+    // library provider itself.
+    if (cleaned.isEmpty) {
+      unawaited(Future.microtask(() => _autoImportFromDownloads()));
+    }
     return LibraryState(items: cleaned, loading: false);
+  }
+
+  Future<void> _autoImportFromDownloads() async {
+    await scanAndImportDownloads();
+    // State already updated via scanAndImportDownloads -> _load()
   }
 
   /// Removes entries that cannot be played and collapses duplicates so the
@@ -228,6 +241,66 @@ class LibraryNotifier extends Notifier<LibraryState> {
       ? state.copyWith(clearChannel: true)
       : state.copyWith(channel: channel);
   void setTab(int i) => state = state.copyWith(selectedTab: i);
+
+  /// Scans the downloads folder for media files not yet in the library and
+  /// imports them. Returns the number of new tapes added.
+  Future<int> scanAndImportDownloads() async {
+    final repo = ref.read(libraryRepositoryProvider);
+    final existingPaths = state.items.map((e) => e.localPath).toSet();
+    final downloadDir = DownloadPaths.defaultDirectory;
+    if (downloadDir == null) return 0;
+    final dir = Directory(downloadDir);
+    if (!dir.existsSync()) return 0;
+
+    int added = 0;
+    await for (final entity in dir.list(recursive: true)) {
+      if (entity is! File) continue;
+      final ext = entity.path.toLowerCase().split('.').last;
+      if (!_isMediaExt(ext)) continue;
+      if (existingPaths.contains(entity.path)) continue;
+
+      final isAudio = _isAudioExt(ext);
+      final item = MediaItem(
+        id: Uuid().v4(),
+        title: _prettyTitle(entity.path),
+        localPath: entity.path,
+        kind: isAudio ? MediaKind.audio : MediaKind.video,
+        format: ext,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(
+          entity.lastModifiedSync().millisecondsSinceEpoch,
+        ),
+        sizeBytes: entity.lengthSync(),
+      );
+      await repo.upsert(item);
+      existingPaths.add(entity.path);
+      added++;
+    }
+    if (added > 0) await _load();
+    return added;
+  }
+
+  bool _isMediaExt(String ext) => const {
+    'mp3',
+    'm4a',
+    'aac',
+    'flac',
+    'ogg',
+    'wav',
+    'opus',
+    'mp4',
+    'mkv',
+    'webm',
+    'mov',
+    'avi',
+  }.contains(ext);
+
+  bool _isAudioExt(String ext) =>
+      const {'mp3', 'm4a', 'aac', 'flac', 'ogg', 'wav', 'opus'}.contains(ext);
+
+  String _prettyTitle(String path) {
+    final fileName = p.basenameWithoutExtension(path);
+    return fileName.replaceAll(RegExp(r'[_-]+'), ' ');
+  }
 
   static const uuid = Uuid();
   static String newId() => uuid.v4();
