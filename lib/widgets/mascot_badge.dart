@@ -3,19 +3,23 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/cassette_theme.dart';
 import '../core/theme/cassette_tokens.dart';
 
+/// The expressions the mascot can wear. Each mood tweaks only the eyes and
+/// mouth, so the headphones and cheeks stay consistent across the app.
+enum MascotMood { happy, excited, sleepy, thinking, sad }
+
 /// The round, headphone-wearing MediaBrah mascot on its coral rounded square.
-/// This is the seed of the full mascot in Step 7; for now it is the happy
-/// "brand" mood used in navigation and empty states.
 class MascotBadge extends StatelessWidget {
   const MascotBadge({
     super.key,
     this.size = 44,
     this.showHeadphones = true,
+    this.mood = MascotMood.happy,
     this.semanticLabel = 'MediaBrah mascot',
   });
 
   final double size;
   final bool showHeadphones;
+  final MascotMood mood;
   final String semanticLabel;
 
   @override
@@ -39,6 +43,7 @@ class MascotBadge extends StatelessWidget {
             face: c.creamWhite,
             blush: c.blush,
             showHeadphones: showHeadphones,
+            mood: mood,
           ),
         ),
       ),
@@ -55,12 +60,14 @@ class MascotFacePainter extends CustomPainter {
     required this.face,
     required this.blush,
     this.showHeadphones = true,
+    this.mood = MascotMood.happy,
   });
 
   final Color ink;
   final Color face;
   final Color blush;
   final bool showHeadphones;
+  final MascotMood mood;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -138,34 +145,103 @@ class MascotFacePainter extends CustomPainter {
     );
 
     final eye = Paint()..color = ink;
-    final eyeRadius = size.width * 0.035;
-    canvas.drawCircle(
-      Offset(center.dx - size.width * 0.105, center.dy),
-      eyeRadius,
-      eye,
-    );
-    canvas.drawCircle(
-      Offset(center.dx + size.width * 0.105, center.dy),
-      eyeRadius,
-      eye,
-    );
+    final eyeRadius = size.width * (mood == MascotMood.excited ? 0.055 : 0.035);
+    final leftEye = Offset(center.dx - size.width * 0.105, center.dy);
+    final rightEye = Offset(center.dx + size.width * 0.105, center.dy);
 
-    final smile = Paint()
+    final eyeStroke = Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.04
+      ..strokeCap = StrokeCap.round;
+
+    switch (mood) {
+      case MascotMood.happy:
+      case MascotMood.excited:
+      case MascotMood.sad:
+        canvas.drawCircle(leftEye, eyeRadius, eye);
+        canvas.drawCircle(rightEye, eyeRadius, eye);
+      case MascotMood.sleepy:
+        // Downward lids read as closed eyes.
+        for (final eyeCenter in [leftEye, rightEye]) {
+          canvas.drawArc(
+            Rect.fromCenter(
+              center: eyeCenter,
+              width: size.width * 0.12,
+              height: size.height * 0.09,
+            ),
+            0.3,
+            2.54,
+            false,
+            eyeStroke,
+          );
+        }
+      case MascotMood.thinking:
+        canvas.drawCircle(leftEye, eyeRadius, eye);
+        canvas.drawLine(
+          Offset(rightEye.dx - size.width * 0.055, rightEye.dy),
+          Offset(rightEye.dx + size.width * 0.055, rightEye.dy),
+          eyeStroke,
+        );
+    }
+
+    final mouth = Paint()
       ..color = ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = size.width * 0.045
       ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: Offset(center.dx, center.dy + size.height * 0.055),
-        width: size.width * 0.17,
-        height: size.height * 0.13,
-      ),
-      0.25,
-      2.64,
-      false,
-      smile,
-    );
+
+    switch (mood) {
+      case MascotMood.happy:
+        canvas.drawArc(
+          Rect.fromCenter(
+            center: Offset(center.dx, center.dy + size.height * 0.055),
+            width: size.width * 0.17,
+            height: size.height * 0.13,
+          ),
+          0.25,
+          2.64,
+          false,
+          mouth,
+        );
+      case MascotMood.excited:
+        // A little open "wheee" mouth.
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(center.dx, center.dy + size.height * 0.09),
+            width: size.width * 0.15,
+            height: size.height * 0.15,
+          ),
+          Paint()..color = ink,
+        );
+      case MascotMood.sleepy:
+        canvas.drawLine(
+          Offset(center.dx - size.width * 0.045, center.dy + size.height * 0.1),
+          Offset(center.dx + size.width * 0.045, center.dy + size.height * 0.1),
+          mouth,
+        );
+      case MascotMood.thinking:
+        canvas.drawLine(
+          Offset(center.dx - size.width * 0.02, center.dy + size.height * 0.1),
+          Offset(
+            center.dx + size.width * 0.075,
+            center.dy + size.height * 0.085,
+          ),
+          mouth,
+        );
+      case MascotMood.sad:
+        canvas.drawArc(
+          Rect.fromCenter(
+            center: Offset(center.dx, center.dy + size.height * 0.14),
+            width: size.width * 0.17,
+            height: size.height * 0.13,
+          ),
+          3.39,
+          2.64,
+          false,
+          mouth,
+        );
+    }
   }
 
   @override
@@ -173,6 +249,7 @@ class MascotFacePainter extends CustomPainter {
     return oldDelegate.ink != ink ||
         oldDelegate.face != face ||
         oldDelegate.blush != blush ||
-        oldDelegate.showHeadphones != showHeadphones;
+        oldDelegate.showHeadphones != showHeadphones ||
+        oldDelegate.mood != mood;
   }
 }

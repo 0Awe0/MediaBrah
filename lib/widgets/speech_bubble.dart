@@ -14,12 +14,14 @@ class SpeechBubble extends StatelessWidget {
     this.trailing,
     this.mascotSize = 44,
     this.showMascot = true,
+    this.mood = MascotMood.happy,
   });
 
   final String message;
   final Widget? trailing;
   final double mascotSize;
   final bool showMascot;
+  final MascotMood mood;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +60,7 @@ class SpeechBubble extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MascotBadge(size: mascotSize),
+        MascotBadge(size: mascotSize, mood: mood),
         const SizedBox(width: CassetteSpace.sm),
         Expanded(child: bubble),
       ],

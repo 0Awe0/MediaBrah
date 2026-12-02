@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/models/media_item.dart';
+import '../downloads/download_task.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../widgets/empty_state_card.dart';
 import '../../widgets/media_thumbnail.dart';
@@ -28,16 +29,37 @@ class HomeScreen extends ConsumerWidget {
     final c = context.cassette;
     final queueState = ref.watch(downloadQueueProvider);
     final recent = queueState.tasks.reversed.take(3).toList(growable: false);
+    final hasRunning = queueState.tasks.any(
+      (task) =>
+          task.status == DownloadStatus.running ||
+          task.status == DownloadStatus.queued,
+    );
+    final hasFailed = queueState.tasks.any(
+      (task) => task.status == DownloadStatus.failed,
+    );
+    final mood = hasRunning
+        ? MascotMood.excited
+        : hasFailed
+        ? MascotMood.sad
+        : recent.isEmpty
+        ? MascotMood.thinking
+        : MascotMood.happy;
+    final greeting = switch (mood) {
+      MascotMood.excited => 'Reels spinning — hang tight, brah!',
+      MascotMood.sad => 'One tape snapped. Give it another go?',
+      MascotMood.thinking => "Paste a link, I'll tape it!",
+      _ => 'Welcome back — your tapes are ready.',
+    };
 
     return PageLayout(
       children: [
-        const PageHeader(
+        PageHeader(
           title: 'MediaBrah',
           subtitle: 'Grab it. Watch it. Jam to it.',
-          trailing: MascotBadge(size: 52),
+          trailing: MascotBadge(size: 52, mood: mood),
         ),
         const SizedBox(height: CassetteSpace.lg),
-        const SpeechBubble(message: "Paste a link, I'll tape it!"),
+        SpeechBubble(message: greeting, mood: mood),
         const SizedBox(height: CassetteSpace.md),
         const _PasteBar(),
         const SizedBox(height: CassetteSpace.xl),
