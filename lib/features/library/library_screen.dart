@@ -269,7 +269,7 @@ class _Grid extends StatelessWidget {
             crossAxisCount: crossAxisCount,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 0.7,
+            childAspectRatio: 0.82,
           ),
           itemCount: items.length,
           itemBuilder: (context, i) =>

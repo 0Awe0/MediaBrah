@@ -373,6 +373,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     return '$m:$s';
   }
 
+  Widget _albumArtFallback(BuildContext context) {
+    final c = context.cassette;
+    return Center(
+      child: Icon(Icons.audiotrack_rounded, size: 96, color: c.accent),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
@@ -458,11 +465,22 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: c.outline, width: 2),
                     ),
-                    child: Icon(
-                      Icons.audiotrack_rounded,
-                      size: 96,
-                      color: c.accent,
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: _item.thumbnailPath != null
+                        ? Image.file(
+                            File(_item.thumbnailPath!),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                _albumArtFallback(context),
+                          )
+                        : _item.thumbnailUrl != null
+                        ? Image.network(
+                            _item.thumbnailUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                _albumArtFallback(context),
+                          )
+                        : _albumArtFallback(context),
                   ),
                   const SizedBox(height: 24),
                   Text(
