@@ -23,6 +23,7 @@ dependencies:
   audio_service: ^0.18.18
   window_manager: ^0.5.1
   tray_manager: ^0.5.2
+  flutter_foreground_task: ^9.2.0
   crypto: ^3.0.5
 dev_dependencies:
   flutter_test:
