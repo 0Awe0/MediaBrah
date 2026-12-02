@@ -34,9 +34,17 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
   Future<void> _createPlaylist() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
-    await ref.read(playlistProvider.notifier).create(name);
-    _nameController.clear();
-    if (mounted) Navigator.of(context).pop();
+    try {
+      await ref.read(playlistProvider.notifier).create(name);
+      _nameController.clear();
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to create mixtape: $e')));
+      }
+    }
   }
 
   void _showCreateDialog() {

@@ -49,8 +49,13 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
       description: description,
       createdAt: DateTime.now(),
     );
-    await repo.upsert(playlist);
-    await refresh();
+    try {
+      await repo.upsert(playlist);
+      await refresh();
+    } catch (e) {
+      // Re-throw with context for UI error handling
+      throw Exception('Failed to save playlist: $e');
+    }
     return playlist;
   }
 

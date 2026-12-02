@@ -43,10 +43,13 @@ class JsonPlaylistRepository implements PlaylistRepository {
 
   Future<void> _write(List<Playlist> items) async {
     final file = await _file;
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ')
-          .convert(items.map((e) => e.toJson()).toList()),
-    );
+    final dir = file.parent;
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    final json = const JsonEncoder.withIndent('  ')
+        .convert(items.map((e) => e.toJson()).toList());
+    await file.writeAsString(json);
   }
 
   @override
@@ -67,7 +70,11 @@ class JsonPlaylistRepository implements PlaylistRepository {
     } else {
       items.add(playlist);
     }
-    await _write(items);
+    try {
+      await _write(items);
+    } catch (e) {
+      throw Exception('Failed to write playlist file: $e');
+    }
   }
 
   @override
