@@ -31,17 +31,19 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
     super.dispose();
   }
 
-  Future<void> _createPlaylist() async {
+  Future<void> _createPlaylist(BuildContext dialogContext) async {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
     try {
       await ref.read(playlistProvider.notifier).create(name);
       _nameController.clear();
-      if (mounted) Navigator.of(context).pop();
+      if (dialogContext.mounted) {
+        Navigator.of(dialogContext).pop();
+      }
     } catch (e) {
-      if (mounted) {
+      if (dialogContext.mounted) {
         ScaffoldMessenger.of(
-          context,
+          dialogContext,
         ).showSnackBar(SnackBar(content: Text('Failed to create mixtape: $e')));
       }
     }
@@ -50,7 +52,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
   void _showCreateDialog() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('New mixtape'),
         content: TextField(
           controller: _nameController,
@@ -59,10 +61,13 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
-          FilledButton(onPressed: _createPlaylist, child: const Text('Create')),
+          FilledButton(
+            onPressed: () => _createPlaylist(dialogContext),
+            child: const Text('Create'),
+          ),
         ],
       ),
     );
