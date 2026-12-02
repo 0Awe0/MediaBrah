@@ -314,9 +314,7 @@ class _PlaylistTile extends StatelessWidget {
                   ),
                   child: Icon(Icons.queue_music_rounded, color: c.mustard),
                 )
-              : MediaThumbnail(
-                  url: items.first.thumbnailUrl ?? items.first.thumbnailPath,
-                ),
+              : _PlaylistCover(items: items),
         ),
         title: Text(playlist.name),
         subtitle: Text(
@@ -334,6 +332,50 @@ class _PlaylistTile extends StatelessWidget {
           ],
         ),
         onTap: onOpen,
+      ),
+    );
+  }
+}
+
+class _PlaylistCover extends StatelessWidget {
+  const _PlaylistCover({required this.items});
+
+  final List<MediaItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    final shown = items.take(4).toList();
+    if (shown.length == 1) {
+      return MediaThumbnail(
+        url: shown.first.thumbnailUrl ?? shown.first.thumbnailPath,
+        width: 48,
+        height: 48,
+      );
+    }
+
+    Widget cell(int index) {
+      if (index >= shown.length) {
+        return Expanded(child: ColoredBox(color: c.surfaceAlt));
+      }
+      final item = shown[index];
+      return Expanded(
+        child: MediaThumbnail(
+          url: item.thumbnailUrl ?? item.thumbnailPath,
+          width: 24,
+          height: 24,
+          radius: 0,
+        ),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Column(
+        children: [
+          Expanded(child: Row(children: [cell(0), cell(1)])),
+          Expanded(child: Row(children: [cell(2), cell(3)])),
+        ],
       ),
     );
   }

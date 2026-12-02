@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
+import '../../core/services/mini_player_window.dart';
 import 'eq_band_slider.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
@@ -33,6 +34,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   LoopMode _repeat = LoopMode.off;
   Timer? _sleepTimer;
   int? _sleepMinutes;
+  bool _miniPlayer = false;
   dynamic _equalizer; // AndroidEqualizer when supported
 
   @override
@@ -104,10 +106,23 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   @override
   void dispose() {
     _sleepTimer?.cancel();
+    if (_miniPlayer) {
+      MiniPlayerWindow.exit();
+    }
     if (_ownsPlayer) {
       _player.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _toggleMiniPlayer() async {
+    if (!Platform.isWindows) return;
+    if (_miniPlayer) {
+      await MiniPlayerWindow.exit();
+    } else {
+      await MiniPlayerWindow.enter();
+    }
+    if (mounted) setState(() => _miniPlayer = !_miniPlayer);
   }
 
   void _showLyrics() {
@@ -266,6 +281,16 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         title: const Text('Now playing'),
         backgroundColor: Colors.transparent,
         actions: [
+          if (Platform.isWindows)
+            IconButton(
+              tooltip: _miniPlayer ? 'Exit mini player' : 'Mini player',
+              icon: Icon(
+                _miniPlayer
+                    ? Icons.fullscreen_rounded
+                    : Icons.picture_in_picture_alt_rounded,
+              ),
+              onPressed: _toggleMiniPlayer,
+            ),
           IconButton(
             tooltip: 'Lyrics',
             icon: const Icon(Icons.lyrics_outlined),
