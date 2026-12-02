@@ -322,11 +322,17 @@ class _RecentlyPlayedSection extends ConsumerWidget {
               ),
               onTap: () {
                 ref.read(libraryProvider.notifier).markPlayed(recent[i].id);
+                final queue = recent
+                    .where((entry) => entry.kind == MediaKind.audio)
+                    .toList(growable: false);
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => recent[i].kind == MediaKind.video
                         ? VideoPlayerScreen(item: recent[i])
-                        : MusicPlayerScreen(item: recent[i]),
+                        : MusicPlayerScreen(
+                            item: recent[i],
+                            queue: queue.isEmpty ? null : queue,
+                          ),
                   ),
                 );
               },

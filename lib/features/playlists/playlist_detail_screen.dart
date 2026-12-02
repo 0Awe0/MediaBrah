@@ -122,7 +122,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
                       icon: const Icon(Icons.remove_circle_outline_rounded),
                       onPressed: () => notifier.removeItem(current.id, item.id),
                     ),
-                    onTap: () => _open(context, ref, item),
+                    onTap: () => _open(context, ref, item, items),
                   ),
                 );
               },
@@ -130,13 +130,24 @@ class PlaylistDetailScreen extends ConsumerWidget {
     );
   }
 
-  void _open(BuildContext context, WidgetRef ref, MediaItem item) {
+  void _open(
+    BuildContext context,
+    WidgetRef ref,
+    MediaItem item,
+    List<MediaItem> playlistItems,
+  ) {
     ref.read(libraryProvider.notifier).markPlayed(item.id);
+    final queue = playlistItems
+        .where((entry) => entry.kind == MediaKind.audio)
+        .toList(growable: false);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => item.kind == MediaKind.video
             ? VideoPlayerScreen(item: item)
-            : MusicPlayerScreen(item: item),
+            : MusicPlayerScreen(
+                item: item,
+                queue: queue.isEmpty ? null : queue,
+              ),
       ),
     );
   }

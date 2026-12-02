@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
+import '../../core/player/playback_order.dart';
 import '../../core/services/mini_player_window.dart';
 import 'eq_band_slider.dart';
 import '../../core/models/media_item.dart';
@@ -15,9 +16,12 @@ import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
-  const MusicPlayerScreen({super.key, required this.item});
+  const MusicPlayerScreen({super.key, required this.item, this.queue});
 
   final MediaItem item;
+
+  /// Optional play queue; [item] must be one of its entries.
+  final List<MediaItem>? queue;
 
   @override
   ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -36,10 +40,22 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   int? _sleepMinutes;
   bool _miniPlayer = false;
   dynamic _equalizer; // AndroidEqualizer when supported
+  late final List<MediaItem> _queue;
+  int _index = 0;
+  StreamSubscription<ProcessingState>? _stateSub;
+  bool _advancing = false;
+
+  MediaItem get _item => _queue[_index];
 
   @override
   void initState() {
     super.initState();
+    _queue = widget.queue == null || widget.queue!.isEmpty
+        ? <MediaItem>[widget.item]
+        : List<MediaItem>.of(widget.queue!);
+    _index = _queue.indexWhere((item) => item.id == widget.item.id);
+    if (_index < 0) _index = 0;
+
     _handler = ref.read(audioHandlerProvider);
     if (_handler != null) {
       _player = _handler.player;
@@ -53,39 +69,70 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       );
       _ownsPlayer = true;
     }
+    _stateSub = _player.processingStateStream.listen((state) {
+      if (state == ProcessingState.completed &&
+          mounted &&
+          _ready &&
+          !_advancing) {
+        _advancing = true;
+        _onCompleted().whenComplete(() => _advancing = false);
+      }
+    });
     _init();
+  }
+
+  Future<void> _onCompleted() async {
+    final action = PlaybackOrder.nextAction(
+      current: _index,
+      length: _queue.length,
+      shuffle: _shuffle,
+      repeatAll: _repeat == LoopMode.all,
+      repeatOne: _repeat == LoopMode.one,
+    );
+    if (action.restart) {
+      await _player.seek(Duration.zero);
+      await _player.play();
+      return;
+    }
+    final next = action.next;
+    if (next == null) {
+      await _player.pause();
+      await _player.seek(Duration.zero);
+      return;
+    }
+    await _playAt(next);
   }
 
   Future<void> _init() async {
     try {
-      final file = File(widget.item.localPath);
+      final file = File(_item.localPath);
       if (file.existsSync()) {
         if (_handler != null) {
           if (_handler.mediaItem.value?.id != file.path) {
             await _handler.loadFile(
               file.path,
-              title: widget.item.title,
-              artist: widget.item.channel,
-              duration: widget.item.durationSeconds == null
+              title: _item.title,
+              artist: _item.channel,
+              duration: _item.durationSeconds == null
                   ? null
-                  : Duration(seconds: widget.item.durationSeconds!),
+                  : Duration(seconds: _item.durationSeconds!),
             );
           }
         } else {
           await _player.setFilePath(file.path);
         }
-      } else if (widget.item.sourceUrl != null) {
+      } else if (_item.sourceUrl != null) {
         if (_handler != null) {
-          final uri = Uri.parse(widget.item.sourceUrl!);
+          final uri = Uri.parse(_item.sourceUrl!);
           if (_handler.mediaItem.value?.id != uri.toString()) {
             await _handler.loadUri(
               uri,
-              title: widget.item.title,
-              artist: widget.item.channel,
+              title: _item.title,
+              artist: _item.channel,
             );
           }
         } else {
-          await _player.setUrl(widget.item.sourceUrl!);
+          await _player.setUrl(_item.sourceUrl!);
         }
       } else {
         throw StateError('No source');
@@ -103,9 +150,30 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     }
   }
 
+  Future<void> _playAt(int index) async {
+    if (index < 0 || index >= _queue.length || index == _index) return;
+    setState(() {
+      _index = index;
+      _ready = false;
+      _error = false;
+    });
+    await _init();
+  }
+
+  Future<void> _next() async {
+    if (_queue.length < 2) return;
+    await _playAt((_index + 1) % _queue.length);
+  }
+
+  Future<void> _previous() async {
+    if (_queue.length < 2) return;
+    await _playAt((_index - 1 + _queue.length) % _queue.length);
+  }
+
   @override
   void dispose() {
     _sleepTimer?.cancel();
+    _stateSub?.cancel();
     if (_miniPlayer) {
       MiniPlayerWindow.exit();
     }
@@ -126,7 +194,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   void _showLyrics() {
-    final path = LrcParser.companionPath(widget.item.localPath);
+    final path = LrcParser.companionPath(_item.localPath);
     List<LrcLine> lines = const <LrcLine>[];
     if (path != null) {
       final file = File(path);
@@ -334,15 +402,15 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    widget.item.title,
+                    _item.title,
                     style: Theme.of(context).textTheme.titleLarge,
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (widget.item.channel != null)
+                  if (_item.channel != null)
                     Text(
-                      widget.item.channel!,
+                      _item.channel!,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   const SizedBox(height: 24),
@@ -410,7 +478,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       IconButton(
                         iconSize: 40,
                         icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: () {},
+                        onPressed: _previous,
                       ),
                       StreamBuilder<PlayerState>(
                         stream: _player.playerStateStream,
@@ -437,7 +505,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       IconButton(
                         iconSize: 40,
                         icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: () {},
+                        onPressed: _next,
                       ),
                       IconButton(
                         icon: Icon(

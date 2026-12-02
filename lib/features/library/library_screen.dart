@@ -268,18 +268,18 @@ class _List extends StatelessWidget {
   }
 }
 
-class _MediaCard extends StatelessWidget {
+class _MediaCard extends ConsumerWidget {
   const _MediaCard({required this.item, required this.notifier});
   final MediaItem item;
   final LibraryNotifier notifier;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
     return CassettePanel(
       padding: EdgeInsets.zero,
       child: InkWell(
-        onTap: () => _open(context, item, notifier),
+        onTap: () => _open(context, ref, item, notifier),
         borderRadius: BorderRadius.circular(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,14 +330,27 @@ class _MediaCard extends StatelessWidget {
     );
   }
 
-  void _open(BuildContext context, MediaItem item, LibraryNotifier notifier) {
+  void _open(
+    BuildContext context,
+    WidgetRef ref,
+    MediaItem item,
+    LibraryNotifier notifier,
+  ) {
     SoundService.instance.click();
     notifier.markPlayed(item.id);
+    final queue = ref
+        .read(libraryProvider)
+        .visible
+        .where((entry) => entry.kind == MediaKind.audio)
+        .toList(growable: false);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => item.kind == MediaKind.video
             ? VideoPlayerScreen(item: item)
-            : MusicPlayerScreen(item: item),
+            : MusicPlayerScreen(
+                item: item,
+                queue: queue.isEmpty ? null : queue,
+              ),
       ),
     );
   }
@@ -414,11 +427,19 @@ class _MediaListTile extends ConsumerWidget {
         ),
         onTap: () {
           notifier.markPlayed(item.id);
+          final queue = ref
+              .read(libraryProvider)
+              .visible
+              .where((entry) => entry.kind == MediaKind.audio)
+              .toList(growable: false);
           Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => item.kind == MediaKind.video
                   ? VideoPlayerScreen(item: item)
-                  : MusicPlayerScreen(item: item),
+                  : MusicPlayerScreen(
+                      item: item,
+                      queue: queue.isEmpty ? null : queue,
+                    ),
             ),
           );
         },
