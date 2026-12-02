@@ -10,6 +10,7 @@ import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/services/foreground_download_service.dart';
 import '../../core/services/sound_service.dart';
+import '../../core/settings/app_preferences.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import 'download_presets.dart';
@@ -115,7 +116,9 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     });
 
     return DownloadQueueState(
-      downloadDirectory: DownloadPaths.defaultDirectory,
+      downloadDirectory:
+          AppPreferencesStore.read().downloadDirectory ??
+          DownloadPaths.defaultDirectory,
     );
   }
 
@@ -277,11 +280,18 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
 
   void setDownloadDirectory(String? path) {
     final trimmed = path?.trim();
+    final prefs = AppPreferencesStore.read();
     if (trimmed == null || trimmed.isEmpty) {
       _set(state.copyWith(clearDownloadDirectory: true));
+      unawaited(
+        AppPreferencesStore.write(prefs.copyWith(clearDownloadDirectory: true)),
+      );
       return;
     }
     _set(state.copyWith(downloadDirectory: trimmed));
+    unawaited(
+      AppPreferencesStore.write(prefs.copyWith(downloadDirectory: trimmed)),
+    );
   }
 
   Future<void> _importToLibrary(DownloadTask task, String? filePath) async {

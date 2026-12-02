@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../../core/storage/library_repository.dart';
+import '../../core/storage/storage_usage.dart';
 
 final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   return JsonLibraryRepository();
@@ -149,6 +152,38 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final repo = ref.read(libraryRepositoryProvider);
     await repo.markPlayed(id);
     await _load();
+  }
+
+  /// Deletes media files and index entries created before the cutoff. Returns
+  /// the number of tapes removed.
+  Future<int> autoClean({required int days, bool keepFavorites = true}) async {
+    if (days <= 0) return 0;
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    final candidates = autoCleanCandidates(
+      state.items,
+      cutoff: cutoff,
+      keepFavorites: keepFavorites,
+    );
+    if (candidates.isEmpty) return 0;
+
+    final repo = ref.read(libraryRepositoryProvider);
+    for (final item in candidates) {
+      _deleteIfPresent(item.localPath);
+      if (item.thumbnailPath != null) {
+        _deleteIfPresent(item.thumbnailPath!);
+      }
+      await repo.delete(item.id);
+    }
+    await _load();
+    return candidates.length;
+  }
+
+  void _deleteIfPresent(String path) {
+    if (path.isEmpty) return;
+    try {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {}
   }
 
   void setQuery(String q) => state = state.copyWith(query: q);

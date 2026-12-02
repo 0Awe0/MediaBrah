@@ -8,12 +8,18 @@ import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../core/engine/download_engine_provider.dart';
 import '../../core/security/app_lock.dart';
+import '../../core/settings/app_preferences.dart';
 import '../../core/storage/storage_paths.dart';
+import '../../core/storage/storage_usage.dart';
+import '../../core/util/formatters.dart';
+import '../downloads/download_queue.dart';
+import '../library/library_provider.dart';
 import '../lock/lock_provider.dart';
 import '../../core/theme/theme_settings.dart';
 import '../../widgets/accent_picker.dart';
 import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
+import 'download_folder_dialog.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -29,6 +35,9 @@ class SettingsScreen extends ConsumerWidget {
     final c = context.cassette;
     final settings = ref.watch(themeSettingsProvider);
     final notifier = ref.read(themeSettingsProvider.notifier);
+    final prefs = ref.watch(appPreferencesProvider);
+    final queueState = ref.watch(downloadQueueProvider);
+    final usage = measureLibraryUsage(ref.watch(libraryProvider).items);
 
     return PageLayout(
       maxWidth: 820,
@@ -135,6 +144,120 @@ class SettingsScreen extends ConsumerWidget {
                 secondary: Icon(Icons.lock_outline_rounded, color: c.inkMuted),
               );
             },
+          ),
+        ),
+        const SizedBox(height: CassetteSpace.xl),
+        const SectionHeader(label: 'Storage'),
+        const SizedBox(height: CassetteSpace.md),
+        CassettePanel(
+          padding: const EdgeInsets.symmetric(horizontal: CassetteSpace.sm),
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(Icons.folder_rounded, color: c.inkMuted),
+                title: const Text('Download folder'),
+                subtitle: Text(
+                  queueState.downloadDirectory ?? 'Choose where tapes land',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  final path = await showDownloadFolderDialog(
+                    context,
+                    current: queueState.downloadDirectory,
+                  );
+                  if (path == null) return;
+                  final target = path.isEmpty ? null : path;
+                  ref
+                      .read(downloadQueueProvider.notifier)
+                      .setDownloadDirectory(target);
+                  await ref
+                      .read(appPreferencesProvider.notifier)
+                      .setDownloadDirectory(target);
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.pie_chart_outline_rounded,
+                  color: c.inkMuted,
+                ),
+                title: Text('${formatBytes(usage.totalBytes)} used'),
+                subtitle: Text(
+                  usage.missingCount > 0
+                      ? '${usage.fileCount} files · ${usage.missingCount} missing'
+                      : '${usage.fileCount} files in your library',
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.cleaning_services_outlined,
+                  color: c.inkMuted,
+                ),
+                title: const Text('Auto-clean old tapes'),
+                subtitle: Text(autoCleanLabels[prefs.autoCleanDays]!),
+                trailing: DropdownButton<int>(
+                  value: prefs.autoCleanDays,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final entry in autoCleanLabels.entries)
+                      DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    ref
+                        .read(appPreferencesProvider.notifier)
+                        .setAutoCleanDays(value);
+                  },
+                ),
+              ),
+              if (prefs.autoCleanDays > 0)
+                SwitchListTile(
+                  value: prefs.autoCleanKeepFavorites,
+                  onChanged: (value) => ref
+                      .read(appPreferencesProvider.notifier)
+                      .setAutoCleanKeepFavorites(value),
+                  title: const Text('Keep favorites'),
+                  subtitle: const Text('Never auto-clean a loved tape'),
+                  secondary: Icon(
+                    Icons.favorite_border_rounded,
+                    color: c.inkMuted,
+                  ),
+                ),
+              ListTile(
+                leading: Icon(Icons.auto_delete_outlined, color: c.inkMuted),
+                title: const Text('Clean now'),
+                subtitle: Text(
+                  prefs.autoCleanDays == 0
+                      ? 'Pick a window above to enable this'
+                      : 'Remove tapes older than ${prefs.autoCleanDays} days',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                enabled: prefs.autoCleanDays > 0,
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final library = ref.read(libraryProvider.notifier);
+                  final removed = await library.autoClean(
+                    days: prefs.autoCleanDays,
+                    keepFavorites: prefs.autoCleanKeepFavorites,
+                  );
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        removed == 0
+                            ? 'Nothing old enough to clean.'
+                            : 'Cleaned $removed ${removed == 1 ? 'tape' : 'tapes'}.',
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: CassetteSpace.xl),
