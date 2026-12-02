@@ -19,6 +19,7 @@ import '../../core/theme/theme_settings.dart';
 import '../../widgets/accent_picker.dart';
 import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
+import 'convert_dialog.dart';
 import 'download_folder_dialog.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -293,6 +294,14 @@ class SettingsScreen extends ConsumerWidget {
                     );
                   }
                 },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.transform_rounded, color: c.inkMuted),
+                title: const Text('Convert a local file'),
+                subtitle: const Text('Change format with FFmpeg'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showConvertDialog(context),
               ),
               const Divider(height: 1),
               ListTile(
