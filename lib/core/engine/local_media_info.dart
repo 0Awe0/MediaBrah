@@ -17,7 +17,8 @@ Future<LocalMediaInfo?> extractLocalMediaInfo(String filePath) async {
       '-v',
       'error',
       '-show_entries',
-      'format=duration:stream=codec_type,codec_name,width,height,disposition:stream_tags=title,artist,album,date',
+      'format=duration',
+      '-show_streams',
       '-of',
       'json',
       filePath,
@@ -36,14 +37,15 @@ Future<LocalMediaInfo?> extractLocalMediaInfo(String filePath) async {
       duration = double.tryParse(format['duration'].toString());
     }
 
-    // Find video stream for thumbnail
+    // Find video stream with attached_pic disposition for thumbnail
     String? thumbnailPath;
     if (streams != null) {
       for (final stream in streams) {
+        final disposition = stream['disposition'] as Map?;
+        final attachedPic = disposition?['attached_pic'];
+        final coverArt = disposition?['cover_art'];
         if (stream['codec_type'] == 'video' &&
-            stream['disposition'] is Map &&
-            (stream['disposition']['attached_pic'] == 1 ||
-                stream['disposition']['cover_art'] == 1)) {
+            (attachedPic == 1 || coverArt == 1)) {
           // Extract attached cover art
           final ext = stream['codec_name']?.toString() ?? 'jpg';
           final outputPath = '${p.withoutExtension(filePath)}_cover.$ext';
@@ -73,6 +75,8 @@ Future<void> _extractThumbnail(String inputPath, String outputPath) async {
     '-an',
     '-vcodec',
     'copy',
+    '-frames:v',
+    '1',
     outputPath,
   ], runInShell: false);
 
