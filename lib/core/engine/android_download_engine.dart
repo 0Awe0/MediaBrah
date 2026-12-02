@@ -294,7 +294,10 @@ class _AndroidYouTubeSession implements DownloadSession {
         final manifest = await yt.videos.streamsClient.getManifest(videoId);
 
         // Determine audio vs video from extraArguments (--extract-audio indicates audio)
-        final isAudio = job.extraArguments.contains('--extract-audio');
+        // or from formatSelector (audio presets use 'ba' prefix)
+        final isAudio =
+            job.extraArguments.contains('--extract-audio') ||
+            job.formatSelector.trim().startsWith('ba');
 
         // Select format based on preset
         StreamInfo? selectedStream;

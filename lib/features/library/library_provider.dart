@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/engine/local_media_info.dart';
 import '../../core/models/media_item.dart';
+import '../../core/settings/app_preferences.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/storage_usage.dart';
@@ -250,60 +251,71 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// thumbnail) so the library renders complete cards.
   Future<int> scanAndImportDownloads() async {
     final repo = ref.read(libraryRepositoryProvider);
+    final prefs = AppPreferencesStore.read();
     final existingByPath = {
       for (final item in state.items) item.localPath: item,
     };
-    final downloadDir = DownloadPaths.defaultDirectory;
-    if (downloadDir == null) return 0;
-    final dir = Directory(downloadDir);
-    if (!dir.existsSync()) return 0;
+
+    // Collect all directories to scan: default + user-selected
+    final dirsToScan = <String>[];
+    final defaultDir = DownloadPaths.defaultDirectory;
+    if (defaultDir != null) dirsToScan.add(defaultDir);
+    if (prefs.downloadDirectory != null &&
+        prefs.downloadDirectory != defaultDir) {
+      dirsToScan.add(prefs.downloadDirectory!);
+    }
 
     int added = 0;
-    await for (final entity in dir.list(recursive: true)) {
-      if (entity is! File) continue;
-      final ext = entity.path.toLowerCase().split('.').last;
-      if (!_isMediaExt(ext)) continue;
+    for (final downloadDir in dirsToScan) {
+      final dir = Directory(downloadDir);
+      if (!dir.existsSync()) continue;
 
-      final isAudio = _isAudioExt(ext);
-      // Extract metadata (duration, thumbnail) from the file.
-      final mediaInfo = await extractLocalMediaInfo(entity.path);
+      await for (final entity in dir.list(recursive: true)) {
+        if (entity is! File) continue;
+        final ext = entity.path.toLowerCase().split('.').last;
+        if (!_isMediaExt(ext)) continue;
 
-      final existing = existingByPath[entity.path];
-      if (existing != null) {
-        // Repair missing metadata on an existing entry.
-        var changed = false;
-        final duration = mediaInfo?.durationSeconds;
-        final thumbnail = mediaInfo?.thumbnailPath;
-        if (existing.durationSeconds == null && duration != null) {
-          await repo.upsert(existing.copyWith(durationSeconds: duration));
-          changed = true;
+        final isAudio = _isAudioExt(ext);
+        // Extract metadata (duration, thumbnail) from the file.
+        final mediaInfo = await extractLocalMediaInfo(entity.path);
+
+        final existing = existingByPath[entity.path];
+        if (existing != null) {
+          // Repair missing metadata on an existing entry.
+          var changed = false;
+          final duration = mediaInfo?.durationSeconds;
+          final thumbnail = mediaInfo?.thumbnailPath;
+          if (existing.durationSeconds == null && duration != null) {
+            await repo.upsert(existing.copyWith(durationSeconds: duration));
+            changed = true;
+          }
+          if (existing.thumbnailPath == null && thumbnail != null) {
+            await repo.upsert(existing.copyWith(thumbnailPath: thumbnail));
+            changed = true;
+          }
+          if (changed) {
+            added++;
+          }
+          continue;
         }
-        if (existing.thumbnailPath == null && thumbnail != null) {
-          await repo.upsert(existing.copyWith(thumbnailPath: thumbnail));
-          changed = true;
-        }
-        if (changed) {
-          added++;
-        }
-        continue;
+
+        final item = MediaItem(
+          id: Uuid().v4(),
+          title: _prettyTitle(entity.path),
+          localPath: entity.path,
+          kind: isAudio ? MediaKind.audio : MediaKind.video,
+          format: ext,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(
+            entity.lastModifiedSync().millisecondsSinceEpoch,
+          ),
+          sizeBytes: entity.lengthSync(),
+          durationSeconds: mediaInfo?.durationSeconds,
+          thumbnailPath: mediaInfo?.thumbnailPath,
+        );
+        await repo.upsert(item);
+        existingByPath[entity.path] = item;
+        added++;
       }
-
-      final item = MediaItem(
-        id: Uuid().v4(),
-        title: _prettyTitle(entity.path),
-        localPath: entity.path,
-        kind: isAudio ? MediaKind.audio : MediaKind.video,
-        format: ext,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(
-          entity.lastModifiedSync().millisecondsSinceEpoch,
-        ),
-        sizeBytes: entity.lengthSync(),
-        durationSeconds: mediaInfo?.durationSeconds,
-        thumbnailPath: mediaInfo?.thumbnailPath,
-      );
-      await repo.upsert(item);
-      existingByPath[entity.path] = item;
-      added++;
     }
     if (added > 0) await _load();
     return added;
