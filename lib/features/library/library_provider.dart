@@ -114,6 +114,8 @@ enum LibraryViewMode { grid, list }
 class LibraryNotifier extends Notifier<LibraryState> {
   LibraryNotifier() : super();
 
+  bool _autoScanScheduled = false;
+
   @override
   LibraryState build() {
     final repo = ref.read(libraryRepositoryProvider);
@@ -123,10 +125,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
       // Drop obviously invalid or duplicated entries so they stop showing up.
       unawaited(repo.saveAll(cleaned));
     }
-    // If library is empty, schedule a post-frame auto-import from the downloads
-    // folder. Doing it in build() would cause a circular dependency on the
-    // library provider itself.
-    if (cleaned.isEmpty) {
+    // Scan once per session. On Android this is what makes files that were
+    // downloaded before the library index existed show up, and on Windows it
+    // repairs missing duration/thumbnail metadata. Doing it in build()
+    // directly would cause a circular dependency on this provider.
+    if (!_autoScanScheduled) {
+      _autoScanScheduled = true;
       unawaited(Future.microtask(() => _autoImportFromDownloads()));
     }
     return LibraryState(items: cleaned, loading: false);
@@ -253,72 +257,160 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final repo = ref.read(libraryRepositoryProvider);
     final prefs = AppPreferencesStore.read();
     final existingByPath = {
-      for (final item in state.items) item.localPath: item,
+      for (final item in state.items)
+        if (item.localPath.isNotEmpty) item.localPath: item,
     };
 
-    // Collect all directories to scan: default + user-selected
-    final dirsToScan = <String>[];
+    // Collect every folder that can contain MediaBrah media: the platform
+    // default, Android's app-specific folders (current and legacy), and any
+    // folder the user picked in Settings.
+    final dirsToScan = <String>{};
     final defaultDir = DownloadPaths.defaultDirectory;
-    if (defaultDir != null) dirsToScan.add(defaultDir);
-    if (prefs.downloadDirectory != null &&
-        prefs.downloadDirectory != defaultDir) {
-      dirsToScan.add(prefs.downloadDirectory!);
-    }
+    if (defaultDir != null && defaultDir.isNotEmpty) dirsToScan.add(defaultDir);
+    dirsToScan.addAll(DownloadPaths.androidScanDirectories);
+    final prefDir = prefs.downloadDirectory;
+    if (prefDir != null && prefDir.isNotEmpty) dirsToScan.add(prefDir);
 
-    int added = 0;
+    var added = 0;
     for (final downloadDir in dirsToScan) {
       final dir = Directory(downloadDir);
       if (!dir.existsSync()) continue;
-
-      await for (final entity in dir.list(recursive: true)) {
-        if (entity is! File) continue;
-        final ext = entity.path.toLowerCase().split('.').last;
-        if (!_isMediaExt(ext)) continue;
-
-        final isAudio = _isAudioExt(ext);
-        // Extract metadata (duration, thumbnail) from the file.
-        final mediaInfo = await extractLocalMediaInfo(entity.path);
-
-        final existing = existingByPath[entity.path];
-        if (existing != null) {
-          // Repair missing metadata on an existing entry.
-          var changed = false;
-          final duration = mediaInfo?.durationSeconds;
-          final thumbnail = mediaInfo?.thumbnailPath;
-          if (existing.durationSeconds == null && duration != null) {
-            await repo.upsert(existing.copyWith(durationSeconds: duration));
-            changed = true;
+      try {
+        await for (final entity in dir.list(recursive: true)) {
+          if (entity is! File) continue;
+          final ext = p.extension(entity.path).toLowerCase().replaceFirst(
+            '.',
+            '',
+          );
+          if (!_isMediaExt(ext)) continue;
+          try {
+            final changed = await _importOrRepair(
+              entity,
+              existingByPath,
+              repo,
+            );
+            if (changed) added++;
+          } catch (_) {
+            // A single unreadable file must not abort the whole scan.
           }
-          if (existing.thumbnailPath == null && thumbnail != null) {
-            await repo.upsert(existing.copyWith(thumbnailPath: thumbnail));
-            changed = true;
-          }
-          if (changed) {
-            added++;
-          }
-          continue;
         }
-
-        final item = MediaItem(
-          id: Uuid().v4(),
-          title: _prettyTitle(entity.path),
-          localPath: entity.path,
-          kind: isAudio ? MediaKind.audio : MediaKind.video,
-          format: ext,
-          createdAt: DateTime.fromMillisecondsSinceEpoch(
-            entity.lastModifiedSync().millisecondsSinceEpoch,
-          ),
-          sizeBytes: entity.lengthSync(),
-          durationSeconds: mediaInfo?.durationSeconds,
-          thumbnailPath: mediaInfo?.thumbnailPath,
-        );
-        await repo.upsert(item);
-        existingByPath[entity.path] = item;
-        added++;
+      } catch (_) {
+        // Skip folders we cannot read.
       }
     }
     if (added > 0) await _load();
     return added;
+  }
+
+  /// Imports files chosen from outside the app. Files are copied into the
+  /// download folder first so the library keeps working if the source is a
+  /// temporary picker cache.
+  Future<int> importLocalFiles(Iterable<String> paths) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    final existingByPath = {
+      for (final item in state.items)
+        if (item.localPath.isNotEmpty) item.localPath: item,
+    };
+    final targetDir = DownloadPaths.defaultDirectory;
+    var added = 0;
+
+    for (final path in paths) {
+      try {
+        final source = File(path);
+        if (!source.existsSync()) continue;
+        final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
+        if (!_isMediaExt(ext)) continue;
+
+        var targetPath = path;
+        if (targetDir != null && targetDir.isNotEmpty) {
+          final folder = Directory(targetDir);
+          if (!folder.existsSync()) await folder.create(recursive: true);
+          final alreadyThere =
+              p.equals(p.dirname(path), targetDir) ||
+              p.isWithin(targetDir, path);
+          if (!alreadyThere) {
+            final name = _uniqueFileName(targetDir, p.basename(path));
+            final target = File(p.join(targetDir, name));
+            await source.copy(target.path);
+            targetPath = target.path;
+          }
+        }
+
+        if (existingByPath.containsKey(targetPath)) continue;
+        final info = await extractLocalMediaInfo(targetPath);
+        final item = _itemForFile(File(targetPath), ext, info);
+        await repo.upsert(item);
+        existingByPath[targetPath] = item;
+        added++;
+      } catch (_) {
+        // Skip files that cannot be copied or read.
+      }
+    }
+    if (added > 0) await _load();
+    return added;
+  }
+
+  Future<bool> _importOrRepair(
+    File file,
+    Map<String, MediaItem> existingByPath,
+    LibraryRepository repo,
+  ) async {
+    final ext = p.extension(file.path).toLowerCase().replaceFirst('.', '');
+    final info = await extractLocalMediaInfo(file.path);
+    final existing = existingByPath[file.path];
+
+    if (existing != null) {
+      var next = existing;
+      var changed = false;
+      final duration = info?.durationSeconds;
+      final thumbnail = info?.thumbnailPath;
+      if (next.durationSeconds == null && duration != null) {
+        next = next.copyWith(durationSeconds: duration);
+        changed = true;
+      }
+      if (next.thumbnailPath == null && thumbnail != null) {
+        next = next.copyWith(thumbnailPath: thumbnail);
+        changed = true;
+      }
+      if (changed) {
+        await repo.upsert(next);
+        existingByPath[file.path] = next;
+      }
+      return changed;
+    }
+
+    final item = _itemForFile(file, ext, info);
+    await repo.upsert(item);
+    existingByPath[file.path] = item;
+    return true;
+  }
+
+  MediaItem _itemForFile(File file, String ext, LocalMediaInfo? info) {
+    return MediaItem(
+      id: Uuid().v4(),
+      title: _prettyTitle(file.path),
+      localPath: file.path,
+      kind: _isAudioExt(ext) ? MediaKind.audio : MediaKind.video,
+      format: ext,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        file.lastModifiedSync().millisecondsSinceEpoch,
+      ),
+      sizeBytes: file.lengthSync(),
+      durationSeconds: info?.durationSeconds,
+      thumbnailPath: info?.thumbnailPath,
+    );
+  }
+
+  String _uniqueFileName(String directory, String fileName) {
+    var candidate = fileName;
+    var index = 2;
+    final base = p.basenameWithoutExtension(fileName);
+    final extension = p.extension(fileName);
+    while (File(p.join(directory, candidate)).existsSync()) {
+      candidate = '$base ($index)$extension';
+      index++;
+    }
+    return candidate;
   }
 
   bool _isMediaExt(String ext) => const {

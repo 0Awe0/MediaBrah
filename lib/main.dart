@@ -11,6 +11,7 @@ import 'app.dart';
 import 'core/audio/audio_handler.dart';
 import 'core/audio/audio_provider.dart';
 import 'core/engine/download_paths.dart';
+import 'core/storage/storage_paths.dart';
 
 class _TrayListener extends TrayListener {
   @override
@@ -54,8 +55,10 @@ Future<void> main() async {
     });
   }
 
-  // Initialize Android default download directory (app private dir)
+  // Android has no HOME/XDG_DATA_HOME, so resolve the writable app-data and
+  // download directories before any provider or repository reads them.
   if (Platform.isAndroid) {
+    await StoragePaths.initAndroid();
     await DownloadPaths.initAndroidDefaultDir();
   }
 
