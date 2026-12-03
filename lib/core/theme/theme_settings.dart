@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'cassette_colors.dart';
+import '../settings/ui_preferences.dart';
 
-/// The user-facing appearance choices. Persisted in Settings (Step 8);
-/// for now they live in memory so the theme can be previewed.
+/// User-facing appearance choices, restored when the app starts.
 enum CassetteThemeMode { system, light, dark, amoled }
 
 @immutable
@@ -47,22 +47,47 @@ class ThemeSettings {
 
 class ThemeSettingsNotifier extends Notifier<ThemeSettings> {
   @override
-  ThemeSettings build() => const ThemeSettings();
+  ThemeSettings build() {
+    final saved = UiPreferences().read('theme');
+    return ThemeSettings(
+      mode:
+          CassetteThemeMode.values
+              .where((v) => v.name == saved['mode'])
+              .firstOrNull ??
+          CassetteThemeMode.system,
+      accent: saved['accent'] is int
+          ? Color(saved['accent'] as int)
+          : CassettePalette.coral,
+      soundsEnabled: saved['soundsEnabled'] as bool? ?? true,
+      reduceMotion: saved['reduceMotion'] as bool? ?? false,
+    );
+  }
+
+  void _save() => UiPreferences().write('theme', {
+    'mode': state.mode.name,
+    'accent': state.accent.toARGB32(),
+    'soundsEnabled': state.soundsEnabled,
+    'reduceMotion': state.reduceMotion,
+  });
 
   void setMode(CassetteThemeMode mode) {
     state = state.copyWith(mode: mode);
+    _save();
   }
 
   void setAccent(Color accent) {
     state = state.copyWith(accent: accent);
+    _save();
   }
 
   void setSoundsEnabled(bool enabled) {
     state = state.copyWith(soundsEnabled: enabled);
+    _save();
   }
 
   void setReduceMotion(bool reduce) {
     state = state.copyWith(reduceMotion: reduce);
+    _save();
   }
 }
 

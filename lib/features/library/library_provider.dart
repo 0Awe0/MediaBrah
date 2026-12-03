@@ -9,6 +9,7 @@ import '../../core/engine/download_paths.dart';
 import '../../core/engine/local_media_info.dart';
 import '../../core/models/media_item.dart';
 import '../../core/settings/app_preferences.dart';
+import '../../core/settings/ui_preferences.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/storage_usage.dart';
@@ -133,7 +134,27 @@ class LibraryNotifier extends Notifier<LibraryState> {
       _autoScanScheduled = true;
       unawaited(Future.microtask(() => _autoImportFromDownloads()));
     }
-    return LibraryState(items: cleaned, loading: false);
+    final saved = UiPreferences().read('library');
+    return LibraryState(
+      items: cleaned,
+      sort:
+          LibrarySort.values
+              .where((v) => v.name == saved['sort'])
+              .firstOrNull ??
+          LibrarySort.date,
+      filter:
+          LibraryFilter.values
+              .where((v) => v.name == saved['filter'])
+              .firstOrNull ??
+          LibraryFilter.all,
+      viewMode:
+          LibraryViewMode.values
+              .where((v) => v.name == saved['view'])
+              .firstOrNull ??
+          LibraryViewMode.grid,
+      selectedTab: (saved['tab'] as int? ?? 0).clamp(0, 4),
+      channel: saved['channel'] as String?,
+    );
   }
 
   Future<void> _autoImportFromDownloads() async {
@@ -240,13 +261,39 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   void setQuery(String q) => state = state.copyWith(query: q);
-  void setSort(LibrarySort s) => state = state.copyWith(sort: s);
-  void setFilter(LibraryFilter f) => state = state.copyWith(filter: f);
-  void setViewMode(LibraryViewMode m) => state = state.copyWith(viewMode: m);
-  void setChannel(String? channel) => state = channel == null || channel.isEmpty
-      ? state.copyWith(clearChannel: true)
-      : state.copyWith(channel: channel);
-  void setTab(int i) => state = state.copyWith(selectedTab: i);
+  void _saveView() => UiPreferences().write('library', {
+    'sort': state.sort.name,
+    'filter': state.filter.name,
+    'view': state.viewMode.name,
+    'tab': state.selectedTab,
+    'channel': state.channel,
+  });
+  void setSort(LibrarySort s) {
+    state = state.copyWith(sort: s);
+    _saveView();
+  }
+
+  void setFilter(LibraryFilter f) {
+    state = state.copyWith(filter: f);
+    _saveView();
+  }
+
+  void setViewMode(LibraryViewMode m) {
+    state = state.copyWith(viewMode: m);
+    _saveView();
+  }
+
+  void setChannel(String? channel) {
+    state = channel == null || channel.isEmpty
+        ? state.copyWith(clearChannel: true)
+        : state.copyWith(channel: channel);
+    _saveView();
+  }
+
+  void setTab(int i) {
+    state = state.copyWith(selectedTab: i);
+    _saveView();
+  }
 
   /// Scans the downloads folder for media files not yet in the library and
   /// imports them. Returns the number of new tapes added.
@@ -278,17 +325,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
       try {
         await for (final entity in dir.list(recursive: true)) {
           if (entity is! File) continue;
-          final ext = p.extension(entity.path).toLowerCase().replaceFirst(
-            '.',
-            '',
-          );
+          final ext = p
+              .extension(entity.path)
+              .toLowerCase()
+              .replaceFirst('.', '');
           if (!_isMediaExt(ext)) continue;
           try {
-            final changed = await _importOrRepair(
-              entity,
-              existingByPath,
-              repo,
-            );
+            final changed = await _importOrRepair(entity, existingByPath, repo);
             if (changed) added++;
           } catch (_) {
             // A single unreadable file must not abort the whole scan.

@@ -15,6 +15,7 @@ class DownloadProgress {
     this.speed,
     this.eta,
     this.filePath,
+    this.message,
   });
 
   final DownloadStage stage;
@@ -30,6 +31,7 @@ class DownloadProgress {
 
   /// Destination file reported by the engine, including during download.
   final String? filePath;
+  final String? message;
 
   @override
   String toString() =>

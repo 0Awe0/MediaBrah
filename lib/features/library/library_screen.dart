@@ -269,7 +269,14 @@ class _Grid extends StatelessWidget {
             crossAxisCount: crossAxisCount,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 0.82,
+            mainAxisExtent:
+                ((constraints.maxWidth - (crossAxisCount - 1) * 12) /
+                        crossAxisCount) *
+                    9 /
+                    16 +
+                36 * MediaQuery.textScalerOf(context).scale(1) +
+                14 * MediaQuery.textScalerOf(context).scale(1) +
+                30,
           ),
           itemCount: items.length,
           itemBuilder: (context, i) =>

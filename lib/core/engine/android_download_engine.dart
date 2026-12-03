@@ -349,7 +349,7 @@ class _AndroidYouTubeSession implements DownloadSession {
   }
 
   final DownloadJob job;
-  final YoutubeExplode yt;
+  YoutubeExplode yt;
   late final StreamController<DownloadProgress> _controller;
   late final Future<DownloadResult> _done;
 
@@ -382,7 +382,17 @@ class _AndroidYouTubeSession implements DownloadSession {
       for (var attempt = 1; attempt <= 2; attempt++) {
         if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
         try {
-          final result = await _attempt();
+          if (attempt > 1) {
+            yt.close();
+            yt = YoutubeExplode();
+            _emit(
+              const DownloadProgress(
+                stage: DownloadStage.starting,
+                message: 'Retrying with another YouTube client…',
+              ),
+            );
+          }
+          final result = await _attempt(fallback: attempt > 1);
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
@@ -419,14 +429,42 @@ class _AndroidYouTubeSession implements DownloadSession {
 
   /// Returns a finished result, or null when the caller should retry with a
   /// fresh manifest.
-  Future<DownloadResult?> _attempt() async {
+  Future<DownloadResult?> _attempt({required bool fallback}) async {
     final videoId = _extractVideoId(job.url);
     if (videoId == null) {
       return const DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
     }
 
-    final video = await yt.videos.get(videoId);
-    final manifest = await yt.videos.streamsClient.getManifest(videoId);
+    final video = await yt.videos
+        .get(videoId)
+        .timeout(
+          const Duration(seconds: 30),
+          onTimeout: () {
+            yt.close();
+            throw TimeoutException('YouTube metadata request timed out.');
+          },
+        );
+    if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+    _emit(
+      const DownloadProgress(
+        stage: DownloadStage.starting,
+        message: 'Finding an available YouTube stream…',
+      ),
+    );
+    final manifest = await yt.videos.streamsClient
+        .getManifest(
+          videoId,
+          ytClients: [
+            fallback ? YoutubeApiClient.tv : YoutubeApiClient.androidSdkless,
+          ],
+        )
+        .timeout(
+          const Duration(seconds: 45),
+          onTimeout: () {
+            yt.close();
+            throw TimeoutException('YouTube stream lookup timed out.');
+          },
+        );
 
     final isAudio = _isAudioJob(job);
     final requestedFormat = _requestedAudioFormat(job);
@@ -456,26 +494,52 @@ class _AndroidYouTubeSession implements DownloadSession {
     final file = File(filePath);
     final sink = file.openWrite();
     var downloadedBytes = 0;
+    _emit(
+      DownloadProgress(
+        stage: DownloadStage.starting,
+        message: 'Connecting to the media server…',
+        filePath: filePath,
+      ),
+    );
 
     try {
-      await for (final chunk in yt.videos.streamsClient.get(selected)) {
+      await for (final chunk
+          in yt.videos.streamsClient
+              .get(selected)
+              .timeout(
+                const Duration(seconds: 30),
+                onTimeout: (sink) {
+                  // The library can refresh a rejected URL indefinitely. Closing its
+                  // sockets stops that loop before retrying with another API client.
+                  yt.close();
+                  sink.addError(
+                    TimeoutException(
+                      'YouTube stopped sending audio/video data.',
+                    ),
+                  );
+                  sink.close();
+                },
+              )) {
         if (_stopped) break;
         downloadedBytes += chunk.length;
         sink.add(chunk);
-        if (totalBytes != null) {
-          _emit(
-            DownloadProgress(
-              stage: DownloadStage.downloading,
-              fraction: (downloadedBytes / totalBytes).clamp(0, 1),
-              downloadedBytes: downloadedBytes,
-              totalBytes: totalBytes,
-              filePath: filePath,
-            ),
-          );
-        }
+        _emit(
+          DownloadProgress(
+            stage: DownloadStage.downloading,
+            fraction: totalBytes == null
+                ? null
+                : (downloadedBytes / totalBytes).clamp(0, 1),
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes,
+            filePath: filePath,
+          ),
+        );
       }
+    } catch (_) {
+      await sink.close();
+      if (await file.exists()) await file.delete();
+      rethrow;
     } finally {
-      await sink.flush();
       await sink.close();
     }
 
@@ -484,6 +548,14 @@ class _AndroidYouTubeSession implements DownloadSession {
         await file.delete();
       } catch (_) {}
       return const DownloadResult(exitCode: 0, stopped: true);
+    }
+
+    if (downloadedBytes == 0 ||
+        (totalBytes != null && downloadedBytes < totalBytes)) {
+      await file.delete();
+      throw const HttpException(
+        'YouTube ended the stream before the download finished.',
+      );
     }
 
     var finalPath = filePath;
@@ -727,6 +799,10 @@ const _userAgent =
     '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 
 String _friendlyYouTubeError(Object error) {
+  if (error is TimeoutException) {
+    return 'YouTube did not respond after two attempts. Please retry on another '
+        'network or try again later.';
+  }
   if (error is FatalFailureException && error.statusCode == 403) {
     return _httpError(403, isYouTube: true);
   }

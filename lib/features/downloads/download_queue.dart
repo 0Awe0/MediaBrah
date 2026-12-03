@@ -11,6 +11,7 @@ import '../../core/engine/download_paths.dart';
 import '../../core/services/foreground_download_service.dart';
 import '../../core/services/sound_service.dart';
 import '../../core/settings/app_preferences.dart';
+import '../../core/settings/ui_preferences.dart';
 import '../../core/models/media_item.dart';
 import '../../core/storage/json_library_repository.dart';
 import '../library/library_provider.dart';
@@ -116,7 +117,10 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       _sessions.clear();
     });
 
+    final saved = UiPreferences().read('downloads');
     return DownloadQueueState(
+      maxConcurrent: (saved['maxConcurrent'] as int? ?? 2).clamp(1, 5),
+      wifiOnly: saved['wifiOnly'] as bool? ?? true,
       downloadDirectory:
           AppPreferencesStore.read().downloadDirectory ??
           DownloadPaths.defaultDirectory,
@@ -262,14 +266,21 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     final clamped = value < 1 ? 1 : (value > 5 ? 5 : value);
     if (clamped == state.maxConcurrent) return;
     _set(state.copyWith(maxConcurrent: clamped));
+    _saveOptions();
     _pump();
   }
 
   void setWifiOnly(bool value) {
     if (value == state.wifiOnly) return;
     _set(state.copyWith(wifiOnly: value));
+    _saveOptions();
     _pump();
   }
+
+  void _saveOptions() => UiPreferences().write('downloads', {
+    'maxConcurrent': state.maxConcurrent,
+    'wifiOnly': state.wifiOnly,
+  });
 
   /// Called by the connectivity watcher. Pausing happens automatically while
   /// Wi-Fi is required but missing.

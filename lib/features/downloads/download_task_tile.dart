@@ -276,7 +276,7 @@ String downloadStatusLine(DownloadTask task) {
   return switch (task.status) {
     DownloadStatus.queued => 'Waiting for a free reel',
     DownloadStatus.running => switch (progress.stage) {
-      DownloadStage.starting => 'Warming up the deck…',
+      DownloadStage.starting => progress.message ?? 'Warming up the deck…',
       DownloadStage.processing => 'Merging and converting…',
       DownloadStage.completed => 'Taping the label…',
       DownloadStage.downloading => _downloadingLine(progress),
