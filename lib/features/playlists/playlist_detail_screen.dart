@@ -143,7 +143,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
     final queue = playlistItems
         .where((entry) => entry.kind == MediaKind.audio)
         .toList(growable: false);
-    Navigator.of(context).push(
+    Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (_) => item.kind == MediaKind.video
             ? VideoPlayerScreen(item: item)

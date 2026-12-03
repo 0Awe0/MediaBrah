@@ -328,7 +328,7 @@ class _RecentlyPlayedSection extends ConsumerWidget {
                 final queue = recent
                     .where((entry) => entry.kind == MediaKind.audio)
                     .toList(growable: false);
-                Navigator.of(context).push(
+                Navigator.of(context, rootNavigator: true).push(
                   MaterialPageRoute(
                     builder: (_) => recent[i].kind == MediaKind.video
                         ? VideoPlayerScreen(item: recent[i])

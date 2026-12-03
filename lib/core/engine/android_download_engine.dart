@@ -44,7 +44,9 @@ class AndroidDownloadEngine implements DownloadEngine {
   @override
   Future<DownloadSession> startDownload(DownloadJob job) async {
     if (_isYouTube(job.url)) {
-      return _AndroidYouTubeSession(job, _yt);
+      // Each session owns its client so pause/cancel can close the sockets
+      // without affecting other queued downloads.
+      return _AndroidYouTubeSession(job, YoutubeExplode());
     }
     if (_isDirectMediaUrl(job.url)) {
       return _AndroidDirectSession(job);
@@ -351,7 +353,6 @@ class _AndroidYouTubeSession implements DownloadSession {
   late final StreamController<DownloadProgress> _controller;
   late final Future<DownloadResult> _done;
 
-  HttpClient? _client;
   var _stopped = false;
   var _closed = false;
 
@@ -364,8 +365,8 @@ class _AndroidYouTubeSession implements DownloadSession {
   @override
   Future<void> stop() async {
     _stopped = true;
-    _client?.close(force: true);
-    _client = null;
+    // Closing the client interrupts any in-flight range request.
+    yt.close();
     await _close();
   }
 
@@ -399,7 +400,10 @@ class _AndroidYouTubeSession implements DownloadSession {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
           if (attempt == 2) {
-            return DownloadResult(exitCode: 1, error: error.toString());
+            return DownloadResult(
+              exitCode: 1,
+              error: _friendlyYouTubeError(error),
+            );
           }
         }
       }
@@ -408,6 +412,7 @@ class _AndroidYouTubeSession implements DownloadSession {
         error: 'Download failed after retry',
       );
     } finally {
+      yt.close();
       await _close();
     }
   }
@@ -429,7 +434,10 @@ class _AndroidYouTubeSession implements DownloadSession {
         ? _bestAudioStream(manifest, preferMp4: requestedFormat == 'm4a')
         : _bestMuxedStream(manifest);
     if (selected == null) {
-      return const DownloadResult(exitCode: 1, error: 'No suitable stream found');
+      return const DownloadResult(
+        exitCode: 1,
+        error: 'No suitable stream found',
+      );
     }
 
     final extension = isAudio ? _audioExtension(selected.container) : 'mp4';
@@ -439,35 +447,18 @@ class _AndroidYouTubeSession implements DownloadSession {
     );
     await Directory(p.dirname(filePath)).create(recursive: true);
 
-    _client = HttpClient();
-    final request = await _client!.getUrl(selected.url);
-    request.followRedirects = true;
-    request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-    final response = await request.close();
-
-    if (response.statusCode == 403 || response.statusCode == 410) {
-      await response.drain();
-      _client?.close(force: true);
-      _client = null;
-      return null;
-    }
-    if (response.statusCode != 200) {
-      await response.drain();
-      return DownloadResult(
-        exitCode: response.statusCode,
-        error: _httpError(response.statusCode, isYouTube: true),
-      );
-    }
-
-    final totalBytes = response.contentLength > 0
-        ? response.contentLength
+    // Use the library's stream client: it adds YouTube's required headers,
+    // sends Range requests, and refreshes an expired manifest on 403. Raw
+    // HttpClient requests were rejected by YouTube.
+    final totalBytes = selected.size.totalBytes > 0
+        ? selected.size.totalBytes
         : null;
     final file = File(filePath);
     final sink = file.openWrite();
     var downloadedBytes = 0;
 
     try {
-      await for (final chunk in response) {
+      await for (final chunk in yt.videos.streamsClient.get(selected)) {
         if (_stopped) break;
         downloadedBytes += chunk.length;
         sink.add(chunk);
@@ -486,8 +477,6 @@ class _AndroidYouTubeSession implements DownloadSession {
     } finally {
       await sink.flush();
       await sink.close();
-      _client?.close(force: true);
-      _client = null;
     }
 
     if (_stopped) {
@@ -736,6 +725,29 @@ class _AndroidDirectSession implements DownloadSession {
 const _userAgent =
     'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
+
+String _friendlyYouTubeError(Object error) {
+  if (error is FatalFailureException && error.statusCode == 403) {
+    return _httpError(403, isYouTube: true);
+  }
+  if (error is VideoRequiresPurchaseException) {
+    return 'This video is not free to download (purchase or membership '
+        'required).';
+  }
+  if (error is VideoUnavailableException) {
+    return 'This video is unavailable. It may be private, deleted, or '
+        'blocked in your region.';
+  }
+  if (error is VideoUnplayableException) {
+    return 'YouTube will not play this video. It may be age-restricted or '
+        'require sign-in.';
+  }
+  final text = error.toString();
+  if (text.contains('403')) {
+    return _httpError(403, isYouTube: true);
+  }
+  return text;
+}
 
 String _httpError(int statusCode, {required bool isYouTube}) {
   if (statusCode == 403) {

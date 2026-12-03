@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/services/native_video.dart';
@@ -118,6 +119,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _controller?.dispose();
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      if (Platform.isWindows) {
+        unawaited(windowManager.setFullScreen(false).catchError((_) {}));
+      }
     }
     if (Platform.isAndroid) {
       NativeVideo.setBrightness(-1);
@@ -195,7 +199,17 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Future<void> _toggleFullscreen() async {
     final next = !_fullscreen;
-    setState(() => _fullscreen = next);
+    setState(() {
+      _fullscreen = next;
+      // Start with a clean picture; tapping reveals the controls again.
+      _showControls = !next;
+    });
+    if (Platform.isWindows) {
+      // Hide the Windows title/menu bar as well as the app chrome.
+      try {
+        await windowManager.setFullScreen(next);
+      } catch (_) {}
+    }
     await SystemChrome.setEnabledSystemUIMode(
       next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
     );
@@ -226,6 +240,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           _seekBy(-10);
         } else if (event.logicalKey == LogicalKeyboardKey.keyF) {
           _toggleFullscreen();
+        } else if (event.logicalKey == LogicalKeyboardKey.escape &&
+            _fullscreen) {
+          _toggleFullscreen();
         } else if (event.logicalKey == LogicalKeyboardKey.keyC &&
             _cues.isNotEmpty) {
           setState(() => _captionsOn = !_captionsOn);
@@ -234,6 +251,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       child: Scaffold(
         backgroundColor: Colors.black,
         body: SafeArea(
+          top: !_fullscreen,
+          bottom: !_fullscreen,
+          left: !_fullscreen,
+          right: !_fullscreen,
           child: _error
               ? Center(
                   child: Column(
