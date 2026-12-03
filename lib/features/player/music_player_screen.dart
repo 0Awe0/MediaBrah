@@ -618,14 +618,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                         ? Image.file(
                             File(_item.thumbnailPath!),
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 _albumArtFallback(context),
                           )
                         : _item.thumbnailUrl != null
                         ? Image.network(
                             _item.thumbnailUrl!,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 _albumArtFallback(context),
                           )
                         : _albumArtFallback(context),

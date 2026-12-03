@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ffmpeg_kit_flutter_new_audio/ffprobe_kit.dart';
 import 'package:path/path.dart' as p;
 
 import 'engine_paths.dart';
@@ -8,6 +9,7 @@ import 'engine_paths.dart';
 /// Extracts duration and thumbnail from a local media file using ffprobe.
 Future<LocalMediaInfo?> extractLocalMediaInfo(String filePath) async {
   if (!File(filePath).existsSync()) return null;
+  if (Platform.isAndroid) return _extractAndroidInfo(filePath);
   if (!EnginePaths.hasFfmpeg) return null;
 
   try {
@@ -64,6 +66,23 @@ Future<LocalMediaInfo?> extractLocalMediaInfo(String filePath) async {
   }
 }
 
+/// Android uses the bundled FFmpeg Kit instead of external binaries. Only the
+/// duration is read here; cover art is left out because the audio build does
+/// not reliably decode embedded images.
+Future<LocalMediaInfo?> _extractAndroidInfo(String filePath) async {
+  try {
+    final session = await FFprobeKit.getMediaInformation(filePath);
+    final information = session.getMediaInformation();
+    final rawDuration = information?.getDuration();
+    if (rawDuration == null) return const LocalMediaInfo();
+    final duration = double.tryParse(rawDuration);
+    if (duration == null || duration <= 0) return const LocalMediaInfo();
+    return LocalMediaInfo(duration: duration);
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<void> _extractThumbnail(String inputPath, String outputPath) async {
   final ffmpeg = EnginePaths.ffmpegPath;
   if (!File(ffmpeg).existsSync()) return;
@@ -83,7 +102,7 @@ Future<void> _extractThumbnail(String inputPath, String outputPath) async {
   // Ignore errors - thumbnail is optional
 }
 
-/// Extracts duration and thumbnail from a local media file using ffprobe.
+/// Duration and optional thumbnail for a local media file.
 class LocalMediaInfo {
   const LocalMediaInfo({this.duration, this.thumbnailPath});
 

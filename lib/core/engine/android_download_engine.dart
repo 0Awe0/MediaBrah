@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'download_engine.dart';
 import 'download_job.dart';
 import 'media_metadata.dart';
+import 'mobile_ffmpeg.dart';
 
 /// Android implementation using youtube_explode_dart for YouTube URLs.
 ///
-/// Supports YouTube video/audio extraction and direct media URLs.
+/// Supports YouTube video/audio extraction and direct media URLs. Audio is
+/// transcoded with FFmpeg Kit so the MP3 preset produces a real `.mp3` file.
 /// For other platforms, falls back to UnavailableEngine.
 class AndroidDownloadEngine implements DownloadEngine {
   AndroidDownloadEngine();
@@ -72,8 +75,9 @@ class AndroidDownloadEngine implements DownloadEngine {
     try {
       if (playlist) {
         final playlistId = _extractPlaylistId(url);
-        if (playlistId == null)
+        if (playlistId == null) {
           throw EngineException('Invalid YouTube playlist URL');
+        }
         final playlistInfo = await _yt.playlists.get(playlistId);
         final entries = <MediaMetadata>[];
 
@@ -81,25 +85,8 @@ class AndroidDownloadEngine implements DownloadEngine {
           final manifest = await _yt.videos.streamsClient.getManifest(
             video.id.value,
           );
-          final audioFormat =
-              manifest.audioOnly
-                  .where((f) => f.container == StreamContainer.mp4)
-                  .toList()
-                ..sort(
-                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
-                    a.bitrate.bitsPerSecond,
-                  ),
-                );
-
-          final videoFormat =
-              manifest.muxed
-                  .where((f) => f.container == StreamContainer.mp4)
-                  .toList()
-                ..sort(
-                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
-                    a.bitrate.bitsPerSecond,
-                  ),
-                );
+          final audioFormat = _bestAudioStream(manifest);
+          final videoFormat = _bestMuxedStream(manifest);
 
           entries.add(
             MediaMetadata(
@@ -113,20 +100,19 @@ class AndroidDownloadEngine implements DownloadEngine {
               duration: video.duration,
               isLive: video.isLive,
               formats: [
-                if (audioFormat.isNotEmpty)
+                if (audioFormat != null)
                   MediaFormat(
-                    formatId: 'audio_${audioFormat.first.bitrate}',
-                    ext: 'm4a',
-                    audioCodec: audioFormat.first.audioCodec,
-                    audioBitrate: audioFormat.first.bitrate.bitsPerSecond
-                        .toDouble(),
+                    formatId: 'audio_${audioFormat.bitrate}',
+                    ext: _audioExtension(audioFormat.container),
+                    audioCodec: audioFormat.audioCodec,
+                    audioBitrate: audioFormat.bitrate.bitsPerSecond.toDouble(),
                   ),
-                if (videoFormat.isNotEmpty)
+                if (videoFormat != null)
                   MediaFormat(
-                    formatId: 'video_${videoFormat.first.qualityLabel}p',
+                    formatId: 'video_${videoFormat.qualityLabel}p',
                     ext: 'mp4',
-                    videoCodec: videoFormat.first.videoCodec,
-                    bitrate: videoFormat.first.bitrate.bitsPerSecond.toDouble(),
+                    videoCodec: videoFormat.videoCodec,
+                    bitrate: videoFormat.bitrate.bitsPerSecond.toDouble(),
                   ),
               ],
               entries: const [],
@@ -138,7 +124,7 @@ class AndroidDownloadEngine implements DownloadEngine {
           id: playlistId,
           title: playlistInfo.title,
           channel: playlistInfo.author,
-          thumbnailUrl: playlistInfo.thumbnails?.highResUrl,
+          thumbnailUrl: playlistInfo.thumbnails.highResUrl,
           webpageUrl: url,
           entries: entries,
         );
@@ -148,23 +134,8 @@ class AndroidDownloadEngine implements DownloadEngine {
 
         final video = await _yt.videos.get(videoId);
         final manifest = await _yt.videos.streamsClient.getManifest(videoId);
-
-        final audioFormats =
-            manifest.audioOnly
-                .where((f) => f.container == StreamContainer.mp4)
-                .toList()
-              ..sort(
-                (a, b) =>
-                    b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-              );
-        final videoFormats =
-            manifest.muxed
-                .where((f) => f.container == StreamContainer.mp4)
-                .toList()
-              ..sort(
-                (a, b) =>
-                    b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-              );
+        final audioFormats = _audioStreams(manifest);
+        final videoFormats = _muxedStreams(manifest);
 
         return MediaMetadata(
           id: videoId,
@@ -180,7 +151,7 @@ class AndroidDownloadEngine implements DownloadEngine {
             ...audioFormats.map(
               (f) => MediaFormat(
                 formatId: 'audio_${f.bitrate}',
-                ext: 'm4a',
+                ext: _audioExtension(f.container),
                 audioCodec: f.audioCodec,
                 audioBitrate: f.bitrate.bitsPerSecond.toDouble(),
               ),
@@ -205,8 +176,8 @@ class AndroidDownloadEngine implements DownloadEngine {
   }
 
   Future<MediaMetadata> _fetchDirectMediaMetadata(Uri url) async {
+    final client = HttpClient();
     try {
-      final client = HttpClient();
       final request = await client.getUrl(url);
       request.followRedirects = true;
       final response = await request.close();
@@ -214,9 +185,11 @@ class AndroidDownloadEngine implements DownloadEngine {
       if (response.statusCode != 200) {
         throw EngineException('Failed to fetch: HTTP ${response.statusCode}');
       }
+      await response.drain();
 
       final contentType = response.headers.contentType?.mimeType ?? '';
       final isAudio = contentType.startsWith('audio/');
+      final ext = p.extension(url.path).replaceFirst('.', '').toLowerCase();
 
       return MediaMetadata(
         id: url.toString(),
@@ -227,9 +200,9 @@ class AndroidDownloadEngine implements DownloadEngine {
         formats: [
           MediaFormat(
             formatId: 'direct',
-            ext: isAudio ? 'mp3' : 'mp4',
-            audioCodec: isAudio ? 'mp3' : null,
-            videoCodec: isAudio ? null : 'h264',
+            ext: ext.isEmpty ? (isAudio ? 'mp3' : 'mp4') : ext,
+            audioCodec: isAudio ? ext : null,
+            videoCodec: isAudio ? null : ext,
             bitrate: null,
           ),
         ],
@@ -237,6 +210,8 @@ class AndroidDownloadEngine implements DownloadEngine {
       );
     } catch (e) {
       throw EngineException('Failed to fetch direct URL metadata: $e');
+    } finally {
+      client.close();
     }
   }
 
@@ -258,6 +233,112 @@ class AndroidDownloadEngine implements DownloadEngine {
   }
 }
 
+/// Audio streams that can be saved or transcoded on Android (MP4/AAC and
+/// WebM/Opus are both supported by FFmpeg Kit).
+List<AudioOnlyStreamInfo> _audioStreams(StreamManifest manifest) {
+  return manifest.audioOnly
+      .where(
+        (stream) =>
+            stream.container == StreamContainer.mp4 ||
+            stream.container == StreamContainer.webM,
+      )
+      .toList()
+    ..sort(
+      (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+    );
+}
+
+/// Muxed streams are the only ones the audio-only FFmpeg build can play back
+/// without a separate video merge step.
+List<MuxedStreamInfo> _muxedStreams(StreamManifest manifest) {
+  return manifest.muxed
+      .where((stream) => stream.container == StreamContainer.mp4)
+      .toList()
+    ..sort(
+      (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+    );
+}
+
+AudioOnlyStreamInfo? _bestAudioStream(
+  StreamManifest manifest, {
+  bool preferMp4 = false,
+}) {
+  final streams = _audioStreams(manifest);
+  if (!preferMp4) return streams.firstOrNull;
+  for (final stream in streams) {
+    if (stream.container == StreamContainer.mp4) return stream;
+  }
+  return streams.firstOrNull;
+}
+
+MuxedStreamInfo? _bestMuxedStream(StreamManifest manifest) =>
+    _muxedStreams(manifest).firstOrNull;
+
+String _audioExtension(StreamContainer container) =>
+    container == StreamContainer.mp4 ? 'm4a' : 'webm';
+
+bool _isAudioJob(DownloadJob job) =>
+    job.extraArguments.contains('--extract-audio') ||
+    job.formatSelector.trim().startsWith('ba');
+
+/// The audio container requested by the preset (`mp3`, `m4a`) or null when the
+/// user asked for the original stream.
+String? _requestedAudioFormat(DownloadJob job) {
+  final index = job.extraArguments.indexOf('--audio-format');
+  if (index == -1 || index + 1 >= job.extraArguments.length) return null;
+  final value = job.extraArguments[index + 1].toLowerCase();
+  return value.isEmpty ? null : value;
+}
+
+/// The folder part of a yt-dlp output template, without template tokens.
+///
+/// Playlist templates add a `%(playlist_title|Playlist)s` segment. Since the
+/// Android session downloads one item at a time, those token segments are
+/// dropped and the file is written to the base folder.
+String _baseDirectory(String outputTemplate) {
+  var directory = p.dirname(outputTemplate);
+  while (p.basename(directory).contains('%(')) {
+    final parent = p.dirname(directory);
+    if (parent == directory) break;
+    directory = parent;
+  }
+  return directory;
+}
+
+String _safeFileName(String title, String extension) {
+  final cleaned = title
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+      .trim();
+  final name = cleaned.isEmpty ? 'MediaBrah tape' : cleaned;
+  return '$name.$extension';
+}
+
+/// Converts the downloaded audio to the preset's container. Returns the path of
+/// the file the library should import. Falls back to the native stream when
+/// conversion is not possible so the user still gets their audio.
+Future<String> _finalizeAudio({
+  required String filePath,
+  required String nativeExtension,
+  required String? requestedFormat,
+  required String title,
+  String? artist,
+}) async {
+  final target = requestedFormat?.toLowerCase();
+
+  if (target == 'mp3' && nativeExtension != 'mp3') {
+    final converted = await MobileFfmpeg.convertToMp3(
+      filePath,
+      title: title,
+      artist: artist,
+    );
+    if (converted != null) return converted;
+  } else if (target == 'm4a' && nativeExtension != 'm4a') {
+    final converted = await MobileFfmpeg.convertToM4a(filePath);
+    if (converted != null) return converted;
+  }
+  return filePath;
+}
+
 /// YouTube download session using youtube_explode_dart.
 class _AndroidYouTubeSession implements DownloadSession {
   _AndroidYouTubeSession(this.job, this.yt) {
@@ -270,6 +351,10 @@ class _AndroidYouTubeSession implements DownloadSession {
   late final StreamController<DownloadProgress> _controller;
   late final Future<DownloadResult> _done;
 
+  HttpClient? _client;
+  var _stopped = false;
+  var _closed = false;
+
   @override
   Stream<DownloadProgress> get progress => _controller.stream;
 
@@ -278,154 +363,171 @@ class _AndroidYouTubeSession implements DownloadSession {
 
   @override
   Future<void> stop() async {
+    _stopped = true;
+    _client?.close(force: true);
+    _client = null;
+    await _close();
+  }
+
+  Future<void> _close() async {
+    if (_closed) return;
+    _closed = true;
     await _controller.close();
   }
 
   Future<DownloadResult> _download() async {
-    // Retry once on 403 by re-fetching manifest (stream URLs expire)
-    for (int attempt = 1; attempt <= 2; attempt++) {
-      try {
-        final videoId = _extractVideoId(job.url);
-        if (videoId == null) {
-          return DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
-        }
-
-        final video = await yt.videos.get(videoId);
-        final manifest = await yt.videos.streamsClient.getManifest(videoId);
-
-        // Determine audio vs video from extraArguments (--extract-audio indicates audio)
-        // or from formatSelector (audio presets use 'ba' prefix)
-        final isAudio =
-            job.extraArguments.contains('--extract-audio') ||
-            job.formatSelector.trim().startsWith('ba');
-
-        // Select format based on preset
-        StreamInfo? selectedStream;
-        if (isAudio) {
-          final audioStreams =
-              manifest.audioOnly
-                  .where((f) => f.container == StreamContainer.mp4)
-                  .toList()
-                ..sort(
-                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
-                    a.bitrate.bitsPerSecond,
-                  ),
-                );
-          selectedStream = audioStreams.firstOrNull;
-        } else {
-          final videoStreams =
-              manifest.muxed
-                  .where((f) => f.container == StreamContainer.mp4)
-                  .toList()
-                ..sort(
-                  (a, b) => b.bitrate.bitsPerSecond.compareTo(
-                    a.bitrate.bitsPerSecond,
-                  ),
-                );
-          selectedStream = videoStreams.firstOrNull;
-        }
-
-        if (selectedStream == null) {
-          return DownloadResult(exitCode: 1, error: 'No suitable stream found');
-        }
-
-        // Get direct URL
-        final ext = isAudio ? 'm4a' : 'mp4';
-        final safeTitle = video.title.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-        final fileName = '$safeTitle.$ext';
-
-        // Use the output template directory
-        final templateDir = job.outputTemplate.replaceAll(
-          RegExp(r'%\(.*?\)'),
-          '',
-        );
-        final filePath = '$templateDir$fileName';
-
-        // Ensure directory exists
-        final dir = File(filePath).parent;
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
-        }
-
-        // Download using HttpClient with progress
-        final client = HttpClient();
-        final request = await client.getUrl(selectedStream.url);
-        request.followRedirects = true;
-        final response = await request.close();
-
-        if (response.statusCode == 403 && attempt == 1) {
-          // Stream URL expired - retry with fresh manifest
-          await response.drain();
-          client.close();
-          continue;
-        }
-
-        if (response.statusCode != 200) {
-          String errorMsg = 'Download failed: HTTP ${response.statusCode}';
-          if (response.statusCode == 403) {
-            errorMsg +=
-                '\n\nThis usually means:\n'
-                '• Video is age-restricted, private, or members-only\n'
-                '• Geo-blocked in your region\n'
-                '• Copyright/DRM protection\n'
-                '• Stream URL expired (retried once)\n\n'
-                'Try the Windows version (uses yt-dlp with cookies) for better success.';
-          }
-          return DownloadResult(exitCode: response.statusCode, error: errorMsg);
-        }
-
-        final totalBytes = response.contentLength > 0
-            ? response.contentLength
-            : null;
-        var downloadedBytes = 0;
-
-        final file = File(filePath);
-        final sink = file.openWrite();
-
-        await for (final chunk in response) {
-          downloadedBytes += chunk.length;
-          sink.add(chunk);
-
-          if (totalBytes != null) {
-            _controller.add(
-              DownloadProgress(
-                stage: DownloadStage.downloading,
-                fraction: downloadedBytes / totalBytes,
-                downloadedBytes: downloadedBytes,
-                totalBytes: totalBytes,
-                speed: 0,
-              ),
+    try {
+      // Retry once on 403 because YouTube stream URLs expire quickly.
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+        try {
+          final result = await _attempt();
+          if (result != null) return result;
+          // A null result means the stream URL expired; retry with a fresh
+          // manifest. If the retry also fails, surface the friendly 403 text.
+          if (attempt == 2) {
+            return DownloadResult(
+              exitCode: 403,
+              error: _httpError(403, isYouTube: true),
             );
           }
-        }
-
-        await sink.flush();
-        await sink.close();
-
-        _controller.add(
-          DownloadProgress(
-            stage: DownloadStage.completed,
-            fraction: 1.0,
-            downloadedBytes: downloadedBytes,
-            totalBytes: totalBytes ?? downloadedBytes,
-          ),
-        );
-
-        return DownloadResult(exitCode: 0, filePath: filePath);
-      } catch (e) {
-        if (attempt == 2) {
-          return DownloadResult(exitCode: 1, error: e.toString());
-        }
-        // On first attempt, retry on any exception
-      } finally {
-        if (attempt == 2) {
-          await _controller.close();
+        } catch (error) {
+          if (attempt == 2 || _stopped) {
+            return DownloadResult(exitCode: 1, error: error.toString());
+          }
         }
       }
+      return const DownloadResult(
+        exitCode: 1,
+        error: 'Download failed after retry',
+      );
+    } finally {
+      await _close();
     }
-    // Should not reach here, but satisfy analyzer
-    await _controller.close();
-    return DownloadResult(exitCode: 1, error: 'Download failed after retry');
+  }
+
+  /// Returns a finished result, or null when the caller should retry with a
+  /// fresh manifest.
+  Future<DownloadResult?> _attempt() async {
+    final videoId = _extractVideoId(job.url);
+    if (videoId == null) {
+      return const DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
+    }
+
+    final video = await yt.videos.get(videoId);
+    final manifest = await yt.videos.streamsClient.getManifest(videoId);
+
+    final isAudio = _isAudioJob(job);
+    final requestedFormat = _requestedAudioFormat(job);
+    final StreamInfo? selected = isAudio
+        ? _bestAudioStream(manifest, preferMp4: requestedFormat == 'm4a')
+        : _bestMuxedStream(manifest);
+    if (selected == null) {
+      return const DownloadResult(exitCode: 1, error: 'No suitable stream found');
+    }
+
+    final extension = isAudio ? _audioExtension(selected.container) : 'mp4';
+    final filePath = p.join(
+      _baseDirectory(job.outputTemplate),
+      _safeFileName(video.title, extension),
+    );
+    await Directory(p.dirname(filePath)).create(recursive: true);
+
+    _client = HttpClient();
+    final request = await _client!.getUrl(selected.url);
+    request.followRedirects = true;
+    request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+    final response = await request.close();
+
+    if (response.statusCode == 403 || response.statusCode == 410) {
+      await response.drain();
+      _client?.close(force: true);
+      _client = null;
+      return null;
+    }
+    if (response.statusCode != 200) {
+      await response.drain();
+      return DownloadResult(
+        exitCode: response.statusCode,
+        error: _httpError(response.statusCode, isYouTube: true),
+      );
+    }
+
+    final totalBytes = response.contentLength > 0
+        ? response.contentLength
+        : null;
+    final file = File(filePath);
+    final sink = file.openWrite();
+    var downloadedBytes = 0;
+
+    try {
+      await for (final chunk in response) {
+        if (_stopped) break;
+        downloadedBytes += chunk.length;
+        sink.add(chunk);
+        if (totalBytes != null) {
+          _emit(
+            DownloadProgress(
+              stage: DownloadStage.downloading,
+              fraction: (downloadedBytes / totalBytes).clamp(0, 1),
+              downloadedBytes: downloadedBytes,
+              totalBytes: totalBytes,
+              filePath: filePath,
+            ),
+          );
+        }
+      }
+    } finally {
+      await sink.flush();
+      await sink.close();
+      _client?.close(force: true);
+      _client = null;
+    }
+
+    if (_stopped) {
+      try {
+        await file.delete();
+      } catch (_) {}
+      return const DownloadResult(exitCode: 0, stopped: true);
+    }
+
+    var finalPath = filePath;
+    if (isAudio) {
+      _emit(
+        DownloadProgress(
+          stage: DownloadStage.processing,
+          fraction: 1,
+          downloadedBytes: downloadedBytes,
+          totalBytes: totalBytes ?? downloadedBytes,
+          filePath: filePath,
+        ),
+      );
+      finalPath = await _finalizeAudio(
+        filePath: filePath,
+        nativeExtension: extension,
+        requestedFormat: _requestedAudioFormat(job),
+        title: video.title,
+        artist: video.author,
+      );
+    }
+
+    final finalSize = await File(finalPath).length();
+    _emit(
+      DownloadProgress(
+        stage: DownloadStage.completed,
+        fraction: 1,
+        downloadedBytes: finalSize,
+        totalBytes: finalSize,
+        filePath: finalPath,
+      ),
+    );
+
+    return DownloadResult(exitCode: 0, filePath: finalPath);
+  }
+
+  void _emit(DownloadProgress progress) {
+    if (_closed) return;
+    _controller.add(progress);
   }
 
   String? _extractVideoId(Uri url) {
@@ -450,6 +552,10 @@ class _AndroidDirectSession implements DownloadSession {
   late final StreamController<DownloadProgress> _controller;
   late final Future<DownloadResult> _done;
 
+  HttpClient? _client;
+  var _stopped = false;
+  var _closed = false;
+
   @override
   Stream<DownloadProgress> get progress => _controller.stream;
 
@@ -458,98 +564,174 @@ class _AndroidDirectSession implements DownloadSession {
 
   @override
   Future<void> stop() async {
+    _stopped = true;
+    _client?.close(force: true);
+    _client = null;
+    await _close();
+  }
+
+  Future<void> _close() async {
+    if (_closed) return;
+    _closed = true;
     await _controller.close();
   }
 
   Future<DownloadResult> _download() async {
-    // Retry once on 403/404 (some hosts serve fresh URLs on retry)
-    for (int attempt = 1; attempt <= 2; attempt++) {
-      try {
-        final client = HttpClient();
-        final request = await client.getUrl(job.url);
-        request.followRedirects = true;
-        final response = await request.close();
-
-        if (response.statusCode == 403 && attempt == 1) {
-          await response.drain();
-          client.close();
-          continue;
-        }
-
-        if (response.statusCode != 200) {
-          String errorMsg = 'Download failed: HTTP ${response.statusCode}';
-          if (response.statusCode == 403) {
-            errorMsg +=
-                '\n\nServer returned 403 Forbidden.\n'
-                '• File may require authentication/cookies\n'
-                '• Link may be expired or region-locked\n'
-                '• Try opening the URL in a browser first';
-          }
-          return DownloadResult(exitCode: response.statusCode, error: errorMsg);
-        }
-
-        final totalBytes = response.contentLength > 0
-            ? response.contentLength
-            : null;
-        var downloadedBytes = 0;
-
-        final fileName = Uri.decodeComponent(job.url.pathSegments.last);
-        final templateDir = job.outputTemplate.replaceAll(
-          RegExp(r'%\(.*?\)'),
-          '',
-        );
-        final filePath = '$templateDir$fileName';
-
-        // Ensure directory exists
-        final dir = File(filePath).parent;
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
-        }
-
-        final file = File(filePath);
-        final sink = file.openWrite();
-
-        await for (final chunk in response) {
-          downloadedBytes += chunk.length;
-          sink.add(chunk);
-
-          if (totalBytes != null) {
-            _controller.add(
-              DownloadProgress(
-                stage: DownloadStage.downloading,
-                fraction: downloadedBytes / totalBytes,
-                downloadedBytes: downloadedBytes,
-                totalBytes: totalBytes,
-                speed: 0,
-              ),
+    try {
+      // Retry once: some hosts hand out a fresh URL on a second request.
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+        try {
+          final result = await _attempt();
+          if (result != null) return result;
+          if (attempt == 2) {
+            return DownloadResult(
+              exitCode: 403,
+              error: _httpError(403, isYouTube: false),
             );
           }
-        }
-
-        await sink.flush();
-        await sink.close();
-
-        _controller.add(
-          DownloadProgress(
-            stage: DownloadStage.completed,
-            fraction: 1.0,
-            downloadedBytes: downloadedBytes,
-            totalBytes: totalBytes ?? downloadedBytes,
-          ),
-        );
-
-        return DownloadResult(exitCode: 0, filePath: filePath);
-      } catch (e) {
-        if (attempt == 2) {
-          return DownloadResult(exitCode: 1, error: e.toString());
-        }
-      } finally {
-        if (attempt == 2) {
-          await _controller.close();
+        } catch (error) {
+          if (attempt == 2 || _stopped) {
+            return DownloadResult(exitCode: 1, error: error.toString());
+          }
         }
       }
+      return const DownloadResult(
+        exitCode: 1,
+        error: 'Download failed after retry',
+      );
+    } finally {
+      await _close();
     }
-    await _controller.close();
-    return DownloadResult(exitCode: 1, error: 'Download failed after retry');
   }
+
+  Future<DownloadResult?> _attempt() async {
+    final rawName = Uri.decodeComponent(job.url.pathSegments.last);
+    final extension = p.extension(rawName).replaceFirst('.', '').toLowerCase();
+    final fileName = p.basename(rawName).isEmpty
+        ? 'MediaBrah download'
+        : p.basename(rawName);
+    final filePath = p.join(_baseDirectory(job.outputTemplate), fileName);
+    await Directory(p.dirname(filePath)).create(recursive: true);
+
+    _client = HttpClient();
+    final request = await _client!.getUrl(job.url);
+    request.followRedirects = true;
+    request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+    final response = await request.close();
+
+    if (response.statusCode == 403 || response.statusCode == 410) {
+      await response.drain();
+      _client?.close(force: true);
+      _client = null;
+      return null;
+    }
+    if (response.statusCode != 200) {
+      await response.drain();
+      return DownloadResult(
+        exitCode: response.statusCode,
+        error: _httpError(response.statusCode, isYouTube: false),
+      );
+    }
+
+    final totalBytes = response.contentLength > 0
+        ? response.contentLength
+        : null;
+    final file = File(filePath);
+    final sink = file.openWrite();
+    var downloadedBytes = 0;
+
+    try {
+      await for (final chunk in response) {
+        if (_stopped) break;
+        downloadedBytes += chunk.length;
+        sink.add(chunk);
+        if (totalBytes != null) {
+          _emit(
+            DownloadProgress(
+              stage: DownloadStage.downloading,
+              fraction: (downloadedBytes / totalBytes).clamp(0, 1),
+              downloadedBytes: downloadedBytes,
+              totalBytes: totalBytes,
+              filePath: filePath,
+            ),
+          );
+        }
+      }
+    } finally {
+      await sink.flush();
+      await sink.close();
+      _client?.close(force: true);
+      _client = null;
+    }
+
+    if (_stopped) {
+      try {
+        await file.delete();
+      } catch (_) {}
+      return const DownloadResult(exitCode: 0, stopped: true);
+    }
+
+    var finalPath = filePath;
+    final requested = _requestedAudioFormat(job);
+    if (_isAudioJob(job) && requested != null) {
+      final sourceExtension = extension.isEmpty ? 'mp4' : extension;
+      _emit(
+        DownloadProgress(
+          stage: DownloadStage.processing,
+          fraction: 1,
+          downloadedBytes: downloadedBytes,
+          totalBytes: totalBytes ?? downloadedBytes,
+          filePath: filePath,
+        ),
+      );
+      finalPath = await _finalizeAudio(
+        filePath: filePath,
+        nativeExtension: sourceExtension,
+        requestedFormat: requested,
+        title: p.basenameWithoutExtension(fileName),
+      );
+    }
+
+    final finalSize = await File(finalPath).length();
+    _emit(
+      DownloadProgress(
+        stage: DownloadStage.completed,
+        fraction: 1,
+        downloadedBytes: finalSize,
+        totalBytes: finalSize,
+        filePath: finalPath,
+      ),
+    );
+
+    return DownloadResult(exitCode: 0, filePath: finalPath);
+  }
+
+  void _emit(DownloadProgress progress) {
+    if (_closed) return;
+    _controller.add(progress);
+  }
+}
+
+const _userAgent =
+    'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
+
+String _httpError(int statusCode, {required bool isYouTube}) {
+  if (statusCode == 403) {
+    if (isYouTube) {
+      return 'Download failed: HTTP 403\n\n'
+          'This usually means:\n'
+          '• Video is age-restricted, private, or members-only\n'
+          '• Geo-blocked in your region\n'
+          '• Copyright/DRM protection\n\n'
+          'Try the Windows version (uses yt-dlp with cookies) for better success.';
+    }
+    return 'Download failed: HTTP 403\n\n'
+        'Server returned 403 Forbidden.\n'
+        '• File may require authentication/cookies\n'
+        '• Link may be expired or region-locked\n'
+        '• Try opening the URL in a browser first';
+  }
+  return 'Download failed: HTTP $statusCode';
 }
