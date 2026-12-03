@@ -382,6 +382,9 @@ class _AndroidYouTubeSession implements DownloadSession {
         if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
         try {
           final result = await _attempt();
+          if (_stopped) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
           if (result != null) return result;
           // A null result means the stream URL expired; retry with a fresh
           // manifest. If the retry also fails, surface the friendly 403 text.
@@ -392,7 +395,10 @@ class _AndroidYouTubeSession implements DownloadSession {
             );
           }
         } catch (error) {
-          if (attempt == 2 || _stopped) {
+          if (_stopped) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
+          if (attempt == 2) {
             return DownloadResult(exitCode: 1, error: error.toString());
           }
         }
@@ -511,6 +517,10 @@ class _AndroidYouTubeSession implements DownloadSession {
       );
     }
 
+    if (_stopped) {
+      return const DownloadResult(exitCode: 0, stopped: true);
+    }
+
     final finalSize = await File(finalPath).length();
     _emit(
       DownloadProgress(
@@ -583,6 +593,9 @@ class _AndroidDirectSession implements DownloadSession {
         if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
         try {
           final result = await _attempt();
+          if (_stopped) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
           if (result != null) return result;
           if (attempt == 2) {
             return DownloadResult(
@@ -591,7 +604,10 @@ class _AndroidDirectSession implements DownloadSession {
             );
           }
         } catch (error) {
-          if (attempt == 2 || _stopped) {
+          if (_stopped) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
+          if (attempt == 2) {
             return DownloadResult(exitCode: 1, error: error.toString());
           }
         }
@@ -691,6 +707,10 @@ class _AndroidDirectSession implements DownloadSession {
         requestedFormat: requested,
         title: p.basenameWithoutExtension(fileName),
       );
+    }
+
+    if (_stopped) {
+      return const DownloadResult(exitCode: 0, stopped: true);
     }
 
     final finalSize = await File(finalPath).length();

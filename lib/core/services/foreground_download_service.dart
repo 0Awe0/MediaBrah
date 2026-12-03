@@ -14,6 +14,11 @@ class ForegroundDownloadService {
   Future<void> start() async {
     if (_running) return;
     _running = true;
+    try {
+      // Android 13+ needs runtime permission before the download notification
+      // can be shown. Older versions return immediately.
+      await FlutterForegroundTask.requestNotificationPermission();
+    } catch (_) {}
     FlutterForegroundTask.setTaskHandler(DownloadTaskHandler());
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
