@@ -83,7 +83,32 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         _onCompleted().whenComplete(() => _advancing = false);
       }
     });
+    _syncSkipHandlers();
     _init();
+  }
+
+  /// Route lock-screen/notification/Bluetooth next & previous buttons to the
+  /// player's in-memory queue while this screen is alive.
+  void _syncSkipHandlers() {
+    final handler = _handler;
+    if (handler == null) return;
+    final canSkip = _queue.length > 1;
+    handler.setSkipHandlers(
+      onNext: canSkip ? _next : null,
+      onPrevious: canSkip ? _previous : null,
+      enabled: canSkip,
+    );
+  }
+
+  Uri? _artUriFor(MediaItem item) {
+    final path = item.thumbnailPath;
+    if (path != null && path.isNotEmpty) {
+      final thumbnail = File(path);
+      if (thumbnail.existsSync()) return thumbnail.uri;
+    }
+    final url = item.thumbnailUrl;
+    if (url != null && url.isNotEmpty) return Uri.tryParse(url);
+    return null;
   }
 
   Future<void> _onCompleted() async {
@@ -138,6 +163,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               duration: _item.durationSeconds == null
                   ? null
                   : Duration(seconds: _item.durationSeconds!),
+              artUri: _artUriFor(_item),
             );
           }
         } else {
@@ -152,6 +178,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               uri,
               title: _item.title,
               artist: _item.channel,
+              artUri: _artUriFor(_item),
             );
           }
         } else {
@@ -203,6 +230,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   void dispose() {
     _sleepTimer?.cancel();
     _stateSub?.cancel();
+    _handler?.setSkipHandlers(enabled: false);
     if (_miniPlayer) {
       MiniPlayerWindow.exit();
     }
@@ -450,6 +478,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                 _index++;
                               }
                             });
+                            _syncSkipHandlers();
                           }
                         : null,
                     itemCount: _queue.length,
@@ -477,6 +506,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                     _index = 0;
                                   }
                                 });
+                                _syncSkipHandlers();
                               }
                             : null,
                       );
@@ -497,6 +527,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                             ..add(_item);
                           _index = 0;
                         });
+                        _syncSkipHandlers();
                         Navigator.of(context).pop();
                       },
                     ),
