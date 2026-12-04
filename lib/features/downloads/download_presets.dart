@@ -29,18 +29,63 @@ class DownloadPreset {
 
   bool get isAudio => kind == DownloadKind.audio;
 
+  /// The audio container this preset asks yt-dlp to produce, or null when the
+  /// source stream is kept as-is.
+  String? get audioFormat {
+    final index = extraArguments.indexOf('--audio-format');
+    if (index == -1 || index + 1 >= extraArguments.length) return null;
+    final value = extraArguments[index + 1].toLowerCase();
+    return value.isEmpty ? null : value;
+  }
+
+  /// Lossy formats can be asked for a specific bitrate. Lossless/original
+  /// formats ignore the bitrate chips.
+  bool get supportsBitrate =>
+      const {'mp3', 'm4a', 'aac', 'opus'}.contains(audioFormat);
+
+  /// Default bitrate shown when the user has not picked one.
+  int? get defaultBitrate => switch (audioFormat) {
+    'mp3' => 320,
+    'm4a' || 'aac' || 'opus' => 192,
+    _ => null,
+  };
+
+  static const List<String> _videoExtras = [
+    '--embed-metadata',
+    '--embed-thumbnail',
+  ];
+
+  static const List<String> _audioExtras = [
+    '--extract-audio',
+    '--embed-metadata',
+    '--embed-thumbnail',
+  ];
+
   static const DownloadPreset videoBest = DownloadPreset(
     id: 'video.best',
     label: 'Best',
     subtitle: 'Highest resolution available',
     kind: DownloadKind.video,
     formatSelector: 'bv*+ba/b',
-    extraArguments: [
-      '--merge-output-format',
-      'mp4/mkv',
-      '--embed-metadata',
-      '--embed-thumbnail',
-    ],
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset video2160 = DownloadPreset(
+    id: 'video.2160',
+    label: '4K',
+    subtitle: 'Ultra HD, biggest file',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=2160]+ba/b[height<=2160]/b',
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset video1440 = DownloadPreset(
+    id: 'video.1440',
+    label: '1440p',
+    subtitle: 'Quad HD, crisp detail',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=1440]+ba/b[height<=1440]/b',
+    extraArguments: _videoExtras,
   );
 
   static const DownloadPreset video1080 = DownloadPreset(
@@ -49,12 +94,7 @@ class DownloadPreset {
     subtitle: 'Full HD, good balance',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=1080]+ba/b[height<=1080]/b',
-    extraArguments: [
-      '--merge-output-format',
-      'mp4/mkv',
-      '--embed-metadata',
-      '--embed-thumbnail',
-    ],
+    extraArguments: _videoExtras,
   );
 
   static const DownloadPreset video720 = DownloadPreset(
@@ -63,12 +103,7 @@ class DownloadPreset {
     subtitle: 'HD, smaller file',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=720]+ba/b[height<=720]/b',
-    extraArguments: [
-      '--merge-output-format',
-      'mp4/mkv',
-      '--embed-metadata',
-      '--embed-thumbnail',
-    ],
+    extraArguments: _videoExtras,
   );
 
   static const DownloadPreset video480 = DownloadPreset(
@@ -77,46 +112,112 @@ class DownloadPreset {
     subtitle: 'SD, easy on storage',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=480]+ba/b[height<=480]/b',
-    extraArguments: [
-      '--merge-output-format',
-      'mp4/mkv',
-      '--embed-metadata',
-      '--embed-thumbnail',
-    ],
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset video360 = DownloadPreset(
+    id: 'video.360',
+    label: '360p',
+    subtitle: 'Small and quick',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=360]+ba/b[height<=360]/b',
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset video144 = DownloadPreset(
+    id: 'video.144',
+    label: '144p',
+    subtitle: 'Tiny file for slow links',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=144]+ba/b[height<=144]/b',
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset videoSmallest = DownloadPreset(
+    id: 'video.smallest',
+    label: 'Smallest',
+    subtitle: 'Lowest quality the source offers',
+    kind: DownloadKind.video,
+    formatSelector: 'wv*+wa/w',
+    extraArguments: _videoExtras,
   );
 
   static const DownloadPreset audioMp3 = DownloadPreset(
     id: 'audio.mp3',
-    label: 'MP3 320',
+    label: 'MP3',
     subtitle: 'Plays anywhere',
     kind: DownloadKind.audio,
     formatSelector: 'ba/b',
     extraArguments: [
-      '--extract-audio',
+      ..._audioExtras,
       '--audio-format',
       'mp3',
       '--audio-quality',
       '320K',
-      '--embed-metadata',
-      '--embed-thumbnail',
     ],
   );
 
   static const DownloadPreset audioM4a = DownloadPreset(
     id: 'audio.m4a',
     label: 'M4A',
-    subtitle: 'Best audio, small file',
+    subtitle: 'AAC in an Apple-friendly container',
     kind: DownloadKind.audio,
     formatSelector: 'ba/b',
     extraArguments: [
-      '--extract-audio',
+      ..._audioExtras,
       '--audio-format',
       'm4a',
       '--audio-quality',
-      '0',
-      '--embed-metadata',
-      '--embed-thumbnail',
+      '192K',
     ],
+  );
+
+  static const DownloadPreset audioAac = DownloadPreset(
+    id: 'audio.aac',
+    label: 'AAC',
+    subtitle: 'Efficient, widely supported',
+    kind: DownloadKind.audio,
+    formatSelector: 'ba/b',
+    extraArguments: [
+      ..._audioExtras,
+      '--audio-format',
+      'aac',
+      '--audio-quality',
+      '192K',
+    ],
+  );
+
+  static const DownloadPreset audioOpus = DownloadPreset(
+    id: 'audio.opus',
+    label: 'OPUS',
+    subtitle: 'Great quality at low bitrates',
+    kind: DownloadKind.audio,
+    formatSelector: 'ba/b',
+    extraArguments: [
+      ..._audioExtras,
+      '--audio-format',
+      'opus',
+      '--audio-quality',
+      '192K',
+    ],
+  );
+
+  static const DownloadPreset audioWav = DownloadPreset(
+    id: 'audio.wav',
+    label: 'WAV',
+    subtitle: 'Uncompressed, editing-friendly',
+    kind: DownloadKind.audio,
+    formatSelector: 'ba/b',
+    extraArguments: [..._audioExtras, '--audio-format', 'wav'],
+  );
+
+  static const DownloadPreset audioFlac = DownloadPreset(
+    id: 'audio.flac',
+    label: 'FLAC',
+    subtitle: 'Lossless archive copy',
+    kind: DownloadKind.audio,
+    formatSelector: 'ba/b',
+    extraArguments: [..._audioExtras, '--audio-format', 'flac'],
   );
 
   static const DownloadPreset audioOriginal = DownloadPreset(
@@ -130,24 +231,42 @@ class DownloadPreset {
 
   static const List<DownloadPreset> all = [
     videoBest,
+    video2160,
+    video1440,
     video1080,
     video720,
     video480,
+    video360,
+    video144,
+    videoSmallest,
     audioMp3,
     audioM4a,
+    audioAac,
+    audioOpus,
+    audioWav,
+    audioFlac,
     audioOriginal,
   ];
 
   static const List<DownloadPreset> videoPresets = [
     videoBest,
+    video2160,
+    video1440,
     video1080,
     video720,
     video480,
+    video360,
+    video144,
+    videoSmallest,
   ];
 
   static const List<DownloadPreset> audioPresets = [
     audioMp3,
     audioM4a,
+    audioAac,
+    audioOpus,
+    audioWav,
+    audioFlac,
     audioOriginal,
   ];
 

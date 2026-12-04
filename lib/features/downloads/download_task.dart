@@ -92,6 +92,70 @@ class DownloadTask {
     );
   }
 
+  /// Serialises a finished task for the persisted download history.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'url': url.toString(),
+    'title': title,
+    'thumbnailUrl': thumbnailUrl,
+    'channel': channel,
+    'durationSeconds': duration?.inSeconds,
+    'playlist': playlist,
+    'preset': preset.id,
+    'createdAt': createdAt.toIso8601String(),
+    'status': status.name,
+    'filePath': filePath,
+    'error': error,
+    'extraArguments': extraArguments,
+  };
+
+  /// Restores a history entry. Unreadable or unknown entries are skipped by the
+  /// queue rather than crashing startup.
+  static DownloadTask? fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final url = Uri.tryParse(json['url'] as String? ?? '');
+    final title = json['title'];
+    if (id is! String || id.isEmpty || url == null || title is! String) {
+      return null;
+    }
+    final status = DownloadStatus.values
+        .where((value) => value.name == json['status'])
+        .firstOrNull;
+    if (status == null || !_isFinished(status)) return null;
+
+    return DownloadTask(
+      id: id,
+      url: url,
+      title: title,
+      thumbnailUrl: json['thumbnailUrl'] as String?,
+      channel: json['channel'] as String? ?? 'Unknown channel',
+      duration: switch (json['durationSeconds']) {
+        final num value when value > 0 => Duration(seconds: value.toInt()),
+        _ => null,
+      },
+      playlist: json['playlist'] as bool? ?? false,
+      preset: DownloadPreset.byId(json['preset'] as String? ?? ''),
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+      status: status,
+      progress: const DownloadProgress(
+        stage: DownloadStage.completed,
+        fraction: 1,
+      ),
+      filePath: json['filePath'] as String?,
+      error: json['error'] as String?,
+      extraArguments:
+          (json['extraArguments'] as List?)?.whereType<String>().toList() ??
+          const <String>[],
+    );
+  }
+
+  static bool _isFinished(DownloadStatus status) =>
+      status == DownloadStatus.completed ||
+      status == DownloadStatus.failed ||
+      status == DownloadStatus.cancelled;
+
   @override
   String toString() => 'DownloadTask($id, $title, $status)';
 }

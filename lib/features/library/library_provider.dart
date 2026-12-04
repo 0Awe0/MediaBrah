@@ -28,6 +28,7 @@ class LibraryState {
     this.viewMode = LibraryViewMode.grid,
     this.selectedTab = 0,
     this.channel,
+    this.format,
   });
 
   final List<MediaItem> items;
@@ -39,6 +40,9 @@ class LibraryState {
   final int selectedTab;
   final String? channel;
 
+  /// Optional file-format filter such as `mp4` or `mp3`.
+  final String? format;
+
   LibraryState copyWith({
     List<MediaItem>? items,
     bool? loading,
@@ -48,7 +52,9 @@ class LibraryState {
     LibraryViewMode? viewMode,
     int? selectedTab,
     String? channel,
+    String? format,
     bool clearChannel = false,
+    bool clearFormat = false,
   }) {
     return LibraryState(
       items: items ?? this.items,
@@ -59,12 +65,18 @@ class LibraryState {
       viewMode: viewMode ?? this.viewMode,
       selectedTab: selectedTab ?? this.selectedTab,
       channel: clearChannel ? null : (channel ?? this.channel),
+      format: clearFormat ? null : (format ?? this.format),
     );
   }
 
   List<MediaItem> get visible {
     var result = items.where((item) {
       if (channel != null && channel!.isNotEmpty && item.channel != channel) {
+        return false;
+      }
+      if (format != null &&
+          format!.isNotEmpty &&
+          item.format.toLowerCase() != format!.toLowerCase()) {
         return false;
       }
       if (filter == LibraryFilter.video && item.kind != MediaKind.video) {
@@ -107,6 +119,15 @@ class LibraryState {
 
   List<String> get channels =>
       (items.map((e) => e.channel).whereType<String>().toSet().toList()
+        ..sort());
+
+  /// Distinct file formats in the library, e.g. `mp4`, `mp3`, `mkv`.
+  List<String> get formats =>
+      (items
+          .map((e) => e.format.toLowerCase())
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList()
         ..sort());
 }
 
@@ -154,6 +175,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
           LibraryViewMode.grid,
       selectedTab: (saved['tab'] as int? ?? 0).clamp(0, 4),
       channel: saved['channel'] as String?,
+      format: saved['format'] as String?,
     );
   }
 
@@ -267,6 +289,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     'view': state.viewMode.name,
     'tab': state.selectedTab,
     'channel': state.channel,
+    'format': state.format,
   });
   void setSort(LibrarySort s) {
     state = state.copyWith(sort: s);
@@ -287,6 +310,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
     state = channel == null || channel.isEmpty
         ? state.copyWith(clearChannel: true)
         : state.copyWith(channel: channel);
+    _saveView();
+  }
+
+  void setFormat(String? format) {
+    state = format == null || format.isEmpty
+        ? state.copyWith(clearFormat: true)
+        : state.copyWith(format: format);
     _saveView();
   }
 

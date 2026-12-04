@@ -124,7 +124,38 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       downloadDirectory:
           AppPreferencesStore.read().downloadDirectory ??
           DownloadPaths.defaultDirectory,
+      tasks: _loadHistory(),
     );
+  }
+
+  static const String _historySection = 'downloadHistory';
+  static const int _historyLimit = 100;
+
+  /// Restores finished downloads so the list doubles as a persistent history.
+  List<DownloadTask> _loadHistory() {
+    final raw = UiPreferences().read(_historySection)['tasks'];
+    if (raw is! List) return const <DownloadTask>[];
+    final tasks = <DownloadTask>[];
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final task = DownloadTask.fromJson(Map<String, dynamic>.from(entry));
+      if (task != null) tasks.add(task);
+    }
+    tasks.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (tasks.length > _historyLimit) {
+      return tasks.sublist(tasks.length - _historyLimit);
+    }
+    return tasks;
+  }
+
+  void _persistHistory() {
+    final finished = state.tasks.where((task) => task.isFinished).toList();
+    final trimmed = finished.length > _historyLimit
+        ? finished.sublist(finished.length - _historyLimit)
+        : finished;
+    UiPreferences().write(_historySection, {
+      'tasks': [for (final task in trimmed) task.toJson()],
+    });
   }
 
   /// Adds a task and starts it when a slot is free. Returns the new task id.
@@ -202,7 +233,24 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         clearError: true,
       ),
     );
+    _persistHistory();
     _pump();
+  }
+
+  /// Records a completed history entry again as a fresh queued job.
+  String? redownload(String id) {
+    final task = state.taskById(id);
+    if (task == null) return null;
+    return enqueue(
+      url: task.url,
+      title: task.title,
+      preset: task.preset,
+      thumbnailUrl: task.thumbnailUrl,
+      channel: task.channel,
+      duration: task.duration,
+      playlist: task.playlist,
+      extraArguments: task.extraArguments,
+    );
   }
 
   /// Removes a task. Running tasks are stopped first.
@@ -213,6 +261,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         tasks: state.tasks.where((task) => task.id != id).toList(),
       ),
     );
+    _persistHistory();
   }
 
   /// Clears completed tapes from the list (files stay on disk).
@@ -224,6 +273,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
             .toList(),
       ),
     );
+    _persistHistory();
   }
 
   /// Stops every running task and holds the queue.
@@ -474,8 +524,10 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     final index = state.tasks.indexWhere((task) => task.id == id);
     if (index == -1) return;
     final tasks = [...state.tasks];
-    tasks[index] = update(tasks[index]);
+    final updated = update(tasks[index]);
+    tasks[index] = updated;
     _set(state.copyWith(tasks: tasks));
+    if (updated.isFinished) _persistHistory();
   }
 
   void _set(DownloadQueueState next) {

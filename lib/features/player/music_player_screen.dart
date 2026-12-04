@@ -15,6 +15,7 @@ import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../widgets/page_layout.dart';
+import 'eq_band_slider.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({super.key, required this.item, this.queue});
@@ -380,40 +381,105 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     if (eq == null) return;
     final params = await (eq as dynamic).parameters;
     if (!mounted) return;
+    final bands = (params.bands as List).cast<dynamic>();
+    final minDb = (params.minDecibels as num).toDouble();
+    final maxDb = (params.maxDecibels as num).toDouble();
+    var version = 0;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.7,
-          builder: (context, controller) {
-            return ListView(
-              controller: controller,
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  '10-band EQ',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                for (final band in params.bands)
-                  ListTile(
-                    title: Text(
-                      'Band ${band.index + 1}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    subtitle: Text(
-                      '${params.minDecibels.toInt()} — ${params.maxDecibels.toInt()} dB',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            void applyPreset(String preset) {
+              for (final band in bands) {
+                final frequency = ((band as dynamic).centerFrequency as num)
+                    .toDouble();
+                final gain = _eqPresetGain(
+                  preset,
+                  frequency,
+                ).clamp(minDb, maxDb);
+                unawaited(
+                  Future.sync(() => (band as dynamic).setGain(gain))
+                      .catchError((Object _) {}),
+                );
+              }
+              // Rebuild the sliders so their thumbs jump to the preset values.
+              setSheetState(() => version++);
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.78,
+              maxChildSize: 0.95,
+              builder: (context, controller) => ListView(
+                controller: controller,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    '10-band equalizer',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Drag a band, or start from a preset.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in const [
+                        'Flat',
+                        'Bass',
+                        'Vocal',
+                        'Treble',
+                        'Loudness',
+                      ])
+                        ActionChip(
+                          label: Text(preset),
+                          onPressed: () => applyPreset(preset),
+                        ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  for (var index = 0; index < bands.length; index++)
+                    EqBandSlider(
+                      key: ValueKey('eq-$version-$index'),
+                      band: bands[index],
+                      min: minDb,
+                      max: maxDb,
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Changes apply immediately and only affect Android audio.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
             );
           },
         );
       },
     );
+  }
+
+  /// A simple gain curve keyed by the band's centre frequency.
+  double _eqPresetGain(String preset, double frequency) {
+    return switch (preset) {
+      'Bass' => frequency < 250 ? 7 : (frequency < 1000 ? 3 : 0),
+      'Vocal' => frequency >= 500 && frequency <= 4000 ? 5 : -1,
+      'Treble' => frequency > 4000 ? 7 : (frequency > 2000 ? 3 : 0),
+      'Loudness' =>
+        frequency < 150
+            ? 6
+            : frequency > 6000
+            ? 5
+            : -1,
+      _ => 0,
+    };
   }
 
   void _showQueue() {

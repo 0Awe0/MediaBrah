@@ -142,6 +142,10 @@ class _MediaTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
+    final formats = <String>{
+      ...state.formats,
+      if (state.format != null && state.format!.isNotEmpty) state.format!,
+    }.toList()..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -176,6 +180,19 @@ class _MediaTab extends StatelessWidget {
                 ),
               ],
             ),
+            if (formats.length > 1)
+              DropdownButton<String>(
+                value: state.format ?? '',
+                onChanged: (v) => notifier.setFormat(v),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('All formats')),
+                  for (final format in formats)
+                    DropdownMenuItem(
+                      value: format,
+                      child: Text(format.toUpperCase()),
+                    ),
+                ],
+              ),
             // Sort
             DropdownButton<LibrarySort>(
               value: state.sort,

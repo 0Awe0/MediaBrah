@@ -18,6 +18,7 @@ abstract final class MobileFfmpeg {
   static Future<String> extractAudio(
     String inputPath, {
     required String? format,
+    int? bitrateKbps,
     required String title,
     required String artist,
     required bool Function() isStopped,
@@ -51,6 +52,7 @@ abstract final class MobileFfmpeg {
         inputPath,
         output,
         format: format,
+        bitrateKbps: bitrateKbps,
         sourceCodec: codec,
         title: title,
         artist: artist,
@@ -91,36 +93,117 @@ abstract final class MobileFfmpeg {
     String input,
     String output, {
     required String? format,
+    int? bitrateKbps,
     required String? sourceCodec,
     required String title,
     required String artist,
-  }) => [
-    '-y',
-    '-i',
-    input,
-    '-map',
-    '0:a:0',
-    '-vn',
-    '-sn',
-    '-dn',
-    '-c:a',
-    if (format == 'mp3')
-      'libmp3lame'
-    else if (format == 'm4a' && sourceCodec != 'aac' && sourceCodec != 'alac')
-      'aac'
-    else
-      'copy',
-    if (format == 'mp3') ...['-b:a', '320k'],
-    if (format == 'm4a' && sourceCodec != 'aac' && sourceCodec != 'alac') ...[
-      '-b:a',
-      '192k',
-    ],
-    '-metadata',
-    'title=$title',
-    '-metadata',
-    'artist=$artist',
-    output,
-  ];
+  }) {
+    final normalized = format?.toLowerCase();
+    // Keep a compatible AAC stream untouched when the user did not ask for a
+    // specific bitrate; otherwise re-encode into the requested container.
+    final canCopy =
+        normalized == null ||
+        (normalized == 'm4a' &&
+            (sourceCodec == 'aac' || sourceCodec == 'alac'));
+    final codec = canCopy ? 'copy' : _codecFor(normalized, sourceCodec);
+    final bitrate = !canCopy && _lossyFormat(normalized)
+        ? (bitrateKbps ?? (normalized == 'mp3' ? 320 : 192))
+        : null;
+    return [
+      '-y',
+      '-i',
+      input,
+      '-map',
+      '0:a:0',
+      '-vn',
+      '-sn',
+      '-dn',
+      '-c:a',
+      codec,
+      if (bitrate != null) ...['-b:a', '${bitrate}k'],
+      if (normalized == 'aac') ...['-f', 'adts'],
+      '-metadata',
+      'title=$title',
+      '-metadata',
+      'artist=$artist',
+      output,
+    ];
+  }
+
+  /// FFmpeg codec for the requested container. `copy` keeps the source audio
+  /// when the user picked "Original" or an unknown format.
+  static String _codecFor(String? format, String? sourceCodec) {
+    return switch (format?.toLowerCase()) {
+      'mp3' => 'libmp3lame',
+      'm4a' || 'aac' => 'aac',
+      'opus' => 'libopus',
+      'flac' => 'flac',
+      'wav' => 'pcm_s16le',
+      _ when sourceCodec != null && sourceCodec != 'none' => 'copy',
+      _ => 'copy',
+    };
+  }
+
+  static bool _lossyFormat(String? format) =>
+      format == 'mp3' || format == 'm4a' || format == 'aac' || format == 'opus';
+
+  /// Re-encodes [inputPath] into [format] beside the source and returns the new
+  /// path, or the original path when the conversion is not needed or fails.
+  static Future<String?> convertToFormat(
+    String inputPath, {
+    required String format,
+    int? bitrateKbps,
+    String? title,
+    String? artist,
+  }) async {
+    if (!Platform.isAndroid) return null;
+    final normalized = format.toLowerCase();
+    final outputPath = '${p.withoutExtension(inputPath)}.$normalized';
+    if (p.equals(inputPath, outputPath) && bitrateKbps == null) {
+      return inputPath;
+    }
+
+    final codec = _codecFor(normalized, null);
+    final bitrate = _lossyFormat(normalized)
+        ? (bitrateKbps ?? (normalized == 'mp3' ? 320 : 192))
+        : null;
+    final args = <String>[
+      '-y',
+      '-i',
+      inputPath,
+      '-vn',
+      '-sn',
+      '-dn',
+      '-c:a',
+      codec,
+      if (bitrate != null) ...['-b:a', '${bitrate}k'],
+      if (normalized == 'aac') ...['-f', 'adts'],
+      if (title != null && title.trim().isNotEmpty) ...[
+        '-metadata',
+        'title=${title.trim()}',
+      ],
+      if (artist != null && artist.trim().isNotEmpty) ...[
+        '-metadata',
+        'artist=${artist.trim()}',
+      ],
+      outputPath,
+    ];
+
+    try {
+      final session = await FFmpegKit.executeWithArguments(args);
+      final returnCode = await session.getReturnCode();
+      if (!ReturnCode.isSuccess(returnCode)) return null;
+      if (!await File(outputPath).exists()) return null;
+      if (!p.equals(inputPath, outputPath)) {
+        try {
+          await File(inputPath).delete();
+        } catch (_) {}
+      }
+      return outputPath;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Converts [inputPath] to MP3 beside the source and returns the new path.
   /// Returns null when FFmpeg is unavailable or the conversion fails.

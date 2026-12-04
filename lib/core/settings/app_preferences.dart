@@ -14,6 +14,7 @@ class AppPreferences {
     this.autoCleanDays = 0,
     this.autoCleanKeepFavorites = true,
     this.biometricsEnabled = false,
+    this.legalAccepted = false,
   });
 
   final String? downloadDirectory;
@@ -23,12 +24,16 @@ class AppPreferences {
   final bool autoCleanKeepFavorites;
   final bool biometricsEnabled;
 
+  /// Whether the first-launch legal and safety notice has been acknowledged.
+  final bool legalAccepted;
+
   AppPreferences copyWith({
     String? downloadDirectory,
     bool clearDownloadDirectory = false,
     int? autoCleanDays,
     bool? autoCleanKeepFavorites,
     bool? biometricsEnabled,
+    bool? legalAccepted,
   }) {
     return AppPreferences(
       downloadDirectory: clearDownloadDirectory
@@ -38,6 +43,7 @@ class AppPreferences {
       autoCleanKeepFavorites:
           autoCleanKeepFavorites ?? this.autoCleanKeepFavorites,
       biometricsEnabled: biometricsEnabled ?? this.biometricsEnabled,
+      legalAccepted: legalAccepted ?? this.legalAccepted,
     );
   }
 
@@ -46,6 +52,7 @@ class AppPreferences {
     'autoCleanDays': autoCleanDays,
     'autoCleanKeepFavorites': autoCleanKeepFavorites,
     'biometricsEnabled': biometricsEnabled,
+    'legalAccepted': legalAccepted,
   };
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) {
@@ -54,6 +61,7 @@ class AppPreferences {
       autoCleanDays: (json['autoCleanDays'] as num?)?.toInt() ?? 0,
       autoCleanKeepFavorites: json['autoCleanKeepFavorites'] as bool? ?? true,
       biometricsEnabled: json['biometricsEnabled'] as bool? ?? false,
+      legalAccepted: json['legalAccepted'] as bool? ?? false,
     );
   }
 }
@@ -112,6 +120,12 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
 
   Future<void> setBiometricsEnabled(bool value) async {
     state = state.copyWith(biometricsEnabled: value);
+    await AppPreferencesStore.write(state);
+  }
+
+  Future<void> acceptLegalNotice() async {
+    if (state.legalAccepted) return;
+    state = state.copyWith(legalAccepted: true);
     await AppPreferencesStore.write(state);
   }
 }

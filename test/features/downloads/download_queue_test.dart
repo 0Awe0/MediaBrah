@@ -384,6 +384,51 @@ void main() {
         expect(job.outputTemplate, contains('%(playlist_title|Playlist)s'));
       },
     );
+
+    test('restores completed history and re-downloads an entry', () async {
+      final engine = FakeEngine();
+
+      final first = ProviderContainer.test(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final queue = first.read(downloadQueueProvider.notifier);
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/abc12345678'),
+        title: 'Keep me',
+        preset: DownloadPreset.audioMp3,
+        channel: 'Tape Lord',
+      );
+      await settle();
+      engine.sessions.single.complete(filePath: 'keep-me.mp3');
+      await settle();
+
+      final second = ProviderContainer.test(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final restored = second.read(downloadQueueProvider);
+      expect(restored.tasks, hasLength(1));
+      expect(restored.tasks.single.title, 'Keep me');
+      expect(restored.tasks.single.status, DownloadStatus.completed);
+      expect(restored.tasks.single.preset.id, DownloadPreset.audioMp3.id);
+
+      final newId = second
+          .read(downloadQueueProvider.notifier)
+          .redownload(restored.tasks.single.id);
+      await settle();
+
+      expect(newId, isNotNull);
+      expect(engine.jobs, hasLength(2));
+      expect(
+        second.read(downloadQueueProvider).taskById(newId!)!.status,
+        DownloadStatus.running,
+      );
+    });
   });
 }
 
