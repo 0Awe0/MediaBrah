@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/links/media_link.dart';
+import '../../core/engine/media_metadata.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
@@ -35,14 +38,42 @@ class _DownloadSheet extends ConsumerStatefulWidget {
 
 enum _SubtitleMode { off, english, all }
 
+/// Container choices for video downloads. yt-dlp remuxes where it can and
+/// re-encodes only when a container cannot carry the source codecs.
+enum _VideoContainer { mp4, mkv, webm, mov }
+
+extension on _VideoContainer {
+  String get label => switch (this) {
+    _VideoContainer.mp4 => 'MP4',
+    _VideoContainer.mkv => 'MKV',
+    _VideoContainer.webm => 'WEBM',
+    _VideoContainer.mov => 'MOV',
+  };
+
+  String get extension => switch (this) {
+    _VideoContainer.mp4 => 'mp4',
+    _VideoContainer.mkv => 'mkv',
+    _VideoContainer.webm => 'webm',
+    _VideoContainer.mov => 'mov',
+  };
+}
+
 class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   late DownloadKind _kind;
   late DownloadPreset _preset;
   late bool _playlist;
   _SubtitleMode _subtitleMode = _SubtitleMode.off;
   bool _trimEnabled = false;
+  _VideoContainer _container = _VideoContainer.mp4;
+  int? _bitrate;
+  final Set<int> _selectedEntries = <int>{};
   final TextEditingController _trimStartController = TextEditingController();
   final TextEditingController _trimEndController = TextEditingController();
+
+  bool get _isPlaylistOnly {
+    final link = _inspected.link;
+    return link.playlistId != null && link.videoId == null;
+  }
 
   InspectedLink get _inspected => widget.inspected;
 
@@ -61,7 +92,16 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         _inspected.metadata.videoFormats.isEmpty;
     _kind = audioFirst ? DownloadKind.audio : DownloadKind.video;
     _preset = audioFirst ? DownloadPreset.audioMp3 : DownloadPreset.videoBest;
+    _bitrate = _preset.defaultBitrate;
     _playlist = _inspected.startsAsPlaylist;
+    if (_isPlaylistOnly && _inspected.metadata.entries.isNotEmpty) {
+      _selectedEntries.addAll(
+        List<int>.generate(
+          _inspected.metadata.entries.length,
+          (index) => index,
+        ),
+      );
+    }
   }
 
   List<DownloadPreset> get _presets => _kind == DownloadKind.video
@@ -75,10 +115,18 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       _preset = kind == DownloadKind.video
           ? DownloadPreset.videoBest
           : DownloadPreset.audioMp3;
+      _bitrate = _preset.defaultBitrate;
     });
   }
 
-  void _queue() {
+  void _selectPreset(DownloadPreset preset) {
+    setState(() {
+      _preset = preset;
+      _bitrate = preset.defaultBitrate;
+    });
+  }
+
+  List<String> _buildExtras() {
     final extras = <String>[];
     switch (_subtitleMode) {
       case _SubtitleMode.off:
@@ -99,19 +147,87 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         ]);
       }
     }
+    if (_kind == DownloadKind.video) {
+      extras.addAll([
+        '--merge-output-format',
+        _container.extension,
+        '--remux-video',
+        _container.extension,
+      ]);
+    } else if (_preset.supportsBitrate) {
+      extras.addAll([
+        '--audio-quality',
+        '${_bitrate ?? _preset.defaultBitrate}K',
+      ]);
+    }
+    return extras;
+  }
 
-    ref
-        .read(downloadQueueProvider.notifier)
-        .enqueue(
-          url: _inspected.link.uri,
-          title: _inspected.metadata.title,
-          preset: _preset,
-          thumbnailUrl: _inspected.metadata.thumbnailUrl,
-          channel: _inspected.metadata.channelLabel,
-          duration: _inspected.metadata.duration,
-          playlist: _playlist,
-          extraArguments: extras,
+  void _queue() {
+    final extras = _buildExtras();
+    final link = _inspected.link;
+    final entries = _inspected.metadata.entries;
+    final queue = ref.read(downloadQueueProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (_isPlaylistOnly && entries.isNotEmpty) {
+      final selected = _selectedEntries.toList()..sort();
+      if (selected.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Pick at least one tape from the set.')),
         );
+        return;
+      }
+
+      // Queue each chosen entry on its own so it gets independent progress,
+      // retry handling and a reliable library import. This also keeps playlist
+      // downloads working on Android, whose engine fetches one video per job.
+      final urls = <Uri>[];
+      for (final index in selected) {
+        final uri = _entryUri(link, entries[index]);
+        if (uri == null) {
+          urls.clear();
+          break;
+        }
+        urls.add(uri);
+      }
+
+      if (urls.length == selected.length) {
+        for (var i = 0; i < selected.length; i++) {
+          final entry = entries[selected[i]];
+          queue.enqueue(
+            url: urls[i],
+            title: entry.title,
+            preset: _preset,
+            thumbnailUrl:
+                entry.thumbnailUrl ?? _inspected.metadata.thumbnailUrl,
+            channel: entry.channelLabel,
+            duration: entry.duration,
+            extraArguments: extras,
+          );
+        }
+        Navigator.of(context).pop(true);
+        return;
+      }
+
+      // Some engines do not expose per-entry URLs; ask yt-dlp for the chosen
+      // 1-based positions in a single playlist job instead.
+      extras.addAll([
+        '--playlist-items',
+        selected.map((index) => '${index + 1}').join(','),
+      ]);
+    }
+
+    queue.enqueue(
+      url: link.uri,
+      title: _inspected.metadata.title,
+      preset: _preset,
+      thumbnailUrl: _inspected.metadata.thumbnailUrl,
+      channel: _inspected.metadata.channelLabel,
+      duration: _inspected.metadata.duration,
+      playlist: _playlist,
+      extraArguments: extras,
+    );
     Navigator.of(context).pop(true);
   }
 
@@ -203,7 +319,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       ChoiceChip(
                         label: Text(preset.label),
                         selected: _preset.id == preset.id,
-                        onSelected: (_) => setState(() => _preset = preset),
+                        onSelected: (_) => _selectPreset(preset),
                         tooltip: preset.subtitle,
                       ),
                   ],
@@ -216,6 +332,66 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     color: c.inkMuted,
                   ),
                 ),
+                if (Platform.isAndroid && _kind == DownloadKind.video)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Android saves the best muxed MP4 the source offers '
+                      '(usually ~360p).',
+                      style: CassetteTypography.monoStyle(
+                        size: 9.5,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  ),
+                if (_kind == DownloadKind.video) ...[
+                  const SizedBox(height: CassetteSpace.md),
+                  Text(
+                    'CONTAINER',
+                    style: CassetteTypography.tapeLabel(
+                      size: 9.5,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: CassetteSpace.xs),
+                  Wrap(
+                    spacing: CassetteSpace.sm,
+                    runSpacing: CassetteSpace.sm,
+                    children: [
+                      for (final container in _VideoContainer.values)
+                        ChoiceChip(
+                          label: Text(container.label),
+                          selected: _container == container,
+                          onSelected: (_) =>
+                              setState(() => _container = container),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_kind == DownloadKind.audio && _preset.supportsBitrate) ...[
+                  const SizedBox(height: CassetteSpace.md),
+                  Text(
+                    'BITRATE',
+                    style: CassetteTypography.tapeLabel(
+                      size: 9.5,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: CassetteSpace.xs),
+                  Wrap(
+                    spacing: CassetteSpace.sm,
+                    runSpacing: CassetteSpace.sm,
+                    children: [
+                      for (final bitrate in const [128, 192, 256, 320])
+                        ChoiceChip(
+                          label: Text('$bitrate kbps'),
+                          selected:
+                              (_bitrate ?? _preset.defaultBitrate) == bitrate,
+                          onSelected: (_) => setState(() => _bitrate = bitrate),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: CassetteSpace.lg),
                 Text(
                   'EXTRAS',
@@ -280,7 +456,88 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     ],
                   ),
                 ],
-                if (link.playlistId != null) ...[
+                if (_isPlaylistOnly && metadata.entries.isNotEmpty) ...[
+                  const SizedBox(height: CassetteSpace.md),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'TAPES IN THIS SET (${metadata.entries.length})',
+                          style: CassetteTypography.tapeLabel(
+                            size: 9.5,
+                            color: c.inkMuted,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _selectedEntries
+                            ..clear()
+                            ..addAll(
+                              List<int>.generate(
+                                metadata.entries.length,
+                                (index) => index,
+                              ),
+                            );
+                        }),
+                        child: const Text('All'),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _selectedEntries.clear()),
+                        child: const Text('None'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: CassetteSpace.xs),
+                  Container(
+                    height: 220,
+                    decoration: BoxDecoration(
+                      color: c.surfaceAlt,
+                      borderRadius: BorderRadius.circular(CassetteRadii.sm),
+                      border: Border.all(
+                        color: c.outline,
+                        width: CassetteStroke.regular,
+                      ),
+                    ),
+                    child: ListView.builder(
+                      padding: EdgeInsets.zero,
+                      itemCount: metadata.entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = metadata.entries[index];
+                        return CheckboxListTile(
+                          dense: true,
+                          value: _selectedEntries.contains(index),
+                          title: Text(
+                            entry.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              if (entry.channel != null) entry.channel!,
+                              if (entry.duration != null)
+                                formatDuration(entry.duration),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CassetteTypography.monoStyle(
+                              size: 10,
+                              color: c.inkMuted,
+                            ),
+                          ),
+                          onChanged: (checked) => setState(() {
+                            if (checked == true) {
+                              _selectedEntries.add(index);
+                            } else {
+                              _selectedEntries.remove(index);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+                ] else if (link.playlistId != null) ...[
                   const SizedBox(height: CassetteSpace.md),
                   if (link.videoId != null)
                     _PlaylistToggle(
@@ -320,6 +577,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   String get _buttonLabel {
+    if (_isPlaylistOnly) {
+      final count = _selectedEntries.length;
+      if (count == 0) return 'Pick a tape';
+      return count == 1 ? 'Record 1 tape' : 'Record $count tapes';
+    }
     if (_playlist) {
       final count = _inspected.playlistLength;
       return count > 1 ? 'Record all $count tapes' : 'Record playlist';
@@ -555,6 +817,24 @@ String _subtitleLabel(_SubtitleMode mode) {
     _SubtitleMode.english => 'English',
     _SubtitleMode.all => 'All',
   };
+}
+
+/// Resolves a playlist entry to a single-video URL. Flat-playlist metadata
+/// sometimes falls back to the playlist URL, so YouTube ids are rebuilt and
+/// anything that still points at the whole set is rejected.
+Uri? _entryUri(MediaLink link, MediaMetadata entry) {
+  final direct = entry.webpageUrl;
+  if (direct != null && direct.hasAuthority) {
+    final looksLikePlaylist =
+        direct.queryParameters.containsKey('list') ||
+        direct.path.contains('/playlist') ||
+        direct.path.contains('/sets/');
+    if (!looksLikePlaylist && direct != link.uri) return direct;
+  }
+  if (link.isYouTube && entry.id.isNotEmpty && entry.id != 'unknown') {
+    return Uri.parse('https://www.youtube.com/watch?v=${entry.id}');
+  }
+  return null;
 }
 
 String _sourceLabel(MediaSource source) {

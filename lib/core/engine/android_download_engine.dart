@@ -283,13 +283,27 @@ bool _isAudioJob(DownloadJob job) =>
     job.extraArguments.contains('--extract-audio') ||
     job.formatSelector.trim().startsWith('ba');
 
-/// The audio container requested by the preset (`mp3`, `m4a`) or null when the
-/// user asked for the original stream.
+/// The audio container requested by the preset (`mp3`, `m4a`, …) or null when
+/// the user asked for the original stream.
 String? _requestedAudioFormat(DownloadJob job) {
   final index = job.extraArguments.indexOf('--audio-format');
   if (index == -1 || index + 1 >= job.extraArguments.length) return null;
   final value = job.extraArguments[index + 1].toLowerCase();
   return value.isEmpty ? null : value;
+}
+
+/// A numeric kbps choice from `--audio-quality`, or null for yt-dlp's VBR
+/// syntax (`0`, `best`, …).
+int? _requestedAudioBitrate(DownloadJob job) {
+  final index = job.extraArguments.indexOf('--audio-quality');
+  if (index == -1 || index + 1 >= job.extraArguments.length) return null;
+  final text = job.extraArguments[index + 1]
+      .toLowerCase()
+      .replaceAll('k', '')
+      .trim();
+  final value = int.tryParse(text);
+  if (value == null || value < 64 || value > 512) return null;
+  return value;
 }
 
 /// The folder part of a yt-dlp output template, without template tokens.
@@ -315,30 +329,29 @@ String _safeFileName(String title, String extension) {
   return '$name.$extension';
 }
 
-/// Converts the downloaded audio to the preset's container. Returns the path of
-/// the file the library should import. Falls back to the native stream when
-/// conversion is not possible so the user still gets their audio.
+/// Converts the downloaded audio to the preset's container/bitrate. Returns the
+/// path of the file the library should import. Falls back to the native stream
+/// when conversion is not possible so the user still gets their audio.
 Future<String> _finalizeAudio({
   required String filePath,
   required String nativeExtension,
   required String? requestedFormat,
+  required int? bitrateKbps,
   required String title,
   String? artist,
 }) async {
   final target = requestedFormat?.toLowerCase();
+  if (target == null || target.isEmpty) return filePath;
+  if (target == nativeExtension && bitrateKbps == null) return filePath;
 
-  if (target == 'mp3' && nativeExtension != 'mp3') {
-    final converted = await MobileFfmpeg.convertToMp3(
-      filePath,
-      title: title,
-      artist: artist,
-    );
-    if (converted != null) return converted;
-  } else if (target == 'm4a' && nativeExtension != 'm4a') {
-    final converted = await MobileFfmpeg.convertToM4a(filePath);
-    if (converted != null) return converted;
-  }
-  return filePath;
+  final converted = await MobileFfmpeg.convertToFormat(
+    filePath,
+    format: target,
+    bitrateKbps: bitrateKbps,
+    title: title,
+    artist: artist,
+  );
+  return converted ?? filePath;
 }
 
 /// YouTube download session using youtube_explode_dart.
@@ -488,6 +501,7 @@ class _AndroidYouTubeSession implements DownloadSession {
 
     final isAudio = _isAudioJob(job);
     final requestedFormat = _requestedAudioFormat(job);
+    final requestedBitrate = _requestedAudioBitrate(job);
     final muxed = _muxedStreams(manifest)
       ..sort((a, b) {
         final aSize = a.size.totalBytes;
@@ -617,6 +631,7 @@ class _AndroidYouTubeSession implements DownloadSession {
         final extracted = await MobileFfmpeg.extractAudio(
           filePath,
           format: requestedFormat,
+          bitrateKbps: requestedBitrate,
           title: video.title,
           artist: video.author,
           isStopped: () => _stopped,
@@ -655,6 +670,7 @@ class _AndroidYouTubeSession implements DownloadSession {
           filePath: filePath,
           nativeExtension: extension,
           requestedFormat: _requestedAudioFormat(job),
+          bitrateKbps: _requestedAudioBitrate(job),
           title: video.title,
           artist: video.author,
         );
@@ -849,6 +865,7 @@ class _AndroidDirectSession implements DownloadSession {
         filePath: filePath,
         nativeExtension: sourceExtension,
         requestedFormat: requested,
+        bitrateKbps: _requestedAudioBitrate(job),
         title: p.basenameWithoutExtension(fileName),
       );
     }

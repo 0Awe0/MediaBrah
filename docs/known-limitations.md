@@ -23,3 +23,18 @@ during extraction. Progress labels identify when this fallback is active.
 
 No fixed download-size estimate is guaranteed. Private, unavailable, or
 restricted videos may still fail with either approach.
+
+## Android video resolution and container
+
+The Windows engine (yt-dlp + FFmpeg) honours every resolution and container
+preset. Android uses `youtube_explode_dart`, which exposes muxed MP4 streams
+only (~360p). Higher-resolution and non-MP4 choices remain visible for parity,
+but Android stores the best muxed MP4 the source offers. Audio presets are
+converted locally with FFmpeg Kit, including MP3, M4A, AAC, OPUS, WAV and FLAC.
+
+## Android playlist downloads
+
+Playlist entries are queued as individual jobs so each tape gets independent
+progress, retry handling and a reliable library import. This also avoids the
+Android engine's single-video limitation.
+
