@@ -14,6 +14,7 @@ import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../core/util/formatters.dart';
 import '../../widgets/empty_state_card.dart';
+import '../../widgets/cassette_deck.dart';
 import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
 import 'library_provider.dart';
@@ -120,7 +121,7 @@ class LibraryScreen extends ConsumerWidget {
   }
 }
 
-class _MediaTab extends StatelessWidget {
+class _MediaTab extends ConsumerWidget {
   const _MediaTab({
     required this.items,
     required this.state,
@@ -140,13 +141,13 @@ class _MediaTab extends StatelessWidget {
   final Color accent;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.cassette;
+  Widget build(BuildContext context, WidgetRef ref) {
     final formats = <String>{
       ...state.formats,
       if (state.format != null && state.format!.isNotEmpty) state.format!,
     }.toList()..sort();
-    return Column(
+
+    final shelf = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Search
@@ -159,88 +160,11 @@ class _MediaTab extends StatelessWidget {
         ),
         const SizedBox(height: CassetteSpace.sm),
         // Controls row
-        Wrap(
-          spacing: CassetteSpace.sm,
-          runSpacing: CassetteSpace.xs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            // Filter
-            DropdownButton<LibraryFilter>(
-              value: state.filter,
-              onChanged: (v) => v != null ? notifier.setFilter(v) : null,
-              items: const [
-                DropdownMenuItem(value: LibraryFilter.all, child: Text('All')),
-                DropdownMenuItem(
-                  value: LibraryFilter.video,
-                  child: Text('Video'),
-                ),
-                DropdownMenuItem(
-                  value: LibraryFilter.audio,
-                  child: Text('Audio'),
-                ),
-              ],
-            ),
-            if (formats.length > 1)
-              DropdownButton<String>(
-                value: state.format ?? '',
-                onChanged: (v) => notifier.setFormat(v),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('All formats')),
-                  for (final format in formats)
-                    DropdownMenuItem(
-                      value: format,
-                      child: Text(format.toUpperCase()),
-                    ),
-                ],
-              ),
-            // Sort
-            DropdownButton<LibrarySort>(
-              value: state.sort,
-              onChanged: (v) => v != null ? notifier.setSort(v) : null,
-              items: const [
-                DropdownMenuItem(value: LibrarySort.date, child: Text('Date')),
-                DropdownMenuItem(value: LibrarySort.name, child: Text('Name')),
-                DropdownMenuItem(value: LibrarySort.size, child: Text('Size')),
-                DropdownMenuItem(
-                  value: LibrarySort.duration,
-                  child: Text('Duration'),
-                ),
-              ],
-            ),
-            if (state.channels.isNotEmpty)
-              DropdownButton<String>(
-                value: state.channel ?? '',
-                onChanged: notifier.setChannel,
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text('All channels'),
-                  ),
-                  for (final channel in state.channels)
-                    DropdownMenuItem(value: channel, child: Text(channel)),
-                ],
-              ),
-            IconButton(
-              tooltip: 'Grid view',
-              icon: Icon(
-                Icons.grid_view_rounded,
-                color: state.viewMode == LibraryViewMode.grid
-                    ? accent
-                    : c.inkMuted,
-              ),
-              onPressed: () => notifier.setViewMode(LibraryViewMode.grid),
-            ),
-            IconButton(
-              tooltip: 'List view',
-              icon: Icon(
-                Icons.view_list_rounded,
-                color: state.viewMode == LibraryViewMode.list
-                    ? accent
-                    : c.inkMuted,
-              ),
-              onPressed: () => notifier.setViewMode(LibraryViewMode.list),
-            ),
-          ],
+        _FilterRow(
+          state: state,
+          notifier: notifier,
+          formats: formats,
+          accent: accent,
         ),
         const SizedBox(height: CassetteSpace.md),
         if (state.loading)
@@ -256,18 +180,197 @@ class _MediaTab extends StatelessWidget {
             message: emptyMessage,
           )
         else if (state.viewMode == LibraryViewMode.grid)
-          _Grid(items: items, notifier: notifier)
+          _Grid(items: items, notifier: notifier, selectOnly: false)
         else
-          _List(items: items, notifier: notifier),
+          _List(items: items, notifier: notifier, selectOnly: false),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Narrow windows keep the phone layout: one scrolling shelf.
+        if (constraints.maxWidth < 980 || items.isEmpty) return shelf;
+
+        final selected =
+            items.where((item) => item.id == state.selectedId).firstOrNull ??
+            items.first;
+        final shelfWidth =
+            constraints.maxWidth -
+            CassetteSizes.sidebarWidth -
+            CassetteSpace.lg;
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: shelfWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _WideShelfHint(
+                    message:
+                        'Pick a tape — it drops onto the deck on the right.',
+                  ),
+                  const SizedBox(height: CassetteSpace.md),
+                  TextField(
+                    onChanged: notifier.setQuery,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search_rounded),
+                      hintText: 'Search tapes...',
+                    ),
+                  ),
+                  const SizedBox(height: CassetteSpace.sm),
+                  _FilterRow(
+                    state: state,
+                    notifier: notifier,
+                    formats: formats,
+                    accent: accent,
+                  ),
+                  const SizedBox(height: CassetteSpace.md),
+                  if (state.viewMode == LibraryViewMode.grid)
+                    _Grid(items: items, notifier: notifier, selectOnly: true)
+                  else
+                    _List(items: items, notifier: notifier, selectOnly: true),
+                ],
+              ),
+            ),
+            const SizedBox(width: CassetteSpace.lg),
+            SizedBox(
+              width: CassetteSizes.sidebarWidth,
+              child: BigCassettePlayer(
+                item: selected,
+                spinning: false,
+                onPlay: () => openMedia(context, ref, selected, notifier),
+                onToggleFavorite: () => notifier.toggleFavorite(selected.id),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A short line that explains the desktop shelf + deck interaction.
+class _WideShelfHint extends StatelessWidget {
+  const _WideShelfHint({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: CassetteTypography.monoStyle(
+          size: 10,
+          color: c.inkMuted,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}
+
+/// The filter/sort/view controls shared by the narrow and wide shelf layouts.
+class _FilterRow extends StatelessWidget {
+  const _FilterRow({
+    required this.state,
+    required this.notifier,
+    required this.formats,
+    required this.accent,
+  });
+
+  final LibraryState state;
+  final LibraryNotifier notifier;
+  final List<String> formats;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return Wrap(
+      spacing: CassetteSpace.sm,
+      runSpacing: CassetteSpace.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DropdownButton<LibraryFilter>(
+          value: state.filter,
+          onChanged: (v) => v != null ? notifier.setFilter(v) : null,
+          items: const [
+            DropdownMenuItem(value: LibraryFilter.all, child: Text('All')),
+            DropdownMenuItem(value: LibraryFilter.video, child: Text('Video')),
+            DropdownMenuItem(value: LibraryFilter.audio, child: Text('Audio')),
+          ],
+        ),
+        if (formats.length > 1 || state.format != null)
+          DropdownButton<String>(
+            value: state.format ?? '',
+            onChanged: notifier.setFormat,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All formats')),
+              for (final format in formats)
+                DropdownMenuItem(
+                  value: format,
+                  child: Text(format.toUpperCase()),
+                ),
+            ],
+          ),
+        DropdownButton<LibrarySort>(
+          value: state.sort,
+          onChanged: (v) => v != null ? notifier.setSort(v) : null,
+          items: const [
+            DropdownMenuItem(value: LibrarySort.date, child: Text('Date')),
+            DropdownMenuItem(value: LibrarySort.name, child: Text('Name')),
+            DropdownMenuItem(value: LibrarySort.size, child: Text('Size')),
+            DropdownMenuItem(
+              value: LibrarySort.duration,
+              child: Text('Duration'),
+            ),
+          ],
+        ),
+        if (state.channels.isNotEmpty)
+          DropdownButton<String>(
+            value: state.channel ?? '',
+            onChanged: notifier.setChannel,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All channels')),
+              for (final channel in state.channels)
+                DropdownMenuItem(value: channel, child: Text(channel)),
+            ],
+          ),
+        IconButton(
+          tooltip: 'Grid view',
+          icon: Icon(
+            Icons.grid_view_rounded,
+            color: state.viewMode == LibraryViewMode.grid ? accent : c.inkMuted,
+          ),
+          onPressed: () => notifier.setViewMode(LibraryViewMode.grid),
+        ),
+        IconButton(
+          tooltip: 'List view',
+          icon: Icon(
+            Icons.view_list_rounded,
+            color: state.viewMode == LibraryViewMode.list ? accent : c.inkMuted,
+          ),
+          onPressed: () => notifier.setViewMode(LibraryViewMode.list),
+        ),
       ],
     );
   }
 }
 
 class _Grid extends StatelessWidget {
-  const _Grid({required this.items, required this.notifier});
+  const _Grid({
+    required this.items,
+    required this.notifier,
+    required this.selectOnly,
+  });
   final List<MediaItem> items;
   final LibraryNotifier notifier;
+  final bool selectOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -296,8 +399,11 @@ class _Grid extends StatelessWidget {
                 30,
           ),
           itemCount: items.length,
-          itemBuilder: (context, i) =>
-              _MediaCard(item: items[i], notifier: notifier),
+          itemBuilder: (context, i) => _MediaCard(
+            item: items[i],
+            notifier: notifier,
+            selectOnly: selectOnly,
+          ),
         );
       },
     );
@@ -305,9 +411,14 @@ class _Grid extends StatelessWidget {
 }
 
 class _List extends StatelessWidget {
-  const _List({required this.items, required this.notifier});
+  const _List({
+    required this.items,
+    required this.notifier,
+    required this.selectOnly,
+  });
   final List<MediaItem> items;
   final LibraryNotifier notifier;
+  final bool selectOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -316,38 +427,114 @@ class _List extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, i) =>
-          _MediaListTile(item: items[i], notifier: notifier),
+      itemBuilder: (context, i) => _MediaListTile(
+        item: items[i],
+        notifier: notifier,
+        selectOnly: selectOnly,
+      ),
     );
   }
 }
 
+/// Opens a library tape in the full player. Shared by the shelf cards, the
+/// list tiles and the wide desktop deck so playback always goes through the
+/// same route.
+void openMedia(
+  BuildContext context,
+  WidgetRef ref,
+  MediaItem item,
+  LibraryNotifier notifier,
+) {
+  SoundService.instance.click();
+  notifier.markPlayed(item.id);
+  notifier.select(item.id);
+  final queue = ref
+      .read(libraryProvider)
+      .items
+      .where((entry) => entry.kind == MediaKind.audio)
+      .toList(growable: false);
+  Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute(
+      builder: (_) => item.kind == MediaKind.video
+          ? VideoPlayerScreen(item: item)
+          : MusicPlayerScreen(item: item, queue: queue.isEmpty ? null : queue),
+    ),
+  );
+}
+
 class _MediaCard extends ConsumerWidget {
-  const _MediaCard({required this.item, required this.notifier});
+  const _MediaCard({
+    required this.item,
+    required this.notifier,
+    this.selectOnly = false,
+  });
   final MediaItem item;
   final LibraryNotifier notifier;
+  final bool selectOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
+    final selected = ref.watch(libraryProvider).selectedId == item.id;
     return CassettePanel(
       padding: EdgeInsets.zero,
+      borderColor: selected ? c.accent : null,
+      borderWidth: selected ? CassetteStroke.thick : CassetteStroke.regular,
       child: InkWell(
-        onTap: () => _open(context, ref, item, notifier),
+        onTap: () {
+          if (selectOnly) {
+            SoundService.instance.click();
+            notifier.select(item.id);
+          } else {
+            openMedia(context, ref, item, notifier);
+          }
+        },
         borderRadius: BorderRadius.circular(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Thumbnail area - fixed height to avoid layout issues in GridView
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: MediaThumbnail(
-                url: item.thumbnailUrl,
-                filePath: item.thumbnailPath,
-                icon: item.kind == MediaKind.video
-                    ? Icons.movie_rounded
-                    : Icons.audiotrack_rounded,
-              ),
+            Stack(
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: MediaThumbnail(
+                    url: item.thumbnailUrl,
+                    filePath: item.thumbnailPath,
+                    icon: item.kind == MediaKind.video
+                        ? Icons.movie_rounded
+                        : Icons.audiotrack_rounded,
+                  ),
+                ),
+                if (selected)
+                  Positioned(
+                    top: CassetteSpace.xs,
+                    left: CassetteSpace.xs,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CassetteSpace.sm,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.accent,
+                        borderRadius: BorderRadius.circular(CassetteRadii.pill),
+                        border: Border.all(
+                          color: c.outline,
+                          width: CassetteStroke.hairline,
+                        ),
+                      ),
+                      child: Text(
+                        'ON DECK',
+                        style: CassetteTypography.monoStyle(
+                          size: 8,
+                          weight: FontWeight.w700,
+                          color: c.onAccent,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             // Info area
             Padding(
@@ -387,43 +574,26 @@ class _MediaCard extends ConsumerWidget {
       ),
     );
   }
-
-  void _open(
-    BuildContext context,
-    WidgetRef ref,
-    MediaItem item,
-    LibraryNotifier notifier,
-  ) {
-    SoundService.instance.click();
-    notifier.markPlayed(item.id);
-    final queue = ref
-        .read(libraryProvider)
-        .items
-        .where((entry) => entry.kind == MediaKind.audio)
-        .toList(growable: false);
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => item.kind == MediaKind.video
-            ? VideoPlayerScreen(item: item)
-            : MusicPlayerScreen(
-                item: item,
-                queue: queue.isEmpty ? null : queue,
-              ),
-      ),
-    );
-  }
 }
 
 class _MediaListTile extends ConsumerWidget {
-  const _MediaListTile({required this.item, required this.notifier});
+  const _MediaListTile({
+    required this.item,
+    required this.notifier,
+    this.selectOnly = false,
+  });
   final MediaItem item;
   final LibraryNotifier notifier;
+  final bool selectOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
+    final selected = ref.watch(libraryProvider).selectedId == item.id;
     return CassettePanel(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      borderColor: selected ? c.accent : null,
+      borderWidth: selected ? CassetteStroke.thick : CassetteStroke.regular,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         leading: SizedBox(
@@ -485,23 +655,12 @@ class _MediaListTile extends ConsumerWidget {
           ],
         ),
         onTap: () {
-          SoundService.instance.click();
-          notifier.markPlayed(item.id);
-          final queue = ref
-              .read(libraryProvider)
-              .items
-              .where((entry) => entry.kind == MediaKind.audio)
-              .toList(growable: false);
-          Navigator.of(context, rootNavigator: true).push(
-            MaterialPageRoute(
-              builder: (_) => item.kind == MediaKind.video
-                  ? VideoPlayerScreen(item: item)
-                  : MusicPlayerScreen(
-                      item: item,
-                      queue: queue.isEmpty ? null : queue,
-                    ),
-            ),
-          );
+          if (selectOnly) {
+            SoundService.instance.click();
+            notifier.select(item.id);
+            return;
+          }
+          openMedia(context, ref, item, notifier);
         },
       ),
     );
@@ -566,7 +725,7 @@ class _DownloadsTab extends StatelessWidget {
         message: 'Downloaded tapes will appear here.',
       );
     }
-    return _List(items: downloaded, notifier: notifier);
+    return _List(items: downloaded, notifier: notifier, selectOnly: false);
   }
 }
 
@@ -585,6 +744,6 @@ class _HistoryTab extends StatelessWidget {
         message: 'Tapes you play will show up here.',
       );
     }
-    return _List(items: history, notifier: notifier);
+    return _List(items: history, notifier: notifier, selectOnly: false);
   }
 }

@@ -6,6 +6,7 @@ import 'package:mediabrah/core/theme/cassette_theme.dart';
 import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/features/library/library_screen.dart';
+import 'package:mediabrah/widgets/cassette_deck.dart';
 
 class _FakeRepo implements LibraryRepository {
   List<MediaItem> items;
@@ -86,5 +87,63 @@ void main() {
     await tester.tap(find.text('MUSIC'));
     await tester.pumpAndSettle();
     expect(find.text('Cool Song'), findsOneWidget);
+  });
+
+  testWidgets('wide library shows the shelf with the big cassette deck', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final repo = _FakeRepo([
+      MediaItem(
+        id: 'v1',
+        title: 'Shelf Tape',
+        localPath: r'C:\media\Shelf Tape.mp4',
+        kind: MediaKind.video,
+        format: 'mp4',
+        createdAt: DateTime(2026),
+        durationSeconds: 125,
+      ),
+      MediaItem(
+        id: 'v2',
+        title: 'Second Tape',
+        localPath: r'C:\media\Second Tape.mp4',
+        kind: MediaKind.video,
+        format: 'mp4',
+        createdAt: DateTime(2025),
+        durationSeconds: 60,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          theme: CassetteTheme.light(),
+          home: const Scaffold(body: LibraryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The deck sits beside the shelf on a wide window.
+    expect(find.byType(BigCassettePlayer), findsOneWidget);
+    expect(find.text('ON THE DECK'), findsOneWidget);
+    expect(
+      find.text('Pick a tape — it drops onto the deck on the right.'),
+      findsOneWidget,
+    );
+
+    // A single tap only cues the tape in the deck instead of opening a player.
+    await tester.tap(find.text('Second Tape'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<BigCassettePlayer>(find.byType(BigCassettePlayer)).item?.id,
+      'v2',
+    );
+    expect(find.text('ON DECK'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

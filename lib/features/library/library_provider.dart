@@ -29,6 +29,7 @@ class LibraryState {
     this.selectedTab = 0,
     this.channel,
     this.format,
+    this.selectedId,
   });
 
   final List<MediaItem> items;
@@ -43,6 +44,9 @@ class LibraryState {
   /// Optional file-format filter such as `mp4` or `mp3`.
   final String? format;
 
+  /// Tape highlighted in the wide desktop deck, restored across restarts.
+  final String? selectedId;
+
   LibraryState copyWith({
     List<MediaItem>? items,
     bool? loading,
@@ -53,8 +57,10 @@ class LibraryState {
     int? selectedTab,
     String? channel,
     String? format,
+    String? selectedId,
     bool clearChannel = false,
     bool clearFormat = false,
+    bool clearSelection = false,
   }) {
     return LibraryState(
       items: items ?? this.items,
@@ -66,7 +72,18 @@ class LibraryState {
       selectedTab: selectedTab ?? this.selectedTab,
       channel: clearChannel ? null : (channel ?? this.channel),
       format: clearFormat ? null : (format ?? this.format),
+      selectedId: clearSelection ? null : (selectedId ?? this.selectedId),
     );
+  }
+
+  /// The tape currently highlighted in the wide deck, if still in the library.
+  MediaItem? get selected {
+    if (selectedId != null) {
+      for (final item in items) {
+        if (item.id == selectedId) return item;
+      }
+    }
+    return null;
   }
 
   List<MediaItem> get visible {
@@ -174,6 +191,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
               .firstOrNull ??
           LibraryViewMode.grid,
       selectedTab: (saved['tab'] as int? ?? 0).clamp(0, 4),
+      selectedId: saved['selectedId'] as String?,
       channel: saved['channel'] as String?,
       format: saved['format'] as String?,
     );
@@ -290,6 +308,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     'tab': state.selectedTab,
     'channel': state.channel,
     'format': state.format,
+    'selectedId': state.selectedId,
   });
   void setSort(LibrarySort s) {
     state = state.copyWith(sort: s);
@@ -322,6 +341,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   void setTab(int i) {
     state = state.copyWith(selectedTab: i);
+    _saveView();
+  }
+
+  /// Highlights [id] in the wide desktop deck without changing filters.
+  void select(String id) {
+    if (state.selectedId == id) return;
+    state = state.copyWith(selectedId: id);
     _saveView();
   }
 
