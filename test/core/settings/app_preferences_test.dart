@@ -8,6 +8,7 @@ void main() {
       autoCleanDays: 30,
       autoCleanKeepFavorites: false,
       biometricsEnabled: true,
+      legalAccepted: true,
     );
 
     final decoded = AppPreferences.fromJson(prefs.toJson());
@@ -16,6 +17,7 @@ void main() {
     expect(decoded.autoCleanDays, 30);
     expect(decoded.autoCleanKeepFavorites, isFalse);
     expect(decoded.biometricsEnabled, isTrue);
+    expect(decoded.legalAccepted, isTrue);
   });
 
   test('older settings files default biometrics off', () {
@@ -24,6 +26,7 @@ void main() {
     expect(decoded.biometricsEnabled, isFalse);
     expect(decoded.autoCleanKeepFavorites, isTrue);
     expect(decoded.autoCleanDays, 7);
+    expect(decoded.legalAccepted, isFalse);
   });
 
   test('copyWith can clear the download folder', () {
