@@ -104,6 +104,9 @@ class DownloadQueueState {
 /// stays plain data that is easy to test and, later, persist.
 class DownloadQueue extends Notifier<DownloadQueueState> {
   final Map<String, DownloadSession> _sessions = <String, DownloadSession>{};
+  // Includes engines still starting or stopping. A task must never have two
+  // sessions writing to the same output after a fast pause/resume.
+  final Set<String> _inFlight = <String>{};
   int _nextId = 0;
   bool _disposed = false;
 
@@ -332,8 +335,8 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     'wifiOnly': state.wifiOnly,
   });
 
-  /// Called by the connectivity watcher. New tasks wait while Wi-Fi is
-  /// required but missing; existing transfers are not interrupted here.
+  /// Called by the connectivity watcher. Active tasks are stopped and requeued
+  /// when a required transport disappears; manual pauses remain paused.
   void setOnWifi(bool value) {
     if (value == state.isOnWifi) return;
     _set(state.copyWith(isOnWifi: value));
@@ -388,6 +391,20 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   }
 
   void _pump() {
+    if (_disposed) return;
+    if (state.isBlockedByNetwork) {
+      final running = state.tasks.where((task) => task.isRunning).toList();
+      for (final task in running) {
+        _replace(
+          task.id,
+          (current) => current.copyWith(status: DownloadStatus.queued),
+        );
+        final session = _sessions[task.id];
+        if (session != null) {
+          unawaited(session.stop().catchError((Object _) {}));
+        }
+      }
+    }
     if (Platform.isAndroid) {
       final hasRunning = state.tasks.any((t) => t.isRunning);
       if (hasRunning) {
@@ -398,11 +415,11 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     }
     if (_disposed || !state.canRun) return;
 
-    var running = state.runningCount;
+    var running = _inFlight.length;
     while (running < state.maxConcurrent) {
       DownloadTask? next;
       for (final task in state.tasks) {
-        if (task.isQueued) {
+        if (task.isQueued && !_inFlight.contains(task.id)) {
           next = task;
           break;
         }
@@ -417,6 +434,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
           clearError: true,
         ),
       );
+      _inFlight.add(next.id);
       unawaited(_start(next));
       running++;
     }
@@ -426,6 +444,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     final directory = state.downloadDirectory;
     if (directory == null) {
       _fail(task.id, 'Pick a download folder in Settings first.');
+      _inFlight.remove(task.id);
       _pump();
       return;
     }
@@ -435,10 +454,12 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       engine = ref.read(downloadEngineProvider);
     } on Object catch (error) {
       _fail(task.id, error.toString());
+      _inFlight.remove(task.id);
       _pump();
       return;
     }
 
+    StreamSubscription<DownloadProgress>? progressSubscription;
     try {
       final session = await engine.startDownload(_jobFor(task, directory));
       if (_disposed) {
@@ -447,19 +468,37 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       }
       _sessions[task.id] = session;
 
-      session.progress.listen((progress) {
-        _replace(
-          task.id,
-          (current) => current.copyWith(
-            progress: progress,
-            filePath: progress.filePath ?? current.filePath,
-          ),
-        );
-      }, onError: (Object error) => _fail(task.id, _messageFor(error)));
+      progressSubscription = session.progress.listen(
+        (progress) {
+          if (_disposed || state.taskById(task.id)?.isRunning != true) return;
+          _replace(
+            task.id,
+            (current) => current.copyWith(
+              progress: progress,
+              filePath: progress.filePath ?? current.filePath,
+            ),
+          );
+        },
+        onError: (Object error) {
+          if (!_disposed && state.taskById(task.id)?.isRunning == true) {
+            _fail(task.id, _messageFor(error));
+          }
+        },
+      );
+
+      // Connectivity/user state may change while startDownload is awaiting the
+      // native engine. Stop that late session before allowing another start.
+      if (!state.canRun || state.taskById(task.id)?.isRunning != true) {
+        await session.stop();
+      }
 
       final result = await session.done;
       _sessions.remove(task.id);
-      if (_disposed || result.stopped) return;
+      if (_disposed ||
+          result.stopped ||
+          state.taskById(task.id)?.isRunning != true) {
+        return;
+      }
 
       if (result.isSuccess) {
         final finishedPath = result.filePath ?? task.filePath;
@@ -490,11 +529,17 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       }
     } on EngineException catch (error) {
       _sessions.remove(task.id);
-      _fail(task.id, error.message);
+      if (!_disposed && state.taskById(task.id)?.isRunning == true) {
+        _fail(task.id, error.message);
+      }
     } on Object {
       _sessions.remove(task.id);
-      _fail(task.id, 'Something went wrong while saving that tape.');
+      if (!_disposed && state.taskById(task.id)?.isRunning == true) {
+        _fail(task.id, 'Something went wrong while saving that tape.');
+      }
     } finally {
+      await progressSubscription?.cancel();
+      _inFlight.remove(task.id);
       _pump();
     }
   }
