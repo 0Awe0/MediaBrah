@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:just_audio/just_audio.dart';
 
 /// A single slider row for one EQ band.
 class EqBandSlider extends StatefulWidget {
@@ -7,9 +8,11 @@ class EqBandSlider extends StatefulWidget {
     required this.band,
     required this.min,
     required this.max,
+    required this.onApplied,
   });
 
-  final dynamic band;
+  final AndroidEqualizerBand band;
+  final VoidCallback onApplied;
   final double min;
   final double max;
 
@@ -19,6 +22,8 @@ class EqBandSlider extends StatefulWidget {
 
 class _EqBandSliderState extends State<EqBandSlider> {
   late double _gain;
+  bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
@@ -32,18 +37,41 @@ class _EqBandSliderState extends State<EqBandSlider> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${(widget.band.centerFrequency as num).toStringAsFixed(0)} Hz',
+          '${widget.band.centerFrequency.toStringAsFixed(0)} Hz · ${_gain.toStringAsFixed(1)} dB',
           style: const TextStyle(fontSize: 12),
         ),
         Slider(
           value: _gain.clamp(widget.min, widget.max),
           min: widget.min,
           max: widget.max,
-          onChanged: (v) {
-            setState(() => _gain = v);
-            (widget.band as dynamic).setGain(v);
+          semanticFormatterCallback: (value) =>
+              '${value.toStringAsFixed(1)} decibels',
+          onChanged: _busy
+              ? null
+              : (v) {
+                  setState(() => _gain = v);
+                },
+          onChangeEnd: (value) async {
+            setState(() {
+              _busy = true;
+              _error = null;
+            });
+            try {
+              await widget.band.setGain(value);
+              widget.onApplied();
+            } catch (_) {
+              if (mounted) {
+                setState(() {
+                  _gain = widget.band.gain;
+                  _error = 'Could not apply this band. Try again.';
+                });
+              }
+            } finally {
+              if (mounted) setState(() => _busy = false);
+            }
           },
         ),
+        if (_error != null) Text(_error!),
       ],
     );
   }
