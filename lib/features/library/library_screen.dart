@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
@@ -19,8 +20,69 @@ import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
 import 'library_provider.dart';
 
-class LibraryScreen extends ConsumerWidget {
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
+
+  @override
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  bool _importing = false;
+
+  Future<void> _importFiles() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    try {
+      final files = await openFiles(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Video and audio',
+            extensions: [
+              'mp4',
+              'mkv',
+              'webm',
+              'mov',
+              'm4v',
+              'mp3',
+              'm4a',
+              'aac',
+              'opus',
+              'ogg',
+              'wav',
+              'flac',
+            ],
+            mimeTypes: ['video/*', 'audio/*'],
+          ),
+        ],
+      );
+      if (!mounted || files.isEmpty) return;
+      final added = await ref
+          .read(libraryProvider.notifier)
+          .importLocalFiles(files.map((file) => file.path));
+      if (!mounted) return;
+      final skipped = files.length - added;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported $added tapes.${skipped > 0 ? ' $skipped already present or could not be imported.' : ''}',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not import those files. Check the download folder and try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
 
   static const _tabs = <String>[
     'Videos',
@@ -31,7 +93,7 @@ class LibraryScreen extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final c = context.cassette;
@@ -41,22 +103,38 @@ class LibraryScreen extends ConsumerWidget {
         PageHeader(
           title: 'Library',
           subtitle: 'Your shelf of tapes',
-          trailing: IconButton(
-            tooltip: 'Scan downloads folder',
-            icon: Icon(Icons.folder_open_rounded, color: c.inkMuted),
-            onPressed: () async {
-              final count = await notifier.scanAndImportDownloads();
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    count > 0
-                        ? 'Imported $count tapes from downloads.'
-                        : 'No new tapes found.',
-                  ),
-                ),
-              );
-            },
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: _importing ? 'Importing files…' : 'Import media files',
+                onPressed: _importing ? null : _importFiles,
+                icon: _importing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.file_open_outlined),
+              ),
+              IconButton(
+                tooltip: 'Scan downloads folder',
+                icon: Icon(Icons.folder_open_rounded, color: c.inkMuted),
+                onPressed: () async {
+                  final count = await notifier.scanAndImportDownloads();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        count > 0
+                            ? 'Imported $count tapes from downloads.'
+                            : 'No new tapes found.',
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: CassetteSpace.md),

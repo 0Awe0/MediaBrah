@@ -27,6 +27,7 @@ Build success does not imply native runtime verification.
 | Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. Android EQ presets/custom gains now persist by band frequency and restore within device limits. Native EQ behavior still needs device testing; band count depends on the Android device. |
 | Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Native picker behavior still needs runtime verification. |
 | Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
+| Local import | Library supports native multi-file selection on Android/Windows and copies external media into the configured download folder. Original files are retained. Native picker integration still needs interactive testing. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
 | Accessibility | Some controls have labels/tooltips; a complete keyboard, screen-reader, contrast and text-scaling review remains. |
 | Release | Debug APK/EXE build; signing/AAB and Windows MSIX/installer remain. |

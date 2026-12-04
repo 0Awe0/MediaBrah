@@ -410,7 +410,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
       for (final item in state.items)
         if (item.localPath.isNotEmpty) item.localPath: item,
     };
-    final targetDir = DownloadPaths.defaultDirectory;
+    final targetDir =
+        AppPreferencesStore.read().downloadDirectory ??
+        DownloadPaths.defaultDirectory;
+    if (targetDir == null || targetDir.isEmpty) {
+      throw StateError('Choose a download folder before importing media.');
+    }
     var added = 0;
 
     for (final path in paths) {
@@ -421,18 +426,15 @@ class LibraryNotifier extends Notifier<LibraryState> {
         if (!_isMediaExt(ext)) continue;
 
         var targetPath = path;
-        if (targetDir != null && targetDir.isNotEmpty) {
-          final folder = Directory(targetDir);
-          if (!folder.existsSync()) await folder.create(recursive: true);
-          final alreadyThere =
-              p.equals(p.dirname(path), targetDir) ||
-              p.isWithin(targetDir, path);
-          if (!alreadyThere) {
-            final name = _uniqueFileName(targetDir, p.basename(path));
-            final target = File(p.join(targetDir, name));
-            await source.copy(target.path);
-            targetPath = target.path;
-          }
+        final folder = Directory(targetDir);
+        if (!folder.existsSync()) await folder.create(recursive: true);
+        final alreadyThere =
+            p.equals(p.dirname(path), targetDir) || p.isWithin(targetDir, path);
+        if (!alreadyThere) {
+          final name = _uniqueFileName(targetDir, p.basename(path));
+          final target = File(p.join(targetDir, name));
+          await source.copy(target.path);
+          targetPath = target.path;
         }
 
         if (existingByPath.containsKey(targetPath)) continue;
