@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/cassette_theme.dart';
 import '../../widgets/navigation/cassette_navigation.dart';
+import '../downloads/link_intake.dart';
 
 /// Responsive shell: a floating bottom bar on phones, a slim cream rail on
 /// Windows and other wide layouts.
@@ -27,17 +28,19 @@ class AppShell extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: c.background,
-      body: isWide
-          ? Row(
-              children: [
-                CassetteNavRail(
-                  currentIndex: navigationShell.currentIndex,
-                  onSelected: _goBranch,
-                ),
-                Expanded(child: navigationShell),
-              ],
-            )
-          : navigationShell,
+      body: LinkIntake(
+        child: isWide
+            ? Row(
+                children: [
+                  CassetteNavRail(
+                    currentIndex: navigationShell.currentIndex,
+                    onSelected: _goBranch,
+                  ),
+                  Expanded(child: navigationShell),
+                ],
+              )
+            : navigationShell,
+      ),
       bottomNavigationBar: isWide
           ? null
           : CassetteBottomNav(

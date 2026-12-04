@@ -1,7 +1,9 @@
 package com.mediabrah.mediabrah
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.util.Rational
 import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
@@ -17,9 +19,49 @@ import io.flutter.plugin.common.MethodChannel
 /// authentication requires.
 class MainActivity : AudioServiceFragmentActivity() {
     private val channelName = "mediabrah/native"
+    private var shareChannel: MethodChannel? = null
+
+    companion object {
+        // Retain shares across activity recreation until Dart consumes them.
+        private val pendingShares = mutableListOf<String>()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        receiveShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        if (text.isNullOrEmpty()) return
+        pendingShares.add(text)
+        shareChannel?.invokeMethod("sharesAvailable", null)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        shareChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "mediabrah/share"
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "takeSharedTexts") {
+                    val texts = pendingShares.toList()
+                    pendingShares.clear()
+                    result.success(texts)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
