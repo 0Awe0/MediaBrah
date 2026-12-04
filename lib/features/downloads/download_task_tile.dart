@@ -209,8 +209,15 @@ class _TaskActions extends ConsumerWidget {
     } else {
       buttons.add(
         _action(
+          icon: Icons.replay_rounded,
+          tooltip: 'Record this tape again',
+          onPressed: () => queue.redownload(task.id),
+        ),
+      );
+      buttons.add(
+        _action(
           icon: Icons.delete_outline_rounded,
-          tooltip: 'Remove from list',
+          tooltip: 'Remove from history',
           color: c.inkMuted,
           onPressed: () => queue.remove(task.id),
         ),
