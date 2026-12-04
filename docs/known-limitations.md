@@ -4,7 +4,8 @@
 
 Audio-only streams are tried first. If both bounded attempts fail, MediaBrah
 downloads the smallest available muxed MP4 stream and extracts audio locally.
-MP3 is encoded; compatible M4A audio is copied; Original preserves the source
+MP3 is encoded; compatible M4A audio is copied only when no bitrate is requested;
+Original preserves the source
 audio codec in a compatible audio container.
 
 **Cost:** this fallback transfers video bytes that are discarded afterward.
@@ -53,4 +54,10 @@ download engine does not implement subtitle fetching.
 The library-deck batch passes static analysis, 102 tests, and Windows/Android
 debug builds. Android runtime verification remains pending: no device is
 connected and the available emulator cannot boot in this environment.
+
+Android audio conversion now stages and verifies output before replacing the
+source, including same-format bitrate changes. Explicit M4A bitrate choices
+re-encode compatible AAC rather than silently copying it. Failed conversions
+retain the source and report failure instead of claiming format conversion
+succeeded. These native FFmpeg paths still need device testing.
 

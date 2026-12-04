@@ -295,7 +295,7 @@ String? _requestedAudioFormat(DownloadJob job) {
 /// A numeric kbps choice from `--audio-quality`, or null for yt-dlp's VBR
 /// syntax (`0`, `best`, …).
 int? _requestedAudioBitrate(DownloadJob job) {
-  final index = job.extraArguments.indexOf('--audio-quality');
+  final index = job.extraArguments.lastIndexOf('--audio-quality');
   if (index == -1 || index + 1 >= job.extraArguments.length) return null;
   final text = job.extraArguments[index + 1]
       .toLowerCase()
@@ -330,8 +330,8 @@ String _safeFileName(String title, String extension) {
 }
 
 /// Converts the downloaded audio to the preset's container/bitrate. Returns the
-/// path of the file the library should import. Falls back to the native stream
-/// when conversion is not possible so the user still gets their audio.
+/// path of the verified output. Conversion failures retain the native stream
+/// and report an error instead of claiming the requested format succeeded.
 Future<String> _finalizeAudio({
   required String filePath,
   required String nativeExtension,
@@ -351,7 +351,12 @@ Future<String> _finalizeAudio({
     title: title,
     artist: artist,
   );
-  return converted ?? filePath;
+  if (converted == null) {
+    throw StateError(
+      'Audio conversion failed. The source was kept; retry this tape.',
+    );
+  }
+  return converted;
 }
 
 /// YouTube download session using youtube_explode_dart.
