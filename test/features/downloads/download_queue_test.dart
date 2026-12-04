@@ -43,6 +43,87 @@ class _FakeLibraryRepo implements LibraryRepository {
 }
 
 void main() {
+  test('network loss stops active work but preserves manual pause and cancellation', () async {
+    final engine = FakeEngine();
+    final container = ProviderContainer.test(
+      overrides: [
+        downloadEngineProvider.overrideWithValue(engine),
+        libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+      ],
+    );
+    final queue = container.read(downloadQueueProvider.notifier);
+    queue.setWifiOnly(true);
+    final first = queue.enqueue(
+      url: Uri.parse('https://youtu.be/abcdefghijk'),
+      title: 'First',
+      preset: DownloadPreset.audioMp3,
+    );
+    final second = queue.enqueue(
+      url: Uri.parse('https://youtu.be/lmnopqrstuv'),
+      title: 'Second',
+      preset: DownloadPreset.audioMp3,
+    );
+    await settle();
+    await queue.pause(second);
+    queue.setOnWifi(false);
+    await settle();
+    expect(engine.sessions.every((s) => s.stopped), isTrue);
+    expect(
+      container.read(downloadQueueProvider).taskById(first)!.isQueued,
+      isTrue,
+    );
+    expect(
+      container.read(downloadQueueProvider).taskById(second)!.isPaused,
+      isTrue,
+    );
+    queue.setOnWifi(true);
+    await settle();
+    expect(engine.jobs, hasLength(3));
+    expect(
+      container.read(downloadQueueProvider).taskById(second)!.isPaused,
+      isTrue,
+    );
+    queue.setOnWifi(false);
+    await queue.cancel(first);
+    queue.setOnWifi(true);
+    await settle();
+    expect(engine.jobs, hasLength(3));
+    expect(
+      container.read(downloadQueueProvider).taskById(first)!.status,
+      DownloadStatus.cancelled,
+    );
+  });
+
+  test(
+    'network flapping during engine startup cannot create duplicate sessions',
+    () async {
+      final engine = _DelayedEngine();
+      final container = ProviderContainer.test(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+      queue.setWifiOnly(true);
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/abcdefghijk'),
+        title: 'First',
+        preset: DownloadPreset.audioMp3,
+      );
+      await settle();
+      queue.setOnWifi(false);
+      queue.setOnWifi(true);
+      await settle();
+      expect(engine.jobs, hasLength(1));
+      engine.ready.complete();
+      await settle();
+      expect(engine.sessions.first.stopped, isTrue);
+      expect(engine.jobs, hasLength(2));
+      expect(engine.sessions.last.stopped, isFalse);
+    },
+  );
+
   group('DownloadQueue', () {
     test('starts a task, tracks progress and completes it', () async {
       final engine = FakeEngine();
@@ -453,6 +534,17 @@ class FakeEngine implements DownloadEngine {
     final session = FakeSession(job);
     jobs.add(job);
     sessions.add(session);
+    return session;
+  }
+}
+
+class _DelayedEngine extends FakeEngine {
+  final ready = Completer<void>();
+
+  @override
+  Future<DownloadSession> startDownload(DownloadJob job) async {
+    final session = await super.startDownload(job);
+    await ready.future;
     return session;
   }
 }
