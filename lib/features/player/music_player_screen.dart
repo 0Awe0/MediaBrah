@@ -130,7 +130,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
     if (action.restart) {
       await _player.seek(Duration.zero);
-      await _player.play();
+      unawaited(_player.play());
       return;
     }
     final next = action.next;
@@ -201,8 +201,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           _equalizer = _eq;
         } catch (_) {}
       }
-      await _player.play();
+      // `play()` only completes when playback pauses or ends, so never await
+      // it before showing the player. Load errors above already reach the
+      // error state; this catch covers errors raised after loading.
       if (mounted) setState(() => _ready = true);
+      unawaited(
+        _player.play().catchError((Object e) {
+          if (mounted) {
+            setState(() {
+              _error = true;
+              _errorMessage = e.toString();
+            });
+          }
+        }),
+      );
     } catch (e) {
       if (mounted) {
         setState(() {
