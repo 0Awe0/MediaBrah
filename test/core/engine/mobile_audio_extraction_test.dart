@@ -37,4 +37,18 @@ void main() {
       expect(args, contains('-vn'));
     }
   });
+
+  test('explicit M4A bitrate re-encodes even compatible AAC', () {
+    final args = MobileFfmpeg.extractionArguments(
+      'source.mp4',
+      'output.m4a',
+      format: 'm4a',
+      bitrateKbps: 128,
+      sourceCodec: 'aac',
+      title: 'A song',
+      artist: 'An artist',
+    );
+    expect(args[args.indexOf('-c:a') + 1], 'aac');
+    expect(args[args.indexOf('-b:a') + 1], '128k');
+  });
 }

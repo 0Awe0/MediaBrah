@@ -104,6 +104,7 @@ abstract final class MobileFfmpeg {
     final canCopy =
         normalized == null ||
         (normalized == 'm4a' &&
+            bitrateKbps == null &&
             (sourceCodec == 'aac' || sourceCodec == 'alac'));
     final codec = canCopy ? 'copy' : _codecFor(normalized, sourceCodec);
     final bitrate = !canCopy && _lossyFormat(normalized)
@@ -148,7 +149,7 @@ abstract final class MobileFfmpeg {
       format == 'mp3' || format == 'm4a' || format == 'aac' || format == 'opus';
 
   /// Re-encodes [inputPath] into [format] beside the source and returns the new
-  /// path, or the original path when the conversion is not needed or fails.
+  /// path, or null on failure. The source is kept until output is verified.
   static Future<String?> convertToFormat(
     String inputPath, {
     required String format,
@@ -163,6 +164,11 @@ abstract final class MobileFfmpeg {
       return inputPath;
     }
 
+    // FFmpeg cannot overwrite its input. Stage on the same filesystem so a
+    // verified file can replace the source only after encoding has completed.
+    final staging = await Directory(p.dirname(inputPath))
+        .createTemp('.mediabrah-convert-');
+    final stagedPath = p.join(staging.path, 'audio.$normalized');
     final codec = _codecFor(normalized, null);
     final bitrate = _lossyFormat(normalized)
         ? (bitrateKbps ?? (normalized == 'mp3' ? 320 : 192))
@@ -171,6 +177,8 @@ abstract final class MobileFfmpeg {
       '-y',
       '-i',
       inputPath,
+      '-map',
+      '0:a:0',
       '-vn',
       '-sn',
       '-dn',
@@ -186,14 +194,24 @@ abstract final class MobileFfmpeg {
         '-metadata',
         'artist=${artist.trim()}',
       ],
-      outputPath,
+      stagedPath,
     ];
 
     try {
       final session = await FFmpegKit.executeWithArguments(args);
       final returnCode = await session.getReturnCode();
       if (!ReturnCode.isSuccess(returnCode)) return null;
-      if (!await File(outputPath).exists()) return null;
+      final output = File(stagedPath);
+      if (!await output.exists() || await output.length() == 0) return null;
+      final info = (await FFprobeKit.getMediaInformation(stagedPath))
+          .getMediaInformation();
+      final streams = info?.getStreams();
+      if (streams == null ||
+          !streams.any((s) => s.getType() == 'audio') ||
+          streams.any((s) => s.getType() == 'video')) {
+        return null;
+      }
+      await output.rename(outputPath);
       if (!p.equals(inputPath, outputPath)) {
         try {
           await File(inputPath).delete();
@@ -202,6 +220,10 @@ abstract final class MobileFfmpeg {
       return outputPath;
     } catch (_) {
       return null;
+    } finally {
+      try {
+        await staging.delete(recursive: true);
+      } catch (_) {}
     }
   }
 
