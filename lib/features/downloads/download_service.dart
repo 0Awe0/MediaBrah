@@ -28,6 +28,13 @@ class DownloadService {
 
   final DownloadEngine _engine;
 
+  Future<MediaMetadata> inspectPlaylist(MediaLink link) {
+    final uri = link.isYouTube && link.playlistId != null
+        ? Uri.https(link.uri.host, '/playlist', {'list': link.playlistId!})
+        : link.uri;
+    return _engine.fetchMetadata(uri, playlist: true);
+  }
+
   Future<InspectedLink> inspect(String input) async {
     final link = MediaLinkParser.parse(input);
     final metadata = await _engine.fetchMetadata(
