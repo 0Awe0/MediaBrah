@@ -350,6 +350,8 @@ class _AndroidYouTubeSession implements DownloadSession {
 
   final DownloadJob job;
   YoutubeExplode yt;
+  Directory? _fallbackDirectory;
+  int? _extractionSessionId;
   late final StreamController<DownloadProgress> _controller;
   late final Future<DownloadResult> _done;
 
@@ -367,6 +369,8 @@ class _AndroidYouTubeSession implements DownloadSession {
     _stopped = true;
     // Closing the client interrupts any in-flight range request.
     yt.close();
+    final extraction = _extractionSessionId;
+    if (extraction != null) await MobileFfmpeg.cancelExtraction(extraction);
     await _close();
   }
 
@@ -379,7 +383,8 @@ class _AndroidYouTubeSession implements DownloadSession {
   Future<DownloadResult> _download() async {
     try {
       // Retry once on 403 because YouTube stream URLs expire quickly.
-      for (var attempt = 1; attempt <= 2; attempt++) {
+      final attempts = _isAudioJob(job) ? 3 : 2;
+      for (var attempt = 1; attempt <= attempts; attempt++) {
         if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
         try {
           if (attempt > 1) {
@@ -392,14 +397,19 @@ class _AndroidYouTubeSession implements DownloadSession {
               ),
             );
           }
-          final result = await _attempt(fallback: attempt > 1);
+          final result = await _attempt(
+            fallback: attempt == 2,
+            muxedAudio: attempt == 3,
+          );
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
-          if (result != null) return result;
+          if (result != null && (result.isSuccess || attempt == attempts)) {
+            return result;
+          }
           // A null result means the stream URL expired; retry with a fresh
           // manifest. If the retry also fails, surface the friendly 403 text.
-          if (attempt == 2) {
+          if (attempt == attempts) {
             return DownloadResult(
               exitCode: 403,
               error: _httpError(403, isYouTube: true),
@@ -409,7 +419,7 @@ class _AndroidYouTubeSession implements DownloadSession {
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
-          if (attempt == 2) {
+          if (attempt == attempts) {
             return DownloadResult(
               exitCode: 1,
               error: _friendlyYouTubeError(error),
@@ -423,13 +433,23 @@ class _AndroidYouTubeSession implements DownloadSession {
       );
     } finally {
       yt.close();
-      await _close();
+      final temporary = _fallbackDirectory;
+      try {
+        if (temporary != null && await temporary.exists()) {
+          await temporary.delete(recursive: true);
+        }
+      } finally {
+        await _close();
+      }
     }
   }
 
   /// Returns a finished result, or null when the caller should retry with a
   /// fresh manifest.
-  Future<DownloadResult?> _attempt({required bool fallback}) async {
+  Future<DownloadResult?> _attempt({
+    required bool fallback,
+    required bool muxedAudio,
+  }) async {
     final videoId = _extractVideoId(job.url);
     if (videoId == null) {
       return const DownloadResult(exitCode: 1, error: 'Invalid YouTube URL');
@@ -468,7 +488,17 @@ class _AndroidYouTubeSession implements DownloadSession {
 
     final isAudio = _isAudioJob(job);
     final requestedFormat = _requestedAudioFormat(job);
-    final StreamInfo? selected = isAudio
+    final muxed = _muxedStreams(manifest)
+      ..sort((a, b) {
+        final aSize = a.size.totalBytes;
+        final bSize = b.size.totalBytes;
+        if (aSize <= 0 && bSize > 0) return 1;
+        if (bSize <= 0 && aSize > 0) return -1;
+        return aSize.compareTo(bSize);
+      });
+    final StreamInfo? selected = muxedAudio
+        ? muxed.firstOrNull
+        : isAudio
         ? _bestAudioStream(manifest, preferMp4: requestedFormat == 'm4a')
         : _bestMuxedStream(manifest);
     if (selected == null) {
@@ -478,11 +508,21 @@ class _AndroidYouTubeSession implements DownloadSession {
       );
     }
 
-    final extension = isAudio ? _audioExtension(selected.container) : 'mp4';
-    final filePath = p.join(
-      _baseDirectory(job.outputTemplate),
-      _safeFileName(video.title, extension),
-    );
+    final extension = isAudio && !muxedAudio
+        ? _audioExtension(selected.container)
+        : 'mp4';
+    if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+    if (muxedAudio) {
+      _fallbackDirectory = await Directory.systemTemp.createTemp(
+        'mediabrah-audio-',
+      );
+    }
+    final filePath = muxedAudio
+        ? p.join(_fallbackDirectory!.path, 'source.mp4')
+        : p.join(
+            _baseDirectory(job.outputTemplate),
+            _safeFileName(video.title, extension),
+          );
     await Directory(p.dirname(filePath)).create(recursive: true);
 
     // Use the library's stream client: it adds YouTube's required headers,
@@ -497,7 +537,9 @@ class _AndroidYouTubeSession implements DownloadSession {
     _emit(
       DownloadProgress(
         stage: DownloadStage.starting,
-        message: 'Connecting to the media server…',
+        message: muxedAudio
+            ? 'Audio fallback: downloading video (uses more data)…'
+            : 'Connecting to the media server…',
         filePath: filePath,
       ),
     );
@@ -526,6 +568,7 @@ class _AndroidYouTubeSession implements DownloadSession {
         _emit(
           DownloadProgress(
             stage: DownloadStage.downloading,
+            message: muxedAudio ? 'Audio fallback · extra data' : null,
             fraction: totalBytes == null
                 ? null
                 : (downloadedBytes / totalBytes).clamp(0, 1),
@@ -563,19 +606,59 @@ class _AndroidYouTubeSession implements DownloadSession {
       _emit(
         DownloadProgress(
           stage: DownloadStage.processing,
+          message: muxedAudio ? 'Extracting audio from fallback video…' : null,
           fraction: 1,
           downloadedBytes: downloadedBytes,
           totalBytes: totalBytes ?? downloadedBytes,
           filePath: filePath,
         ),
       );
-      finalPath = await _finalizeAudio(
-        filePath: filePath,
-        nativeExtension: extension,
-        requestedFormat: _requestedAudioFormat(job),
-        title: video.title,
-        artist: video.author,
-      );
+      if (muxedAudio) {
+        final extracted = await MobileFfmpeg.extractAudio(
+          filePath,
+          format: requestedFormat,
+          title: video.title,
+          artist: video.author,
+          isStopped: () => _stopped,
+          onSession: (id) => _extractionSessionId = id,
+        );
+        if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+        final directory = _baseDirectory(job.outputTemplate);
+        await Directory(directory).create(recursive: true);
+        final name = _safeFileName(
+          video.title,
+          p.extension(extracted).substring(1),
+        );
+        var target = p.join(directory, name);
+        var suffix = 1;
+        while (await File(target).exists()) {
+          target = p.join(
+            directory,
+            '${p.basenameWithoutExtension(name)} (${suffix++})${p.extension(name)}',
+          );
+        }
+        final staging = File(
+          '$target.${DateTime.now().microsecondsSinceEpoch}.part',
+        );
+        try {
+          await File(extracted).copy(staging.path);
+          if (_stopped) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
+          await staging.rename(target);
+        } finally {
+          if (await staging.exists()) await staging.delete();
+        }
+        finalPath = target;
+      } else {
+        finalPath = await _finalizeAudio(
+          filePath: filePath,
+          nativeExtension: extension,
+          requestedFormat: _requestedAudioFormat(job),
+          title: video.title,
+          artist: video.author,
+        );
+      }
     }
 
     if (_stopped) {

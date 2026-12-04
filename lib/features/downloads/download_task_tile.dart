@@ -277,9 +277,12 @@ String downloadStatusLine(DownloadTask task) {
     DownloadStatus.queued => 'Waiting for a free reel',
     DownloadStatus.running => switch (progress.stage) {
       DownloadStage.starting => progress.message ?? 'Warming up the deck…',
-      DownloadStage.processing => 'Merging and converting…',
+      DownloadStage.processing => progress.message ?? 'Merging and converting…',
       DownloadStage.completed => 'Taping the label…',
-      DownloadStage.downloading => _downloadingLine(progress),
+      DownloadStage.downloading => [
+        if (progress.message != null) progress.message!,
+        _downloadingLine(progress),
+      ].join(' · '),
     },
     DownloadStatus.paused =>
       task.fraction == null
