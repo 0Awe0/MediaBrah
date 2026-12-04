@@ -14,6 +14,7 @@ import '../../widgets/section_header.dart';
 import '../library/library_provider.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_provider.dart';
+import 'choose_playlist_cover.dart';
 
 class PlaylistsScreen extends ConsumerStatefulWidget {
   const PlaylistsScreen({super.key});
@@ -157,6 +158,9 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
                 items: notifier.resolveItems(playlist, library.items),
                 onDelete: () => notifier.delete(playlist.id),
                 onRename: () => _renameDialog(playlist),
+                onCover: () => choosePlaylistCover(context, ref, playlist.id),
+                onResetCover: () =>
+                    choosePlaylistCover(context, ref, playlist.id, reset: true),
                 onOpen: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => PlaylistDetailScreen(playlist: playlist),
@@ -300,6 +304,8 @@ class _PlaylistTile extends StatelessWidget {
     required this.onDelete,
     required this.onRename,
     required this.onOpen,
+    required this.onCover,
+    required this.onResetCover,
   });
 
   final Playlist playlist;
@@ -307,6 +313,8 @@ class _PlaylistTile extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onRename;
   final VoidCallback onOpen;
+  final VoidCallback onCover;
+  final VoidCallback onResetCover;
 
   @override
   Widget build(BuildContext context) {
@@ -318,7 +326,13 @@ class _PlaylistTile extends StatelessWidget {
         leading: SizedBox(
           width: 48,
           height: 48,
-          child: items.isEmpty
+          child: playlist.coverPath != null
+              ? MediaThumbnail(
+                  filePath: playlist.coverPath,
+                  width: 48,
+                  height: 48,
+                )
+              : items.isEmpty
               ? Container(
                   decoration: BoxDecoration(
                     color: c.surfaceAlt,
@@ -338,10 +352,18 @@ class _PlaylistTile extends StatelessWidget {
           onSelected: (v) {
             if (v == 'rename') onRename();
             if (v == 'delete') onDelete();
+            if (v == 'cover') onCover();
+            if (v == 'reset_cover') onResetCover();
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'rename', child: Text('Rename')),
-            PopupMenuItem(value: 'delete', child: Text('Delete')),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'cover', child: Text('Choose cover')),
+            if (playlist.coverPath != null)
+              const PopupMenuItem(
+                value: 'reset_cover',
+                child: Text('Use automatic cover'),
+              ),
+            const PopupMenuItem(value: 'rename', child: Text('Rename')),
+            const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),
         onTap: onOpen,
