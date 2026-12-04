@@ -9,7 +9,8 @@ import 'package:just_audio/just_audio.dart';
 /// the platform does not support background audio.
 class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   MediaBrahAudioHandler() {
-    _player.playbackEventStream.listen(_broadcastState, onError: (Object _) {});
+    _player.playbackEventStream.listen((_) => _emitState(),
+        onError: (Object _) {});
     _player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {
         playbackState.add(
@@ -19,6 +20,23 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
         );
       }
     });
+  }
+
+  /// Callbacks provided by the player screen so lock-screen, notification,
+  /// Bluetooth and headset next/previous buttons can drive its queue.
+  Future<void> Function()? _onSkipNext;
+  Future<void> Function()? _onSkipPrevious;
+  bool _canSkip = false;
+
+  void setSkipHandlers({
+    Future<void> Function()? onNext,
+    Future<void> Function()? onPrevious,
+    required bool enabled,
+  }) {
+    _onSkipNext = onNext;
+    _onSkipPrevious = onPrevious;
+    _canSkip = enabled && (onNext != null || onPrevious != null);
+    _emitState();
   }
 
   /// Equalizer attached to the shared player when the platform supports it.
@@ -35,12 +53,18 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   AudioPlayer get player => _player;
   AndroidEqualizer? get equalizer => _equalizer;
 
-  Future<void> loadUri(Uri uri, {String? title, String? artist}) async {
+  Future<void> loadUri(
+    Uri uri, {
+    String? title,
+    String? artist,
+    Uri? artUri,
+  }) async {
     mediaItem.add(
       MediaItem(
         id: uri.toString(),
         title: title ?? 'Unknown tape',
         artist: artist,
+        artUri: artUri,
         playable: true,
       ),
     );
@@ -52,6 +76,7 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     String? title,
     String? artist,
     Duration? duration,
+    Uri? artUri,
   }) async {
     mediaItem.add(
       MediaItem(
@@ -59,6 +84,7 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
         title: title ?? 'Unknown tape',
         artist: artist,
         duration: duration,
+        artUri: artUri,
         playable: true,
       ),
     );
@@ -75,6 +101,18 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> seek(Duration position) => _player.seek(position);
 
   @override
+  Future<void> skipToNext() async {
+    final next = _onSkipNext;
+    if (next != null) await next();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    final previous = _onSkipPrevious;
+    if (previous != null) await previous();
+  }
+
+  @override
   Future<void> fastForward() =>
       _player.seek(_player.position + const Duration(seconds: 10));
 
@@ -88,11 +126,13 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     return super.stop();
   }
 
-  void _broadcastState(PlaybackEvent event) {
+  void _emitState() {
     final playing = _player.playing;
     playbackState.add(
       playbackState.value.copyWith(
         controls: [
+          if (_canSkip) MediaControl.skipToPrevious,
+          if (_canSkip) MediaControl.skipToNext,
           MediaControl.rewind,
           if (playing) MediaControl.pause else MediaControl.play,
           MediaControl.fastForward,
@@ -102,8 +142,12 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
+          MediaAction.skipToNext,
+          MediaAction.skipToPrevious,
         },
-        androidCompactActionIndices: const [0, 1, 2],
+        androidCompactActionIndices: _canSkip
+            ? const [0, 3, 1]
+            : const [0, 1, 2],
         processingState: _mapProcessingState(_player.processingState),
         playing: playing,
         updatePosition: _player.position,

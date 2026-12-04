@@ -4,11 +4,18 @@ import android.app.PictureInPictureParams
 import android.os.Build
 import android.util.Rational
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterFragmentActivity
+import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterFragmentActivity() {
+/// Extends [AudioServiceFragmentActivity] so the activity runs on the same
+/// cached Flutter engine as the background audio service. Without this the
+/// audio service refuses the connection and playback stops when the app is
+/// backgrounded.
+///
+/// It still extends FlutterFragmentActivity under the hood, which biometric
+/// authentication requires.
+class MainActivity : AudioServiceFragmentActivity() {
     private val channelName = "mediabrah/native"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

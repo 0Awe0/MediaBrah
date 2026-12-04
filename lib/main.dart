@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tray_manager/tray_manager.dart';
@@ -60,6 +61,11 @@ Future<void> main() async {
   if (Platform.isAndroid) {
     await StoragePaths.initAndroid();
     await DownloadPaths.initAndroidDefaultDir();
+    // Android 13+ hides the media notification unless notification access is
+    // granted. Ask up front so background playback controls are available.
+    try {
+      await FlutterForegroundTask.requestNotificationPermission();
+    } catch (_) {}
   }
 
   MediaBrahAudioHandler? handler;
@@ -69,7 +75,10 @@ Future<void> main() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.mediabrah.channel.audio',
         androidNotificationChannelName: 'MediaBrah playback',
-        androidNotificationOngoing: true,
+        // Keep the service in the foreground while paused so resuming from the
+        // notification does not hit Android 12's background-start restriction.
+        // A foreground service always keeps its notification ongoing.
+        androidStopForegroundOnPause: false,
       ),
     );
   } catch (_) {
