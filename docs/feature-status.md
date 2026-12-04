@@ -1,0 +1,40 @@
+# Feature status
+
+Against `docs/design/Prompt.txt`, after the link-intake implementation.
+Build success does not imply native runtime verification.
+
+## Implemented in this batch
+
+- Windows checks text on the clipboard at launch and when the app regains
+  focus. New URLs appear in a dismissible banner with an Inspect link action.
+- Android accepts `ACTION_SEND` / `text/plain` links, including cold launches
+  and shares delivered to a running activity. Pending shares wait for the
+  Flutter shell (after onboarding/unlock), then enter the same inspection flow.
+- Multiple pending links are queued for inspection; duplicate pending URLs
+  are collapsed. Sharing does not start a download automatically.
+
+## Missing or partial
+
+| Area | Status and follow-up |
+| --- | --- |
+| Download qualities | Presets exist; choices are not fully source-aware. Android video remains muxed MP4, usually around 360p. |
+| Playlists from links | Playlist-only links support per-entry tasks; video-plus-playlist links still need equivalent selection. |
+| Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
+| Subtitles and trim | Windows embedding/SRT sidecars and trim flags exist. Android needs native implementations. |
+| Wi-Fi-only | Interface-name heuristic, not authoritative transport detection. |
+| Background downloads | Foreground-service/tray support exists; recovery after process termination remains incomplete. |
+| Desktop layout | Wide shelf and cassette preview exist; embedded playback in the pane is missing. |
+| Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. EQ controls are Android-only; settings/presets need persistence and device testing. |
+| Playlists | First-four-item cover composition exists. User-selected cover picker is missing. |
+| Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
+| Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
+| Accessibility | Some controls have labels/tooltips; a complete keyboard, screen-reader, contrast and text-scaling review remains. |
+| Release | Debug APK/EXE build; signing/AAB and Windows MSIX/installer remain. |
+
+## Runtime verification pending
+
+- Android: real share intents, lock-screen/Bluetooth audio, conversion formats,
+  notification lifecycle and transport changes. No device is connected; the
+  available emulator cannot boot in this environment.
+- Windows: live clipboard/focus behavior, downloader integration and player
+  flows. Widget tests cover intake behavior with platform channels mocked.
