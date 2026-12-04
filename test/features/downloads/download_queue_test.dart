@@ -12,6 +12,7 @@ import 'package:mediabrah/features/downloads/download_presets.dart';
 import 'package:mediabrah/features/downloads/download_queue.dart';
 import 'package:mediabrah/features/downloads/download_task.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
+import 'package:mediabrah/core/settings/ui_preferences.dart';
 
 class _FakeLibraryRepo implements LibraryRepository {
   @override
@@ -43,6 +44,72 @@ class _FakeLibraryRepo implements LibraryRepository {
 }
 
 void main() {
+  test(
+    'unfinished downloads survive restart as paused with original options',
+    () async {
+      final engine = FakeEngine();
+      final first = ProviderContainer(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final queue = first.read(downloadQueueProvider.notifier);
+      queue.setMaxConcurrent(1);
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/abcdefghijk'),
+        title: 'Running tape',
+        preset: DownloadPreset.audioOpus,
+        extraArguments: ['--audio-quality', '128K'],
+      );
+      await settle();
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/lmnopqrstuv'),
+        title: 'Waiting tape',
+        preset: DownloadPreset.video720,
+      );
+      first.dispose();
+      await settle();
+      final nextEngine = FakeEngine();
+      final second = ProviderContainer.test(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(nextEngine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final restored = second.read(downloadQueueProvider).tasks;
+      expect(restored, hasLength(2));
+      expect(restored.every((task) => task.isPaused), isTrue);
+      expect(nextEngine.jobs, isEmpty);
+      expect(restored.first.preset, DownloadPreset.audioOpus);
+      expect(restored.first.extraArguments, ['--audio-quality', '128K']);
+      second.read(downloadQueueProvider.notifier).resume(restored.first.id);
+      await settle();
+      expect(nextEngine.jobs, hasLength(1));
+      expect(nextEngine.jobs.single.url, restored.first.url);
+    },
+  );
+
+  test('history limit retains unfinished work and skips damaged records', () {
+    UiPreferences().write('downloadHistory', {
+      'tasks': [
+        {'id': 'bad', 'url': 123},
+        for (var i = 0; i < 105; i++)
+          DownloadTask(
+            id: '$i',
+            url: Uri.parse('https://example.com/$i.mp3'),
+            title: 'Tape $i',
+            preset: DownloadPreset.audioMp3,
+            createdAt: DateTime(2026).add(Duration(seconds: i)),
+          ).toJson(),
+      ],
+    });
+    final container = ProviderContainer.test();
+    final restored = container.read(downloadQueueProvider).tasks;
+    expect(restored, hasLength(105));
+    expect(restored.every((task) => task.isPaused), isTrue);
+  });
+
   test('network loss stops active work but preserves manual pause and cancellation', () async {
     final engine = FakeEngine();
     final container = ProviderContainer.test(

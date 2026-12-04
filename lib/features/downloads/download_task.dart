@@ -92,7 +92,7 @@ class DownloadTask {
     );
   }
 
-  /// Serialises a finished task for the persisted download history.
+  /// Serialises a task for history and restart recovery.
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'url': url.toString(),
@@ -115,13 +115,19 @@ class DownloadTask {
     final id = json['id'];
     final url = Uri.tryParse(json['url'] as String? ?? '');
     final title = json['title'];
-    if (id is! String || id.isEmpty || url == null || title is! String) {
+    if (id is! String ||
+        id.isEmpty ||
+        url == null ||
+        !url.hasAuthority ||
+        (url.scheme != 'https' && url.scheme != 'http') ||
+        title is! String) {
       return null;
     }
     final status = DownloadStatus.values
         .where((value) => value.name == json['status'])
         .firstOrNull;
-    if (status == null || !_isFinished(status)) return null;
+    if (status == null) return null;
+    final restoredStatus = _isFinished(status) ? status : DownloadStatus.paused;
 
     return DownloadTask(
       id: id,
@@ -138,10 +144,15 @@ class DownloadTask {
       createdAt:
           DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
-      status: status,
-      progress: const DownloadProgress(
-        stage: DownloadStage.completed,
-        fraction: 1,
+      status: restoredStatus,
+      progress: DownloadProgress(
+        stage: status == DownloadStatus.completed
+            ? DownloadStage.completed
+            : DownloadStage.starting,
+        fraction: status == DownloadStatus.completed ? 1 : null,
+        message: !_isFinished(status)
+            ? 'Restored after restart — resume when ready.'
+            : null,
       ),
       filePath: json['filePath'] as String?,
       error: json['error'] as String?,

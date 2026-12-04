@@ -134,30 +134,40 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   static const String _historySection = 'downloadHistory';
   static const int _historyLimit = 100;
 
-  /// Restores finished downloads so the list doubles as a persistent history.
+  /// Restores history and unfinished tasks. Malformed entries are isolated.
   List<DownloadTask> _loadHistory() {
     final raw = UiPreferences().read(_historySection)['tasks'];
     if (raw is! List) return const <DownloadTask>[];
     final tasks = <DownloadTask>[];
     for (final entry in raw) {
       if (entry is! Map) continue;
-      final task = DownloadTask.fromJson(Map<String, dynamic>.from(entry));
-      if (task != null) tasks.add(task);
+      try {
+        final task = DownloadTask.fromJson(Map<String, dynamic>.from(entry));
+        if (task != null && !tasks.any((existing) => existing.id == task.id)) {
+          tasks.add(task);
+        }
+      } catch (_) {
+        // Keep the rest of the queue if a single saved entry is damaged.
+      }
     }
     tasks.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    if (tasks.length > _historyLimit) {
-      return tasks.sublist(tasks.length - _historyLimit);
-    }
-    return tasks;
+    return _retainedTasks(tasks);
   }
 
-  void _persistHistory() {
-    final finished = state.tasks.where((task) => task.isFinished).toList();
+  List<DownloadTask> _retainedTasks(List<DownloadTask> tasks) {
+    final finished = tasks.where((task) => task.isFinished).toList();
     final trimmed = finished.length > _historyLimit
         ? finished.sublist(finished.length - _historyLimit)
         : finished;
+    final ids = trimmed.map((task) => task.id).toSet();
+    return tasks
+        .where((task) => !task.isFinished || ids.contains(task.id))
+        .toList();
+  }
+
+  void _persistHistory() {
     UiPreferences().write(_historySection, {
-      'tasks': [for (final task in trimmed) task.toJson()],
+      'tasks': [for (final task in _retainedTasks(state.tasks)) task.toJson()],
     });
   }
 
@@ -236,7 +246,6 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         clearError: true,
       ),
     );
-    _persistHistory();
     _pump();
   }
 
@@ -264,7 +273,6 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         tasks: state.tasks.where((task) => task.id != id).toList(),
       ),
     );
-    _persistHistory();
   }
 
   /// Clears completed tapes from the list (files stay on disk).
@@ -276,7 +284,6 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
             .toList(),
       ),
     );
-    _persistHistory();
   }
 
   /// Stops every running task and holds the queue.
@@ -572,12 +579,22 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     final updated = update(tasks[index]);
     tasks[index] = updated;
     _set(state.copyWith(tasks: tasks));
-    if (updated.isFinished) _persistHistory();
   }
 
   void _set(DownloadQueueState next) {
     if (_disposed) return;
+    // Save lifecycle changes, not every progress tick.
+    final changed =
+        state.tasks.length != next.tasks.length ||
+        List.generate(next.tasks.length, (index) => index).any((index) {
+          final before = state.tasks[index];
+          final after = next.tasks[index];
+          return before.id != after.id ||
+              before.status != after.status ||
+              before.filePath != after.filePath;
+        });
     state = next;
+    if (changed) _persistHistory();
   }
 
   static String _messageFor(Object error) {
