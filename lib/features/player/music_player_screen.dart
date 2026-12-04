@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -148,6 +149,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Future<void> _init() async {
     try {
+      // Android 13+ hides the media notification unless notification access is
+      // granted. Ask when playback starts so the prompt appears in context.
+      if (Platform.isAndroid) {
+        try {
+          await FlutterForegroundTask.requestNotificationPermission();
+        } catch (_) {}
+      }
       final item = _item;
       if (item.localPath.isEmpty) {
         throw StateError('No local path for item');
