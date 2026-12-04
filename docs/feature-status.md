@@ -21,7 +21,7 @@ Build success does not imply native runtime verification.
 | Playlists from links | Playlist-only and video-plus-playlist links support entry selection and individual tasks. Empty/failed lookups expose retry; entries without usable links are rejected instead of silently queuing a whole playlist. |
 | Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
 | Subtitles and trim | Windows embedding/SRT sidecars and trim flags exist. Android needs native implementations. |
-| Wi-Fi-only | Interface-name heuristic, not authoritative transport detection. |
+| Wi-Fi-only | Uses platform connectivity reports and rechecks on resume. Queued tasks wait on cellular/unknown/VPN-only reports; active transfers are not yet interrupted on transport loss. Transport availability does not guarantee Internet access. |
 | Background downloads | Foreground-service/tray support exists; recovery after process termination remains incomplete. |
 | Desktop layout | Wide shelf and cassette preview exist; embedded playback in the pane is missing. |
 | Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. EQ controls are Android-only; settings/presets need persistence and device testing. |

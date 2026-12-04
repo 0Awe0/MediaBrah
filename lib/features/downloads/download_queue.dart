@@ -332,8 +332,8 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     'wifiOnly': state.wifiOnly,
   });
 
-  /// Called by the connectivity watcher. Pausing happens automatically while
-  /// Wi-Fi is required but missing.
+  /// Called by the connectivity watcher. New tasks wait while Wi-Fi is
+  /// required but missing; existing transfers are not interrupted here.
   void setOnWifi(bool value) {
     if (value == state.isOnWifi) return;
     _set(state.copyWith(isOnWifi: value));

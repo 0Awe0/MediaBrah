@@ -25,13 +25,14 @@ class _ConnectivityBootstrap extends ConsumerStatefulWidget {
       _ConnectivityBootstrapState();
 }
 
-class _ConnectivityBootstrapState
-    extends ConsumerState<_ConnectivityBootstrap> {
+class _ConnectivityBootstrapState extends ConsumerState<_ConnectivityBootstrap>
+    with WidgetsBindingObserver {
   ConnectivityWatcher? _watcher;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _watcher = ConnectivityWatcher((allowed) {
@@ -42,8 +43,14 @@ class _ConnectivityBootstrapState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _watcher?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _watcher?.refresh();
   }
 
   @override
