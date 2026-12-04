@@ -16,6 +16,7 @@ import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../widgets/page_layout.dart';
 import 'eq_band_slider.dart';
+import '../../core/settings/equalizer_preferences.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({super.key, required this.item, this.queue});
@@ -42,7 +43,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   Timer? _sleepTimer;
   int? _sleepMinutes;
   bool _miniPlayer = false;
-  dynamic _equalizer; // AndroidEqualizer when supported
+  AndroidEqualizer? _equalizer;
   late final List<MediaItem> _queue;
   int _index = 0;
   StreamSubscription<ProcessingState>? _stateSub;
@@ -199,6 +200,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       if (_eq != null) {
         try {
           await _eq.setEnabled(true);
+          final parameters = await _eq.parameters;
+          final saved = EqualizerPreferences.load();
+          for (final band in parameters.bands) {
+            await band.setGain(
+              saved.gainFor(
+                band.centerFrequency,
+                parameters.minDecibels,
+                parameters.maxDecibels,
+              ),
+            );
+          }
           _equalizer = _eq;
         } catch (_) {}
       }
@@ -379,12 +391,25 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   Future<void> _showEq() async {
     final eq = _equalizer;
     if (eq == null) return;
-    final params = await (eq as dynamic).parameters;
+    final params = await eq.parameters;
     if (!mounted) return;
-    final bands = (params.bands as List).cast<dynamic>();
-    final minDb = (params.minDecibels as num).toDouble();
-    final maxDb = (params.maxDecibels as num).toDouble();
+    final bands = params.bands;
+    final minDb = params.minDecibels;
+    final maxDb = params.maxDecibels;
     var version = 0;
+    var applying = false;
+    var selectedPreset = EqualizerPreferences.load().preset;
+    String? error;
+
+    void save(String preset) {
+      EqualizerPreferences(
+        preset: preset,
+        gains: {
+          for (final band in bands)
+            band.centerFrequency.toStringAsFixed(0): band.gain,
+        },
+      ).save();
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -392,21 +417,32 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            void applyPreset(String preset) {
-              for (final band in bands) {
-                final frequency = ((band as dynamic).centerFrequency as num)
-                    .toDouble();
-                final gain = _eqPresetGain(
-                  preset,
-                  frequency,
-                ).clamp(minDb, maxDb);
-                unawaited(
-                  Future.sync(() => (band as dynamic).setGain(gain))
-                      .catchError((Object _) {}),
-                );
+            Future<void> applyPreset(String preset) async {
+              setSheetState(() {
+                applying = true;
+                error = null;
+              });
+              try {
+                for (final band in bands) {
+                  await band.setGain(
+                    EqualizerPreferences.curve(
+                      preset,
+                      band.centerFrequency,
+                    ).clamp(minDb, maxDb),
+                  );
+                }
+                save(preset);
+                selectedPreset = preset;
+              } catch (_) {
+                error = 'Could not apply the preset. Try again.';
+              } finally {
+                if (context.mounted) {
+                  setSheetState(() {
+                    applying = false;
+                    version++;
+                  });
+                }
               }
-              // Rebuild the sliders so their thumbs jump to the preset values.
-              setSheetState(() => version++);
             }
 
             return DraggableScrollableSheet(
@@ -418,12 +454,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    '10-band equalizer',
+                    '${bands.length}-band equalizer',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Drag a band, or start from a preset.',
+                    'Preset: $selectedPreset · Release a slider to apply.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -440,21 +476,33 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       ])
                         ActionChip(
                           label: Text(preset),
-                          onPressed: () => applyPreset(preset),
+                          onPressed: applying
+                              ? null
+                              : () => applyPreset(preset),
                         ),
                     ],
                   ),
                   const Divider(height: 24),
+                  if (error != null) Text(error!),
                   for (var index = 0; index < bands.length; index++)
-                    EqBandSlider(
-                      key: ValueKey('eq-$version-$index'),
-                      band: bands[index],
-                      min: minDb,
-                      max: maxDb,
+                    AbsorbPointer(
+                      absorbing: applying,
+                      child: EqBandSlider(
+                        key: ValueKey('eq-$version-$index'),
+                        band: bands[index],
+                        min: minDb,
+                        max: maxDb,
+                        onApplied: () {
+                          save('Custom');
+                          if (context.mounted) {
+                            setSheetState(() => selectedPreset = 'Custom');
+                          }
+                        },
+                      ),
                     ),
                   const SizedBox(height: 8),
                   Text(
-                    'Changes apply immediately and only affect Android audio.',
+                    'Settings are saved for Android audio on this device.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -464,22 +512,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         );
       },
     );
-  }
-
-  /// A simple gain curve keyed by the band's centre frequency.
-  double _eqPresetGain(String preset, double frequency) {
-    return switch (preset) {
-      'Bass' => frequency < 250 ? 7 : (frequency < 1000 ? 3 : 0),
-      'Vocal' => frequency >= 500 && frequency <= 4000 ? 5 : -1,
-      'Treble' => frequency > 4000 ? 7 : (frequency > 2000 ? 3 : 0),
-      'Loudness' =>
-        frequency < 150
-            ? 6
-            : frequency > 6000
-            ? 5
-            : -1,
-      _ => 0,
-    };
   }
 
   void _showQueue() {

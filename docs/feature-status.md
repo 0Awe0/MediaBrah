@@ -24,7 +24,7 @@ Build success does not imply native runtime verification.
 | Wi-Fi-only | Uses platform connectivity reports and rechecks on resume. Active tasks stop and requeue on transport loss; manual pauses/cancellations are preserved. New sessions wait for old ones to stop. Transport availability does not guarantee Internet access; native network switching still needs device testing. |
 | Background downloads | Foreground-service/tray support exists; recovery after process termination remains incomplete. |
 | Desktop layout | Wide shelf and cassette preview exist; embedded playback in the pane is missing. |
-| Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. EQ controls are Android-only; settings/presets need persistence and device testing. |
+| Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. Android EQ presets/custom gains now persist by band frequency and restore within device limits. Native EQ behavior still needs device testing; band count depends on the Android device. |
 | Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Native picker behavior still needs runtime verification. |
 | Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
