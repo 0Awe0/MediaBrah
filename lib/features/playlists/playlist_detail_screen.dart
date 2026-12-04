@@ -18,6 +18,7 @@ import '../library/library_provider.dart';
 import '../player/music_player_screen.dart';
 import '../player/video_player_screen.dart';
 import 'playlist_provider.dart';
+import 'choose_playlist_cover.dart';
 
 class PlaylistDetailScreen extends ConsumerWidget {
   const PlaylistDetailScreen({super.key, required this.playlist});
@@ -40,18 +41,38 @@ class PlaylistDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(current.name),
+        title: Row(
+          children: [
+            if (current.coverPath != null) ...[
+              MediaThumbnail(filePath: current.coverPath, width: 36, height: 36),
+              const SizedBox(width: CassetteSpace.sm),
+            ],
+            Expanded(child: Text(current.name, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: 'Choose playlist cover',
+            icon: const Icon(Icons.image_outlined),
+            onPressed: () => choosePlaylistCover(context, ref, current.id),
+          ),
           IconButton(
             tooltip: 'Add tapes',
             icon: const Icon(Icons.playlist_add_rounded),
             onPressed: () => _addItems(context, ref, current, library.items),
           ),
           PopupMenuButton<String>(
-            onSelected: (value) => _export(context, current, items, value),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'm3u', child: Text('Export as M3U')),
-              PopupMenuItem(value: 'json', child: Text('Export as JSON')),
+            onSelected: (value) => value == 'reset_cover'
+                ? choosePlaylistCover(context, ref, current.id, reset: true)
+                : _export(context, current, items, value),
+            itemBuilder: (_) => [
+              if (current.coverPath != null)
+                const PopupMenuItem(
+                  value: 'reset_cover',
+                  child: Text('Use automatic cover'),
+                ),
+              const PopupMenuItem(value: 'm3u', child: Text('Export as M3U')),
+              const PopupMenuItem(value: 'json', child: Text('Export as JSON')),
             ],
           ),
         ],

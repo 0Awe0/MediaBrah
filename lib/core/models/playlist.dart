@@ -21,6 +21,7 @@ class Playlist {
     String? name,
     String? description,
     String? coverPath,
+    bool clearCover = false,
     List<String>? itemIds,
     DateTime? updatedAt,
   }) {
@@ -28,7 +29,7 @@ class Playlist {
       id: id,
       name: name ?? this.name,
       description: description ?? this.description,
-      coverPath: coverPath ?? this.coverPath,
+      coverPath: clearCover ? null : (coverPath ?? this.coverPath),
       itemIds: itemIds ?? this.itemIds,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

@@ -1,14 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/models/playlist.dart';
 import '../../core/playlists/playlist_transfer.dart';
+import '../../core/playlists/playlist_cover_store.dart';
 import '../../core/storage/playlist_repository.dart';
 
 final playlistRepositoryProvider = Provider<PlaylistRepository>((ref) {
   return JsonPlaylistRepository();
 });
+
+final playlistCoverStoreProvider = Provider((ref) => PlaylistCoverStore());
 
 class PlaylistState {
   const PlaylistState({
@@ -68,8 +72,35 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
 
   Future<void> delete(String id) async {
     final repo = ref.read(playlistRepositoryProvider);
+    final cover = state.playlists.firstWhere((p) => p.id == id).coverPath;
     await repo.delete(id);
     await refresh();
+    await ref.read(playlistCoverStoreProvider).removeOwned(cover);
+  }
+
+  Future<void> setCover(String id, XFile? source) async {
+    final store = ref.read(playlistCoverStoreProvider);
+    final path = source == null ? null : await store.importImage(source);
+    String? oldPath;
+    try {
+      // Re-read after the picker/import so other edits are preserved.
+      final existing = state.playlists.firstWhere((p) => p.id == id);
+      oldPath = existing.coverPath;
+      await ref
+          .read(playlistRepositoryProvider)
+          .upsert(
+            existing.copyWith(
+              coverPath: path,
+              clearCover: path == null,
+              updatedAt: DateTime.now(),
+            ),
+          );
+    } catch (_) {
+      await store.removeOwned(path);
+      rethrow;
+    }
+    await refresh();
+    await store.removeOwned(oldPath);
   }
 
   Future<void> addItems(String playlistId, List<String> itemIds) async {

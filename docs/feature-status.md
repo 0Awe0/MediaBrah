@@ -25,7 +25,7 @@ Build success does not imply native runtime verification.
 | Background downloads | Foreground-service/tray support exists; recovery after process termination remains incomplete. |
 | Desktop layout | Wide shelf and cassette preview exist; embedded playback in the pane is missing. |
 | Music | Waveform progress, gapless/crossfade and Windows SMTC are missing. EQ controls are Android-only; settings/presets need persistence and device testing. |
-| Playlists | First-four-item cover composition exists. User-selected cover picker is missing. |
+| Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Native picker behavior still needs runtime verification. |
 | Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
 | Accessibility | Some controls have labels/tooltips; a complete keyboard, screen-reader, contrast and text-scaling review remains. |
