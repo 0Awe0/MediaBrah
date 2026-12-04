@@ -21,26 +21,17 @@ class LegalNoticeGate extends ConsumerStatefulWidget {
 }
 
 class _LegalNoticeGateState extends ConsumerState<LegalNoticeGate> {
-  bool _checked = false;
-
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
-  }
-
-  Future<void> _check() async {
-    if (_checked || !mounted) return;
-    _checked = true;
+  Widget build(BuildContext context) {
     final accepted =
         LegalNoticeGate.acceptedOverride ??
-        ref.read(appPreferencesProvider).legalAccepted;
-    if (accepted) return;
+        ref.watch(appPreferencesProvider).legalAccepted;
+    if (accepted) return widget.child;
 
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => PopScope(
+    // MaterialApp.builder is above the router's Navigator. Render the gate
+    // directly here rather than attempting to push a dialog through it.
+    return Scaffold(
+      body: PopScope(
         canPop: false,
         child: AlertDialog(
           title: Row(
@@ -76,9 +67,6 @@ class _LegalNoticeGateState extends ConsumerState<LegalNoticeGate> {
                 await ref
                     .read(appPreferencesProvider.notifier)
                     .acceptLegalNotice();
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
               },
               child: const Text('Got it, let\'s tape'),
             ),
@@ -87,7 +75,4 @@ class _LegalNoticeGateState extends ConsumerState<LegalNoticeGate> {
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

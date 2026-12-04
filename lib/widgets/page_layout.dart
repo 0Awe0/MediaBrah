@@ -89,10 +89,20 @@ class PageHeader extends StatelessWidget {
 
 /// A bordered cream panel used to group settings and info rows.
 class CassettePanel extends StatelessWidget {
-  const CassettePanel({super.key, required this.child, this.padding});
+  const CassettePanel({
+    super.key,
+    required this.child,
+    this.padding,
+    this.borderColor,
+    this.borderWidth = CassetteStroke.regular,
+  });
 
   final Widget child;
   final EdgeInsets? padding;
+
+  /// Overrides the outline colour, used to highlight a selected card.
+  final Color? borderColor;
+  final double borderWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +115,7 @@ class CassettePanel extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(CassetteRadii.lg),
-        side: BorderSide(color: c.outline, width: CassetteStroke.regular),
+        side: BorderSide(color: borderColor ?? c.outline, width: borderWidth),
       ),
       child: Padding(
         padding: padding ?? const EdgeInsets.all(CassetteSpace.md),

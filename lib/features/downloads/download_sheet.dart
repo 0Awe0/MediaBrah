@@ -36,7 +36,7 @@ class _DownloadSheet extends ConsumerStatefulWidget {
   ConsumerState<_DownloadSheet> createState() => _DownloadSheetState();
 }
 
-enum _SubtitleMode { off, english, all }
+enum _SubtitleMode { off, english, srtEnglish, all }
 
 /// Container choices for video downloads. yt-dlp remuxes where it can and
 /// re-encodes only when a container cannot carry the source codecs.
@@ -133,6 +133,16 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         break;
       case _SubtitleMode.english:
         extras.addAll(['--embed-subs', '--sub-langs', 'en,en-orig']);
+      case _SubtitleMode.srtEnglish:
+        // Keep the subtitle as a sidecar .srt next to the media for players
+        // that do not read embedded tracks.
+        extras.addAll([
+          '--write-subs',
+          '--sub-langs',
+          'en,en-orig',
+          '--convert-subs',
+          'srt',
+        ]);
       case _SubtitleMode.all:
         extras.addAll(['--embed-subs', '--sub-langs', 'all']);
     }
@@ -414,10 +424,14 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       ChoiceChip(
                         label: Text(_subtitleLabel(mode)),
                         selected: _subtitleMode == mode,
-                        onSelected: (_) => setState(() => _subtitleMode = mode),
+                        onSelected: Platform.isAndroid
+                            ? null
+                            : (_) => setState(() => _subtitleMode = mode),
                       ),
                   ],
                 ),
+                if (Platform.isAndroid)
+                  const Text('Subtitle downloads are available on Windows.'),
                 const SizedBox(height: CassetteSpace.sm),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -814,7 +828,8 @@ class _PlaylistNote extends StatelessWidget {
 String _subtitleLabel(_SubtitleMode mode) {
   return switch (mode) {
     _SubtitleMode.off => 'None',
-    _SubtitleMode.english => 'English',
+    _SubtitleMode.english => 'Embed EN',
+    _SubtitleMode.srtEnglish => 'SRT EN',
     _SubtitleMode.all => 'All',
   };
 }
