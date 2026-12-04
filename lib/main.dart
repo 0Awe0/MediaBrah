@@ -11,7 +11,44 @@ import 'app.dart';
 import 'core/audio/audio_handler.dart';
 import 'core/audio/audio_provider.dart';
 import 'core/engine/download_paths.dart';
+import 'core/services/connectivity_watcher.dart';
 import 'core/storage/storage_paths.dart';
+import 'features/downloads/download_queue.dart';
+
+class _ConnectivityBootstrap extends ConsumerStatefulWidget {
+  const _ConnectivityBootstrap({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_ConnectivityBootstrap> createState() =>
+      _ConnectivityBootstrapState();
+}
+
+class _ConnectivityBootstrapState
+    extends ConsumerState<_ConnectivityBootstrap> {
+  ConnectivityWatcher? _watcher;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _watcher = ConnectivityWatcher((allowed) {
+        ref.read(downloadQueueProvider.notifier).setOnWifi(allowed);
+      })..start();
+    });
+  }
+
+  @override
+  void dispose() {
+    _watcher?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 class _TrayListener extends TrayListener {
   @override
@@ -98,7 +135,7 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [audioHandlerProvider.overrideWithValue(handler)],
-      child: const MediaBrahApp(),
+      child: const _ConnectivityBootstrap(child: MediaBrahApp()),
     ),
   );
 }

@@ -9,6 +9,7 @@ import 'features/lock/lock_screen.dart';
 import 'core/theme/cassette_theme.dart';
 import 'core/theme/cassette_tokens.dart';
 import 'core/theme/theme_settings.dart';
+import 'features/legal/legal_notice_gate.dart';
 
 class MediaBrahApp extends ConsumerWidget {
   const MediaBrahApp({super.key});
@@ -41,21 +42,23 @@ class MediaBrahApp extends ConsumerWidget {
       themeAnimationCurve: Curves.easeOutCubic,
       builder: (context, child) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return LockGate(
-          child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              systemNavigationBarColor: Colors.transparent,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarContrastEnforced: false,
-              statusBarIconBrightness: isDark
-                  ? Brightness.light
-                  : Brightness.dark,
-              systemNavigationBarIconBrightness: isDark
-                  ? Brightness.light
-                  : Brightness.dark,
+        return LegalNoticeGate(
+          child: LockGate(
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarDividerColor: Colors.transparent,
+                systemNavigationBarContrastEnforced: false,
+                statusBarIconBrightness: isDark
+                    ? Brightness.light
+                    : Brightness.dark,
+                systemNavigationBarIconBrightness: isDark
+                    ? Brightness.light
+                    : Brightness.dark,
+              ),
+              child: child ?? const SizedBox.shrink(),
             ),
-            child: child ?? const SizedBox.shrink(),
           ),
         );
       },
