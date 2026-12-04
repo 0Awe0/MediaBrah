@@ -18,7 +18,7 @@ Build success does not imply native runtime verification.
 | Area | Status and follow-up |
 | --- | --- |
 | Download qualities | Presets exist; choices are not fully source-aware. Android video remains muxed MP4, usually around 360p. |
-| Playlists from links | Playlist-only links support per-entry tasks; video-plus-playlist links still need equivalent selection. |
+| Playlists from links | Playlist-only and video-plus-playlist links support entry selection and individual tasks. Empty/failed lookups expose retry; entries without usable links are rejected instead of silently queuing a whole playlist. |
 | Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
 | Subtitles and trim | Windows embedding/SRT sidecars and trim flags exist. Android needs native implementations. |
 | Wi-Fi-only | Interface-name heuristic, not authoritative transport detection. |

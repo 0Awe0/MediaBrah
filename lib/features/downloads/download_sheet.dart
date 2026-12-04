@@ -67,6 +67,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   _VideoContainer _container = _VideoContainer.mp4;
   int? _bitrate;
   final Set<int> _selectedEntries = <int>{};
+  late List<MediaMetadata> _entries;
+  bool _loadingPlaylist = false;
+  String? _playlistError;
   final TextEditingController _trimStartController = TextEditingController();
   final TextEditingController _trimEndController = TextEditingController();
 
@@ -94,14 +97,51 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     _preset = audioFirst ? DownloadPreset.audioMp3 : DownloadPreset.videoBest;
     _bitrate = _preset.defaultBitrate;
     _playlist = _inspected.startsAsPlaylist;
-    if (_isPlaylistOnly && _inspected.metadata.entries.isNotEmpty) {
+    _entries = _inspected.metadata.entries;
+    if (_entries.isNotEmpty) {
       _selectedEntries.addAll(
-        List<int>.generate(
-          _inspected.metadata.entries.length,
-          (index) => index,
-        ),
+        List<int>.generate(_entries.length, (index) => index),
       );
     }
+    if (_playlist && _entries.isEmpty) {
+      _playlistError = 'No downloadable entries were returned.';
+    }
+  }
+
+  Future<void> _loadPlaylist() async {
+    if (_loadingPlaylist) return;
+    setState(() {
+      _loadingPlaylist = true;
+      _playlistError = null;
+    });
+    try {
+      final metadata = await ref
+          .read(downloadServiceProvider)
+          .inspectPlaylist(_inspected.link);
+      if (!mounted) return;
+      setState(() {
+        _entries = metadata.entries;
+        _selectedEntries
+          ..clear()
+          ..addAll(List.generate(_entries.length, (index) => index));
+        if (_entries.isEmpty) {
+          _playlistError = 'No downloadable entries were returned.';
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _playlistError = 'Could not load the playlist. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingPlaylist = false);
+    }
+  }
+
+  void _togglePlaylist(bool value) {
+    setState(() => _playlist = value);
+    if (value && _entries.isEmpty) _loadPlaylist();
   }
 
   List<DownloadPreset> get _presets => _kind == DownloadKind.video
@@ -176,11 +216,12 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   void _queue() {
     final extras = _buildExtras();
     final link = _inspected.link;
-    final entries = _inspected.metadata.entries;
+    final entries = _entries;
     final queue = ref.read(downloadQueueProvider.notifier);
     final messenger = ScaffoldMessenger.of(context);
 
-    if (_isPlaylistOnly && entries.isNotEmpty) {
+    if (_playlist) {
+      if (_loadingPlaylist || entries.isEmpty) return;
       final selected = _selectedEntries.toList()..sort();
       if (selected.isEmpty) {
         messenger.showSnackBar(
@@ -220,12 +261,14 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         return;
       }
 
-      // Some engines do not expose per-entry URLs; ask yt-dlp for the chosen
-      // 1-based positions in a single playlist job instead.
-      extras.addAll([
-        '--playlist-items',
-        selected.map((index) => '${index + 1}').join(','),
-      ]);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'A selected tape has no usable link. Deselect it and try again.',
+          ),
+        ),
+      );
+      return;
     }
 
     queue.enqueue(
@@ -470,13 +513,33 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     ],
                   ),
                 ],
-                if (_isPlaylistOnly && metadata.entries.isNotEmpty) ...[
+                if (link.playlistId != null && !_isPlaylistOnly) ...[
+                  const SizedBox(height: CassetteSpace.md),
+                  _PlaylistToggle(
+                    value: _playlist,
+                    onChanged: _togglePlaylist,
+                    count: _entries.length,
+                  ),
+                ],
+                if (_playlist && _loadingPlaylist)
+                  const Padding(
+                    padding: EdgeInsets.all(CassetteSpace.md),
+                    child: LinearProgressIndicator(),
+                  ),
+                if (_playlist && _playlistError != null) ...[
+                  Text(_playlistError!),
+                  TextButton(
+                    onPressed: _loadingPlaylist ? null : _loadPlaylist,
+                    child: const Text('Retry playlist'),
+                  ),
+                ],
+                if (_playlist && _entries.isNotEmpty) ...[
                   const SizedBox(height: CassetteSpace.md),
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'TAPES IN THIS SET (${metadata.entries.length})',
+                          'TAPES IN THIS SET (${_entries.length})',
                           style: CassetteTypography.tapeLabel(
                             size: 9.5,
                             color: c.inkMuted,
@@ -489,7 +552,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                             ..clear()
                             ..addAll(
                               List<int>.generate(
-                                metadata.entries.length,
+                                _entries.length,
                                 (index) => index,
                               ),
                             );
@@ -507,7 +570,6 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   Container(
                     height: 220,
                     decoration: BoxDecoration(
-                      color: c.surfaceAlt,
                       borderRadius: BorderRadius.circular(CassetteRadii.sm),
                       border: Border.all(
                         color: c.outline,
@@ -516,9 +578,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     ),
                     child: ListView.builder(
                       padding: EdgeInsets.zero,
-                      itemCount: metadata.entries.length,
+                      itemCount: _entries.length,
                       itemBuilder: (context, index) {
-                        final entry = metadata.entries[index];
+                        final entry = _entries[index];
                         return CheckboxListTile(
                           dense: true,
                           value: _selectedEntries.contains(index),
@@ -551,23 +613,17 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       },
                     ),
                   ),
-                ] else if (link.playlistId != null) ...[
-                  const SizedBox(height: CassetteSpace.md),
-                  if (link.videoId != null)
-                    _PlaylistToggle(
-                      value: _playlist,
-                      onChanged: (value) => setState(() => _playlist = value),
-                      count: _inspected.playlistLength,
-                    )
-                  else
-                    _PlaylistNote(count: _inspected.playlistLength),
                 ],
                 const SizedBox(height: CassetteSpace.xl),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: _queue,
+                        onPressed:
+                            _playlist &&
+                                (_loadingPlaylist || _selectedEntries.isEmpty)
+                            ? null
+                            : _queue,
                         icon: const Icon(
                           Icons.fiber_manual_record_rounded,
                           size: 18,
@@ -591,14 +647,10 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   String get _buttonLabel {
-    if (_isPlaylistOnly) {
+    if (_playlist) {
       final count = _selectedEntries.length;
       if (count == 0) return 'Pick a tape';
       return count == 1 ? 'Record 1 tape' : 'Record $count tapes';
-    }
-    if (_playlist) {
-      final count = _inspected.playlistLength;
-      return count > 1 ? 'Record all $count tapes' : 'Record playlist';
     }
     return 'Start recording';
   }
@@ -771,11 +823,11 @@ class _PlaylistToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cassette;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surfaceAlt,
+    return Material(
+      color: c.surfaceAlt,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(CassetteRadii.sm),
-        border: Border.all(color: c.outline, width: CassetteStroke.regular),
+        side: BorderSide(color: c.outline, width: CassetteStroke.regular),
       ),
       child: SwitchListTile(
         value: value,
@@ -786,40 +838,6 @@ class _PlaylistToggle extends StatelessWidget {
           count > 1 ? '$count tapes in this set' : 'Every tape in this set',
         ),
         secondary: Icon(Icons.queue_music_rounded, color: c.inkMuted),
-      ),
-    );
-  }
-}
-
-class _PlaylistNote extends StatelessWidget {
-  const _PlaylistNote({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cassette;
-
-    return Container(
-      padding: const EdgeInsets.all(CassetteSpace.md),
-      decoration: BoxDecoration(
-        color: c.surfaceAlt,
-        borderRadius: BorderRadius.circular(CassetteRadii.sm),
-        border: Border.all(color: c.outline, width: CassetteStroke.regular),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.queue_music_rounded, size: 20, color: c.inkMuted),
-          const SizedBox(width: CassetteSpace.sm),
-          Expanded(
-            child: Text(
-              count > 1
-                  ? 'This is a playlist — all $count tapes will be recorded.'
-                  : 'This is a playlist — every tape in it will be recorded.',
-              style: CassetteTypography.monoStyle(size: 11, color: c.inkMuted),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -846,7 +864,7 @@ Uri? _entryUri(MediaLink link, MediaMetadata entry) {
         direct.path.contains('/sets/');
     if (!looksLikePlaylist && direct != link.uri) return direct;
   }
-  if (link.isYouTube && entry.id.isNotEmpty && entry.id != 'unknown') {
+  if (link.isYouTube && RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(entry.id)) {
     return Uri.parse('https://www.youtube.com/watch?v=${entry.id}');
   }
   return null;
