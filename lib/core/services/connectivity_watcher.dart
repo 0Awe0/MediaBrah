@@ -1,74 +1,66 @@
 import 'dart:async';
-import 'dart:io';
 
-/// Watches the machine's network interfaces and reports whether the current
-/// connection is likely Wi-Fi (or wired). Mobile data counts as "not Wi-Fi" so
-/// the queue's Wi-Fi-only setting can actually hold downloads.
-///
-/// This deliberately avoids a platform plugin: interface names are stable
-/// enough for Android's `wlan0`/`rmnet*` and Windows' `Wi-Fi`/`Ethernet`
-/// adapters, and unknown interfaces are treated as allowed rather than
-/// blocking the user.
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+/// Uses platform transport reports, not adapter names. Wi-Fi and Ethernet are
+/// allowed; cellular, VPN-only, unknown and disconnected reports are held.
+/// This detects transport availability, not Internet reachability.
 class ConnectivityWatcher {
-  ConnectivityWatcher(this.onChanged);
+  ConnectivityWatcher(
+    this.onChanged, {
+    Future<List<ConnectivityResult>> Function()? check,
+    Stream<List<ConnectivityResult>>? changes,
+  }) : _check = check ?? Connectivity().checkConnectivity,
+       _changes = changes ?? Connectivity().onConnectivityChanged;
 
   final void Function(bool allowed) onChanged;
-  Timer? _timer;
+  final Future<List<ConnectivityResult>> Function() _check;
+  final Stream<List<ConnectivityResult>> _changes;
+  StreamSubscription<List<ConnectivityResult>>? _subscription;
+  bool _disposed = false;
   bool? _last;
+  int _revision = 0;
 
   void start() {
-    unawaited(_check());
-    _timer ??= Timer.periodic(const Duration(seconds: 4), (_) => _check());
+    if (_disposed || _subscription != null) return;
+    _report(false);
+    _subscription = _changes.listen(
+      (results) {
+        _revision++;
+        _report(_allowed(results));
+      },
+      onError: (Object _) {
+        _revision++;
+        _report(false);
+      },
+    );
+    unawaited(refresh());
+  }
+
+  Future<void> refresh() async {
+    if (_disposed) return;
+    final revision = ++_revision;
+    try {
+      final results = await _check();
+      if (revision == _revision) _report(_allowed(results));
+    } catch (_) {
+      if (revision == _revision) _report(false);
+    }
+  }
+
+  static bool _allowed(List<ConnectivityResult> results) =>
+      results.contains(ConnectivityResult.wifi) ||
+      results.contains(ConnectivityResult.ethernet);
+
+  void _report(bool allowed) {
+    if (_disposed || _last == allowed) return;
+    _last = allowed;
+    onChanged(allowed);
   }
 
   void dispose() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  Future<void> _check() async {
-    bool allowed;
-    try {
-      final interfaces = await NetworkInterface.list(
-        includeLoopback: false,
-        includeLinkLocal: false,
-        type: InternetAddressType.IPv4,
-      );
-      if (interfaces.isEmpty) {
-        allowed = false;
-      } else {
-        final names = interfaces
-            .map((interface) => interface.name.toLowerCase())
-            .toList(growable: false);
-        final wifi = names.any(
-          (name) =>
-              name.contains('wlan') ||
-              name.contains('wi-fi') ||
-              name.contains('wifi'),
-        );
-        final wired = names.any(
-          (name) =>
-              name.contains('ethernet') ||
-              name.startsWith('eth') ||
-              name.startsWith('en'),
-        );
-        final mobile = names.any(
-          (name) =>
-              name.startsWith('rmnet') ||
-              name.contains('ccmni') ||
-              name.contains('cellular') ||
-              name.startsWith('wwan') ||
-              name.contains('mobile'),
-        );
-        allowed = wifi || wired || !mobile;
-      }
-    } catch (_) {
-      // If the OS will not list interfaces, do not block downloads.
-      allowed = true;
-    }
-
-    if (_last == allowed) return;
-    _last = allowed;
-    onChanged(allowed);
+    _disposed = true;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
   }
 }
