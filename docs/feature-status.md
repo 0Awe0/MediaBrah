@@ -28,6 +28,7 @@ Build success does not imply native runtime verification.
 | Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Native picker behavior still needs runtime verification. |
 | Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
 | Local import | Library supports native multi-file selection on Android/Windows and copies external media into the configured download folder. Original files are retained. Native picker integration still needs interactive testing. |
+| Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
 | Accessibility | Some controls have labels/tooltips; a complete keyboard, screen-reader, contrast and text-scaling review remains. |
 | Release | Debug APK/EXE build; signing/AAB and Windows MSIX/installer remain. |

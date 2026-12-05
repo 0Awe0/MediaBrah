@@ -1,7 +1,34 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediabrah/core/engine/media_converter.dart';
 
 void main() {
+  test(
+    'conversion never chooses an existing output or the input filename',
+    () async {
+      final directory = Directory.systemTemp.createTempSync(
+        'mediabrah-conversion-',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final input = File('${directory.path}/song.mp3')
+        ..writeAsStringSync('original');
+      final existing = File('${directory.path}/song (converted 1).mp3')
+        ..writeAsStringSync('keep');
+      final output = MediaConverter.outputFor(input.path, ConversionFormat.mp3);
+      expect(output, endsWith('song (converted 2).mp3'));
+      await expectLater(
+        const MediaConverter().convert(
+          inputPath: input.path,
+          outputPath: existing.path,
+          format: ConversionFormat.mp3,
+        ),
+        throwsA(isA<ConversionException>()),
+      );
+      expect(input.readAsStringSync(), 'original');
+      expect(existing.readAsStringSync(), 'keep');
+    },
+  );
   test('audio targets strip video and pick codecs', () {
     final args = MediaConverter.buildArgs(
       inputPath: 'in.mp4',
