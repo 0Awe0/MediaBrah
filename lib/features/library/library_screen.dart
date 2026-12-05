@@ -1,14 +1,19 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
+import '../../core/player/deck_playback.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../widgets/tape_progress_bar.dart';
 import '../../core/services/sound_service.dart';
 import '../downloads/download_flow.dart';
 import '../player/video_player_screen.dart';
 import '../playlists/playlist_provider.dart';
+import '../player/embedded_deck_player.dart';
 import '../player/music_player_screen.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
@@ -315,16 +320,101 @@ class _MediaTab extends ConsumerWidget {
             const SizedBox(width: CassetteSpace.lg),
             SizedBox(
               width: CassetteSizes.sidebarWidth,
-              child: BigCassettePlayer(
-                item: selected,
-                spinning: false,
-                onPlay: () => openMedia(context, ref, selected, notifier),
-                onToggleFavorite: () => notifier.toggleFavorite(selected.id),
-              ),
+              child: _WideDeck(selected: selected, notifier: notifier),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// The desktop deck: a preview of the selected tape plus an embedded player
+/// for Windows so audio can play without leaving the shelf.
+class _WideDeck extends ConsumerWidget {
+  const _WideDeck({required this.selected, required this.notifier});
+
+  final MediaItem selected;
+  final LibraryNotifier notifier;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deck = ref.watch(deckPlaybackProvider);
+    return ListenableBuilder(
+      listenable: deck,
+      builder: (context, _) {
+        final current = deck.current;
+        final isCurrent = Platform.isWindows && current?.id == selected.id;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BigCassettePlayer(
+              item: selected,
+              spinning: isCurrent && deck.playing,
+              playing: isCurrent && deck.playing,
+              onPlay: () {
+                if (Platform.isWindows && selected.kind == MediaKind.audio) {
+                  SoundService.instance.click();
+                  notifier.markPlayed(selected.id);
+                  notifier.select(selected.id);
+                  if (isCurrent) {
+                    unawaited(deck.toggle());
+                  } else {
+                    unawaited(deck.playItem(selected));
+                  }
+                } else {
+                  openMedia(context, ref, selected, notifier);
+                }
+              },
+              onToggleFavorite: () => notifier.toggleFavorite(selected.id),
+            ),
+            if (Platform.isWindows && current != null) ...[
+              const SizedBox(height: CassetteSpace.sm),
+              _NowPlayingPanel(
+                deck: deck,
+                item: current,
+                onExpand: () => openMedia(
+                  context,
+                  ref,
+                  current,
+                  notifier,
+                  startAt: deck.position,
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _NowPlayingPanel extends ConsumerWidget {
+  const _NowPlayingPanel({
+    required this.deck,
+    required this.item,
+    required this.onExpand,
+  });
+
+  final DeckPlayback deck;
+  final MediaItem item;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = ref
+        .watch(libraryProvider)
+        .items
+        .where((entry) => entry.id == item.id)
+        .firstOrNull;
+    return EmbeddedDeckPlayer(
+      controller: deck,
+      favorite: live?.isFavorite,
+      onExpand: onExpand,
+      onToggleFavorite: live == null
+          ? null
+          : () => ref.read(libraryProvider.notifier).toggleFavorite(live.id),
     );
   }
 }
@@ -521,8 +611,9 @@ void openMedia(
   BuildContext context,
   WidgetRef ref,
   MediaItem item,
-  LibraryNotifier notifier,
-) {
+  LibraryNotifier notifier, {
+  Duration? startAt,
+}) {
   SoundService.instance.click();
   notifier.markPlayed(item.id);
   notifier.select(item.id);
@@ -535,7 +626,11 @@ void openMedia(
     MaterialPageRoute(
       builder: (_) => item.kind == MediaKind.video
           ? VideoPlayerScreen(item: item)
-          : MusicPlayerScreen(item: item, queue: queue.isEmpty ? null : queue),
+          : MusicPlayerScreen(
+              item: item,
+              queue: queue.isEmpty ? null : queue,
+              startAt: startAt,
+            ),
     ),
   );
 }

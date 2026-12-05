@@ -246,6 +246,7 @@ class BigCassettePlayer extends StatelessWidget {
     required this.onPlay,
     this.onToggleFavorite,
     this.spinning = false,
+    this.playing = false,
     this.hint,
   });
 
@@ -253,6 +254,7 @@ class BigCassettePlayer extends StatelessWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onToggleFavorite;
   final bool spinning;
+  final bool playing;
   final String? hint;
 
   @override
@@ -372,12 +374,18 @@ class BigCassettePlayer extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: onPlay,
                   icon: Icon(
-                    media.kind == MediaKind.video
+                    playing
+                        ? Icons.pause_rounded
+                        : media.kind == MediaKind.video
                         ? Icons.play_arrow_rounded
                         : Icons.headphones_rounded,
                   ),
                   label: Text(
-                    media.kind == MediaKind.video ? 'Play video' : 'Play tape',
+                    playing
+                        ? 'Pause tape'
+                        : media.kind == MediaKind.video
+                        ? 'Play video'
+                        : 'Play tape',
                   ),
                 ),
               ),

@@ -2,11 +2,53 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/player/deck_playback.dart';
 import 'package:mediabrah/core/theme/cassette_theme.dart';
 import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/features/library/library_screen.dart';
 import 'package:mediabrah/widgets/cassette_deck.dart';
+
+class _FakeDeck extends DeckPlayback {
+  MediaItem? _current;
+  bool _playing = false;
+  Duration _position = const Duration(seconds: 5);
+
+  @override
+  MediaItem? get current => _current;
+
+  @override
+  bool get playing => _playing;
+
+  @override
+  Duration get position => _position;
+
+  @override
+  Duration? get duration => const Duration(seconds: 120);
+
+  @override
+  Future<void> playItem(MediaItem item) async {
+    _current = item;
+    _playing = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> toggle() async {
+    _playing = !_playing;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> stop() async {
+    _current = null;
+    _playing = false;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {}
+}
 
 class _FakeRepo implements LibraryRepository {
   List<MediaItem> items;
@@ -144,6 +186,60 @@ void main() {
       'v2',
     );
     expect(find.text('ON DECK'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide library plays audio in the embedded deck', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final repo = _FakeRepo([
+      MediaItem(
+        id: 'a1',
+        title: 'Embedded Song',
+        localPath: r'C:\media\Embedded Song.mp3',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+        durationSeconds: 120,
+        channel: 'Tape Artist',
+      ),
+    ]);
+    final deck = _FakeDeck();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryRepositoryProvider.overrideWithValue(repo),
+          deckPlaybackProvider.overrideWithValue(deck),
+        ],
+        child: MaterialApp(
+          theme: CassetteTheme.light(),
+          home: const Scaffold(body: LibraryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('MUSIC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Embedded Song').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Play tape'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(deck.current?.id, 'a1');
+    expect(find.text('NOW PLAYING'), findsOneWidget);
+    expect(find.text('Pause tape'), findsOneWidget);
+
+    await tester.tap(find.text('Pause tape'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(deck.playing, isFalse);
+    expect(find.text('Play tape'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
