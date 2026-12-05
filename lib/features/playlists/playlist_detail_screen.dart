@@ -37,7 +37,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
       (entry) => entry.id == playlist.id,
       orElse: () => playlist,
     );
-    final items = notifier.resolveItems(current, library.items);
+    final items = notifier.resolveItems(current, library.revealed);
 
     return Scaffold(
       appBar: AppBar(
@@ -59,7 +59,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Add tapes',
             icon: const Icon(Icons.playlist_add_rounded),
-            onPressed: () => _addItems(context, ref, current, library.items),
+            onPressed: () => _addItems(context, ref, current, library.revealed),
           ),
           PopupMenuButton<String>(
             onSelected: (value) => value == 'reset_cover'
@@ -78,7 +78,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addItems(context, ref, current, library.items),
+        onPressed: () => _addItems(context, ref, current, library.revealed),
         icon: const Icon(Icons.playlist_add_rounded),
         label: const Text('Add tapes'),
       ),

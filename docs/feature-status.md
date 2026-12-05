@@ -5,11 +5,11 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Windows System Media Transport Controls receive title, artist, album,
-  artwork and timeline metadata through a native runner bridge.
-- The media flyout and hardware media keys can play, pause, stop, seek, and
-  skip next/previous. They drive the same shared deck player as the wide
-  library pane and the full-screen music player.
+- Tapes can be moved into a private vault. While locked they disappear from
+  the video/music shelf, downloads, history, search, smart playlists and
+  playlist views.
+- The vault reuses the app-lock PIN (and biometrics when enabled), requires an
+  app lock to be configured, and relocks when the app leaves the foreground.
 
 ## Missing or partial
 
@@ -23,7 +23,8 @@ Build success does not imply native runtime verification.
 | Background downloads | Foreground-service/tray support exists. Unfinished tasks persist and restore paused after restart with original URLs/options; resume is explicit. Partial-byte reuse depends on the engine (Android may restart the transfer). Downloads do not execute while the process is terminated. |
 | Desktop layout | Wide shelf, cassette preview and an embedded Windows now-playing deck are implemented. Audio plays in the pane and hands off to the full player without restarting or double-playing. Video still opens the full player; the deck is not shown on Android tablets. |
 | Music | Waveform-style seek bar is implemented (decorative, not sampled audio). Windows System Media Transport Controls publish metadata and route media keys, and the timeline can request seeks. Gapless/crossfade remain missing. Android EQ presets/custom gains persist by band frequency and restore within device limits. Native EQ behavior still needs device testing; band count depends on the Android device. |
-| Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Native picker behavior still needs runtime verification. |
+| Playlists | Automatic first-four-item covers and custom PNG/JPEG/WebP covers are implemented. Custom images are copied into app storage; replacement/reset/delete clean up owned copies. Private tapes are omitted from playlist covers and views while the vault is locked. Native picker behavior still needs runtime verification. |
+| Private vault | App-lock protected. Private tapes are hidden from shelves, search, downloads, history and playlist views, and relock when the app is backgrounded. Requires App lock to be enabled. Hiding is a UI/index feature: files and thumbnails remain unencrypted on disk. PIN/biometric unlock still needs interactive device testing. |
 | Storage | Download folder selection exists; Android SD-card/document-provider support remains incomplete. |
 | Local import | Library supports native multi-file selection on Android/Windows and copies external media into the configured download folder. Original files are retained. Native picker integration still needs interactive testing. |
 | Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
@@ -39,5 +40,6 @@ Build success does not imply native runtime verification.
 - Windows: live clipboard/focus behavior, downloader integration and player
   flows remain pending. The media-control channel was verified against a real
   SMTC session (metadata, timeline, pause/play and seek); physical media keys
-  and the visual flyout still need a manual check. Widget tests cover intake
-  and media-control channel behavior with platform channels mocked.
+  and the visual flyout still need a manual check. Private-vault PIN and
+  biometric unlock paths still need an interactive check; the filtering and
+  relock behavior is covered by widget tests.

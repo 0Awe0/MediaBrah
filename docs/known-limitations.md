@@ -67,15 +67,30 @@ commands reach the shared deck (the same event path used by the flyout and
 hardware keys). A physical media-key press and the visual flyout were not
 separately exercised.
 
+## Private vault
+
+Tapes flagged private are filtered out of the library shelf, search, downloads,
+history, smart playlists and playlist views until the vault is unlocked. The
+vault reuses the App lock PIN (and biometrics when the user enabled them) and
+requires an app lock to be configured. It closes again when the app is
+backgrounded or restarted.
+
+This is a UI/index privacy feature, not encryption. Media files, thumbnails and
+playlist references stay on disk in normal app storage and can still be found
+with a file manager. A tape that is already playing continues to play if the
+vault is locked. Use OS-level device encryption or a protected folder for
+stronger guarantees.
+
 ## Verification
 
-The embedded desktop deck and Windows media-controls batch passes static
-analysis, 127 tests, and Windows/Android debug builds. A Windows runtime smoke
-check confirmed the SMTC session metadata, timeline, and pause/play/seek
-round-trip through the shared deck. Android runtime verification remains
-pending: no device is connected and the available emulator cannot boot in this
-environment. Physical media-key presses and the visual flyout still need a
-manual check.
+The private-vault batch passes static analysis, 133 tests, and Windows/Android
+debug builds. The Windows executable also passes a launch smoke test. Vault
+filtering and relock behavior are covered by widget/state tests; entering a real
+PIN or biometric prompt still needs an interactive check on Windows and Android.
+Android runtime verification remains pending overall: no device is connected
+and the available emulator cannot boot in this environment. The Windows SMTC
+session check from the previous batch still stands; physical media keys and the
+visual flyout still need a manual check.
 
 Android audio conversion now stages and verifies output before replacing the
 source, including same-format bitrate changes. Explicit M4A bitrate choices

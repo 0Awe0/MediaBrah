@@ -6,16 +6,44 @@ import 'core/router/app_router.dart';
 import 'core/services/sound_service.dart';
 import 'core/theme/cassette_colors.dart';
 import 'features/lock/lock_screen.dart';
+import 'features/library/library_provider.dart';
 import 'core/theme/cassette_theme.dart';
 import 'core/theme/cassette_tokens.dart';
 import 'core/theme/theme_settings.dart';
 import 'features/legal/legal_notice_gate.dart';
 
-class MediaBrahApp extends ConsumerWidget {
+class MediaBrahApp extends ConsumerStatefulWidget {
   const MediaBrahApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MediaBrahApp> createState() => _MediaBrahAppState();
+}
+
+class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Close the private vault wherever the user is when the app backgrounds.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      ref.read(libraryProvider.notifier).lockVault();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(themeSettingsProvider);
     SoundService.instance.setEnabled(settings.soundsEnabled);
     final router = ref.watch(appRouterProvider);

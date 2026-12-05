@@ -30,6 +30,7 @@ class LibraryState {
     this.channel,
     this.format,
     this.selectedId,
+    this.vaultUnlocked = false,
   });
 
   final List<MediaItem> items;
@@ -47,6 +48,10 @@ class LibraryState {
   /// Tape highlighted in the wide desktop deck, restored across restarts.
   final String? selectedId;
 
+  /// Whether tapes flagged private are currently revealed. Never persisted:
+  /// the vault closes whenever the app starts or is hidden.
+  final bool vaultUnlocked;
+
   LibraryState copyWith({
     List<MediaItem>? items,
     bool? loading,
@@ -58,6 +63,7 @@ class LibraryState {
     String? channel,
     String? format,
     String? selectedId,
+    bool? vaultUnlocked,
     bool clearChannel = false,
     bool clearFormat = false,
     bool clearSelection = false,
@@ -73,6 +79,7 @@ class LibraryState {
       channel: clearChannel ? null : (channel ?? this.channel),
       format: clearFormat ? null : (format ?? this.format),
       selectedId: clearSelection ? null : (selectedId ?? this.selectedId),
+      vaultUnlocked: vaultUnlocked ?? this.vaultUnlocked,
     );
   }
 
@@ -80,14 +87,26 @@ class LibraryState {
   MediaItem? get selected {
     if (selectedId != null) {
       for (final item in items) {
-        if (item.id == selectedId) return item;
+        if (item.id == selectedId && isRevealed(item)) return item;
       }
     }
     return null;
   }
 
+  /// True when [item] may be shown in the current UI. Private tapes stay
+  /// hidden until the vault is unlocked.
+  bool isRevealed(MediaItem item) => !item.isPrivate || vaultUnlocked;
+
+  /// Every tape the current session is allowed to show.
+  List<MediaItem> get revealed =>
+      items.where(isRevealed).toList(growable: false);
+
+  /// How many tapes are hidden in the private vault.
+  int get vaultCount => items.where((item) => item.isPrivate).length;
+
   List<MediaItem> get visible {
     var result = items.where((item) {
+      if (!isRevealed(item)) return false;
       if (channel != null && channel!.isNotEmpty && item.channel != channel) {
         return false;
       }
@@ -125,22 +144,22 @@ class LibraryState {
   }
 
   List<MediaItem> get favorites =>
-      items.where((e) => e.isFavorite).toList()
+      revealed.where((e) => e.isFavorite).toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   List<MediaItem> get recentlyPlayed =>
-      (items.where((e) => e.lastPlayedAt != null).toList()
+      (revealed.where((e) => e.lastPlayedAt != null).toList()
             ..sort((a, b) => b.lastPlayedAt!.compareTo(a.lastPlayedAt!)))
           .take(20)
           .toList();
 
   List<String> get channels =>
-      (items.map((e) => e.channel).whereType<String>().toSet().toList()
+      (revealed.map((e) => e.channel).whereType<String>().toSet().toList()
         ..sort());
 
   /// Distinct file formats in the library, e.g. `mp4`, `mp3`, `mkv`.
   List<String> get formats =>
-      (items
+      (revealed
           .map((e) => e.format.toLowerCase())
           .where((value) => value.isNotEmpty)
           .toSet()
@@ -254,6 +273,25 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final item = state.items.firstWhere((e) => e.id == id);
     await repo.setFavorite(id, !item.isFavorite);
     await _load();
+  }
+
+  Future<void> setPrivate(String id, bool value) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.setPrivate(id, value);
+    await _load();
+  }
+
+  /// Reveals tapes flagged private for this session.
+  void unlockVault() {
+    if (state.vaultUnlocked) return;
+    state = state.copyWith(vaultUnlocked: true);
+  }
+
+  /// Hides private tapes again. Called when the user locks the vault or the
+  /// app leaves the foreground.
+  void lockVault() {
+    if (!state.vaultUnlocked) return;
+    state = state.copyWith(vaultUnlocked: false);
   }
 
   Future<void> updateProgress(String id, int positionSeconds) async {

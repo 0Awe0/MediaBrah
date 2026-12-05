@@ -108,33 +108,33 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
           icon: Icons.fiber_new_rounded,
           title: 'Recently added',
           subtitle: 'Last 20 tapes',
-          count: notifier.recentlyAdded(library.items).length,
+          count: notifier.recentlyAdded(library.revealed).length,
           onTap: () => _openSmart(
             context,
             'Recently added',
-            notifier.recentlyAdded(library.items),
+            notifier.recentlyAdded(library.revealed),
           ),
         ),
         _SmartPlaylistTile(
           icon: Icons.trending_up_rounded,
           title: 'Most played',
           subtitle: 'Your most-spun tapes',
-          count: notifier.mostPlayed(library.items).length,
+          count: notifier.mostPlayed(library.revealed).length,
           onTap: () => _openSmart(
             context,
             'Most played',
-            notifier.mostPlayed(library.items),
+            notifier.mostPlayed(library.revealed),
           ),
         ),
         _SmartPlaylistTile(
           icon: Icons.favorite_rounded,
           title: 'Favorites',
           subtitle: 'Tapes you love',
-          count: notifier.favorites(library.items).length,
+          count: notifier.favorites(library.revealed).length,
           onTap: () => _openSmart(
             context,
             'Favorites',
-            notifier.favorites(library.items),
+            notifier.favorites(library.revealed),
           ),
         ),
         const SizedBox(height: CassetteSpace.lg),
@@ -155,7 +155,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
               padding: const EdgeInsets.only(bottom: CassetteSpace.sm),
               child: _PlaylistTile(
                 playlist: playlist,
-                items: notifier.resolveItems(playlist, library.items),
+                items: notifier.resolveItems(playlist, library.revealed),
                 onDelete: () => notifier.delete(playlist.id),
                 onRename: () => _renameDialog(playlist),
                 onCover: () => choosePlaylistCover(context, ref, playlist.id),
@@ -244,7 +244,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
       final imported = PlaylistTransfer.decode(text);
       final playlist = await ref
           .read(playlistProvider.notifier)
-          .importPlaylist(imported, ref.read(libraryProvider).items);
+          .importPlaylist(imported, ref.read(libraryProvider).revealed);
       messenger.showSnackBar(
         SnackBar(
           content: Text(

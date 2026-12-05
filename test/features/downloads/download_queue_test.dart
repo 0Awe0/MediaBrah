@@ -37,6 +37,9 @@ class _FakeLibraryRepo implements LibraryRepository {
   Future<void> setFavorite(String id, bool value) async {}
 
   @override
+  Future<void> setPrivate(String id, bool value) async {}
+
+  @override
   Future<void> updateProgress(String id, int positionSeconds) async {}
 
   @override
