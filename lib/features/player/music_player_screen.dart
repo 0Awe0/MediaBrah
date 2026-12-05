@@ -113,10 +113,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   /// Route lock-screen/notification/Bluetooth next & previous buttons to the
   /// player's in-memory queue while this screen is alive.
   void _syncSkipHandlers() {
-    final handler = _handler;
-    if (handler == null) return;
     final canSkip = _queue.length > 1;
-    handler.setSkipHandlers(
+    _handler?.setSkipHandlers(
+      onNext: canSkip ? _next : null,
+      onPrevious: canSkip ? _previous : null,
+      enabled: canSkip,
+    );
+    _deck?.setSkipHandlers(
       onNext: canSkip ? _next : null,
       onPrevious: canSkip ? _previous : null,
       enabled: canSkip,
@@ -292,6 +295,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _sleepTimer?.cancel();
     _stateSub?.cancel();
     _handler?.setSkipHandlers(enabled: false);
+    _deck?.setSkipHandlers(enabled: false);
     if (_miniPlayer) {
       MiniPlayerWindow.exit();
     }

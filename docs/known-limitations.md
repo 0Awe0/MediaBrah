@@ -52,12 +52,30 @@ Windows downloads can save English subtitles as SRT sidecars (when the source
 provides them). Android subtitle download controls are disabled because its
 download engine does not implement subtitle fetching.
 
+## Windows system media controls
+
+Windows publishes the current tape to the System Media Transport Controls via a
+small native bridge in the runner. The media flyout, hardware media keys and
+the lock-screen style overlay can play, pause, stop, seek and skip within the
+full player's queue. Metadata updates are cached so only the timeline is pushed
+while a track plays. The controls are best-effort: an unavailable flyout never
+interrupts playback.
+
+A Windows runtime check confirmed the published title, artist, album and
+30-second timeline, and verified that media-session pause, play and seek
+commands reach the shared deck (the same event path used by the flyout and
+hardware keys). A physical media-key press and the visual flyout were not
+separately exercised.
+
 ## Verification
 
-The embedded desktop deck batch passes static analysis, 124 tests, and
-Windows/Android debug builds. Android runtime verification remains pending: no
-device is connected and the available emulator cannot boot in this environment.
-Windows deck playback also still needs an interactive check.
+The embedded desktop deck and Windows media-controls batch passes static
+analysis, 127 tests, and Windows/Android debug builds. A Windows runtime smoke
+check confirmed the SMTC session metadata, timeline, and pause/play/seek
+round-trip through the shared deck. Android runtime verification remains
+pending: no device is connected and the available emulator cannot boot in this
+environment. Physical media-key presses and the visual flyout still need a
+manual check.
 
 Android audio conversion now stages and verifies output before replacing the
 source, including same-format bitrate changes. Explicit M4A bitrate choices
