@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
+import '../../core/player/deck_playback.dart';
 import '../../core/player/playback_order.dart';
 import '../../core/services/mini_player_window.dart';
 import '../../core/models/media_item.dart';
@@ -20,12 +21,20 @@ import '../../widgets/waveform_seek_bar.dart';
 import '../../core/settings/equalizer_preferences.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
-  const MusicPlayerScreen({super.key, required this.item, this.queue});
+  const MusicPlayerScreen({
+    super.key,
+    required this.item,
+    this.queue,
+    this.startAt,
+  });
 
   final MediaItem item;
 
   /// Optional play queue; [item] must be one of its entries.
   final List<MediaItem>? queue;
+
+  /// Desktop playback position to continue from when the deck hands off.
+  final Duration? startAt;
 
   @override
   ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -35,7 +44,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   late final MediaBrahAudioHandler? _handler;
   late final AndroidEqualizer? _eq;
   late final AudioPlayer _player;
+  DeckPlayback? _deck;
   bool _ownsPlayer = false;
+  bool _startApplied = false;
   bool _ready = false;
   bool _error = false;
   String? _errorMessage;
@@ -66,9 +77,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     if (_index < 0) _index = 0;
 
     _handler = ref.read(audioHandlerProvider);
+    if (_handler == null && Platform.isWindows) {
+      _deck = ref.read(deckPlaybackProvider);
+    }
     if (_handler != null) {
       _player = _handler.player;
       _eq = _handler.equalizer;
+    } else if (_deck != null) {
+      // The desktop deck already owns one player; share it so the full player
+      // and the shelf cannot play two tracks at once.
+      _player = _deck!.player;
+      _eq = null;
     } else {
       _eq = Platform.isAndroid ? AndroidEqualizer() : null;
       _player = AudioPlayer(
@@ -160,12 +179,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         } catch (_) {}
       }
       final item = _item;
-      if (item.localPath.isEmpty) {
-        throw StateError('No local path for item');
-      }
       final file = File(item.localPath);
-      if (file.existsSync()) {
-        if (_handler != null) {
+      final url = item.sourceUrl?.trim() ?? '';
+      if (_handler != null) {
+        if (file.existsSync()) {
           if (_handler.mediaItem.value?.id != file.path) {
             await _handler.loadFile(
               file.path,
@@ -177,13 +194,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               artUri: _artUriFor(_item),
             );
           }
-        } else {
-          await _player.setFilePath(file.path);
-        }
-      } else if (_item.sourceUrl != null &&
-          _item.sourceUrl!.trim().isNotEmpty) {
-        if (_handler != null) {
-          final uri = Uri.parse(_item.sourceUrl!);
+        } else if (url.isNotEmpty) {
+          final uri = Uri.parse(url);
           if (_handler.mediaItem.value?.id != uri.toString()) {
             await _handler.loadUri(
               uri,
@@ -193,8 +205,23 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
             );
           }
         } else {
-          await _player.setUrl(_item.sourceUrl!);
+          throw StateError('No source');
         }
+      } else if (_deck != null) {
+        if (!_deck!.isLoaded(item)) {
+          await _deck!.load(item);
+        } else if (!_startApplied && widget.startAt != null) {
+          final total = _player.duration;
+          final target = total != null && widget.startAt! > total
+              ? total
+              : widget.startAt!;
+          await _player.seek(target);
+        }
+        _startApplied = true;
+      } else if (item.localPath.trim().isNotEmpty && file.existsSync()) {
+        await _player.setFilePath(file.path);
+      } else if (url.isNotEmpty) {
+        await _player.setUrl(url);
       } else {
         throw StateError('No source');
       }

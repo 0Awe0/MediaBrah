@@ -41,9 +41,12 @@ Android engine's single-video limitation.
 
 ## Desktop library deck and subtitles
 
-Wide library views now show a selectable cassette preview beside the shelf.
-Playback opens the shared full player; embedded playback in that right-hand
-pane is still pending. The selected tape is restored across restarts.
+Wide library views show a selectable cassette preview beside the shelf. On
+Windows, an embedded now-playing deck plays audio in the right-hand pane and
+shares one player with the full-screen music player, so opening or closing the
+full player does not restart or double the audio. Video still opens the full
+player, and Android tablets keep the preview-only deck. The selected tape is
+restored across restarts.
 
 Windows downloads can save English subtitles as SRT sidecars (when the source
 provides them). Android subtitle download controls are disabled because its
@@ -51,9 +54,10 @@ download engine does not implement subtitle fetching.
 
 ## Verification
 
-The library-deck batch passes static analysis, 102 tests, and Windows/Android
-debug builds. Android runtime verification remains pending: no device is
-connected and the available emulator cannot boot in this environment.
+The embedded desktop deck batch passes static analysis, 124 tests, and
+Windows/Android debug builds. Android runtime verification remains pending: no
+device is connected and the available emulator cannot boot in this environment.
+Windows deck playback also still needs an interactive check.
 
 Android audio conversion now stages and verifies output before replacing the
 source, including same-format bitrate changes. Explicit M4A bitrate choices
