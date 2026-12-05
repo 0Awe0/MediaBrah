@@ -16,6 +16,7 @@ import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_typography.dart';
 import '../../widgets/page_layout.dart';
 import 'eq_band_slider.dart';
+import '../../widgets/waveform_seek_bar.dart';
 import '../../core/settings/equalizer_preferences.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
@@ -800,17 +801,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       final dur = _player.duration ?? Duration.zero;
                       return Column(
                         children: [
-                          Slider(
-                            value: dur.inMilliseconds == 0
-                                ? 0
-                                : pos.inMilliseconds
-                                      .clamp(0, dur.inMilliseconds)
-                                      .toDouble(),
-                            max: dur.inMilliseconds == 0
-                                ? 1
-                                : dur.inMilliseconds.toDouble(),
-                            onChanged: (v) =>
-                                _player.seek(Duration(milliseconds: v.toInt())),
+                          WaveformSeekBar(
+                            position: pos,
+                            duration: dur,
+                            onSeek: _player.seek,
                           ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
