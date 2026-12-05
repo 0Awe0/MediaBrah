@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/links/media_link.dart';
+import '../../core/engine/download_extras.dart';
 import '../../core/engine/media_metadata.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
@@ -148,6 +149,10 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       ? DownloadPreset.videoPresets
       : DownloadPreset.audioPresets;
 
+  List<_SubtitleMode> get _subtitleModes => Platform.isAndroid
+      ? const [_SubtitleMode.off, _SubtitleMode.srtEnglish, _SubtitleMode.all]
+      : _SubtitleMode.values;
+
   void _selectKind(DownloadKind kind) {
     if (kind == _kind) return;
     setState(() {
@@ -172,7 +177,12 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       case _SubtitleMode.off:
         break;
       case _SubtitleMode.english:
-        extras.addAll(['--embed-subs', '--sub-langs', 'en,en-orig']);
+        extras.addAll([
+          Platform.isAndroid ? '--write-subs' : '--embed-subs',
+          '--sub-langs',
+          'en,en-orig',
+          if (Platform.isAndroid) ...['--convert-subs', 'srt'],
+        ]);
       case _SubtitleMode.srtEnglish:
         // Keep the subtitle as a sidecar .srt next to the media for players
         // that do not read embedded tracks.
@@ -184,7 +194,12 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
           'srt',
         ]);
       case _SubtitleMode.all:
-        extras.addAll(['--embed-subs', '--sub-langs', 'all']);
+        extras.addAll([
+          Platform.isAndroid ? '--write-subs' : '--embed-subs',
+          '--sub-langs',
+          'all',
+          if (Platform.isAndroid) ...['--convert-subs', 'srt'],
+        ]);
     }
     if (_trimEnabled) {
       final start = _trimStartController.text.trim();
@@ -215,6 +230,20 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
 
   void _queue() {
     final extras = _buildExtras();
+    if (_trimEnabled) {
+      final start = _trimStartController.text.trim();
+      final end = _trimEndController.text.trim();
+      if (parseDownloadSections('*$start-$end').isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Enter valid timestamps with the end after the start.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
     final link = _inspected.link;
     final entries = _entries;
     final queue = ref.read(downloadQueueProvider.notifier);
@@ -463,18 +492,22 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   spacing: CassetteSpace.sm,
                   runSpacing: CassetteSpace.sm,
                   children: [
-                    for (final mode in _SubtitleMode.values)
+                    for (final mode in _subtitleModes)
                       ChoiceChip(
                         label: Text(_subtitleLabel(mode)),
                         selected: _subtitleMode == mode,
-                        onSelected: Platform.isAndroid
-                            ? null
-                            : (_) => setState(() => _subtitleMode = mode),
+                        onSelected: (_) => setState(() => _subtitleMode = mode),
                       ),
                   ],
                 ),
                 if (Platform.isAndroid)
-                  const Text('Subtitle downloads are available on Windows.'),
+                  Text(
+                    'Android saves subtitles as .srt beside the video.',
+                    style: CassetteTypography.monoStyle(
+                      size: 10,
+                      color: c.inkMuted,
+                    ),
+                  ),
                 const SizedBox(height: CassetteSpace.sm),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -513,6 +546,15 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     ],
                   ),
                 ],
+                if (_trimEnabled && Platform.isAndroid)
+                  Text(
+                    'Android downloads the full stream, then cuts at keyframes. '
+                    'Clip boundaries and subtitle timing may be approximate.',
+                    style: CassetteTypography.monoStyle(
+                      size: 10,
+                      color: c.inkMuted,
+                    ),
+                  ),
                 if (link.playlistId != null && !_isPlaylistOnly) ...[
                   const SizedBox(height: CassetteSpace.md),
                   _PlaylistToggle(
@@ -848,7 +890,7 @@ String _subtitleLabel(_SubtitleMode mode) {
     _SubtitleMode.off => 'None',
     _SubtitleMode.english => 'Embed EN',
     _SubtitleMode.srtEnglish => 'SRT EN',
-    _SubtitleMode.all => 'All',
+    _SubtitleMode.all => Platform.isAndroid ? 'SRT All' : 'All',
   };
 }
 

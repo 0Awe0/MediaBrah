@@ -5,11 +5,11 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Tapes can be moved into a private vault. While locked they disappear from
-  the video/music shelf, downloads, history, search, smart playlists and
-  playlist views.
-- The vault reuses the app-lock PIN (and biometrics when enabled), requires an
-  app lock to be configured, and relocks when the app leaves the foreground.
+- Android downloads can save subtitle tracks as SRT sidecars and trim a
+  section after the stream finishes. The download sheet now offers the same
+  SRT controls on Android alongside the existing trim control.
+- Clip ranges are parsed from the shared download options, applied with FFmpeg
+  Kit, and subtitle cues are shifted and clipped to match the saved section.
 
 ## Missing or partial
 
@@ -18,7 +18,7 @@ Build success does not imply native runtime verification.
 | Download qualities | Presets exist; choices are not fully source-aware. Android video remains muxed MP4, usually around 360p. |
 | Playlists from links | Playlist-only and video-plus-playlist links support entry selection and individual tasks. Empty/failed lookups expose retry; entries without usable links are rejected instead of silently queuing a whole playlist. |
 | Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
-| Subtitles and trim | Windows embedding/SRT sidecars and trim flags exist. Android needs native implementations. |
+| Subtitles and trim | Windows supports embedding/SRT sidecars; Android fetches YouTube SRT sidecars and trims downloaded files with FFmpeg Kit. Android embedding is not implemented. Stream-copy cuts are keyframe-limited; subtitle timing may be approximate. Native fetching/trimming still needs device testing. |
 | Wi-Fi-only | Uses platform connectivity reports and rechecks on resume. Active tasks stop and requeue on transport loss; manual pauses/cancellations are preserved. New sessions wait for old ones to stop. Transport availability does not guarantee Internet access; native network switching still needs device testing. |
 | Background downloads | Foreground-service/tray support exists. Unfinished tasks persist and restore paused after restart with original URLs/options; resume is explicit. Partial-byte reuse depends on the engine (Android may restart the transfer). Downloads do not execute while the process is terminated. |
 | Desktop layout | Wide shelf, cassette preview and an embedded Windows now-playing deck are implemented. Audio plays in the pane and hands off to the full player without restarting or double-playing. Video still opens the full player; the deck is not shown on Android tablets. |
@@ -35,8 +35,8 @@ Build success does not imply native runtime verification.
 ## Runtime verification pending
 
 - Android: real share intents, lock-screen/Bluetooth audio, conversion formats,
-  notification lifecycle and transport changes. No device is connected; the
-  available emulator cannot boot in this environment.
+  subtitle fetching, trimming, notification lifecycle and transport changes. No
+  device is connected; the available emulator cannot boot in this environment.
 - Windows: live clipboard/focus behavior, downloader integration and player
   flows remain pending. The media-control channel was verified against a real
   SMTC session (metadata, timeline, pause/play and seek); physical media keys
