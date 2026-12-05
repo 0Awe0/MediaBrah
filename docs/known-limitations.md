@@ -39,7 +39,7 @@ Playlist entries are queued as individual jobs so each tape gets independent
 progress, retry handling and a reliable library import. This also avoids the
 Android engine's single-video limitation.
 
-## Desktop library deck and subtitles
+## Subtitles, clips and the desktop deck
 
 Wide library views show a selectable cassette preview beside the shelf. On
 Windows, an embedded now-playing deck plays audio in the right-hand pane and
@@ -48,9 +48,20 @@ full player does not restart or double the audio. Video still opens the full
 player, and Android tablets keep the preview-only deck. The selected tape is
 restored across restarts.
 
-Windows downloads can save English subtitles as SRT sidecars (when the source
-provides them). Android subtitle download controls are disabled because its
-download engine does not implement subtitle fetching.
+Windows downloads can embed English subtitles or save them as SRT sidecars
+(when the source provides them). Android writes SRT sidecars beside the media
+and the player loads the primary track automatically. Android subtitle fetching
+supports YouTube, not direct media URLs. Embedding is not implemented. Missing
+captions or caption-fetch failures do not fail the media download.
+
+Both platforms accept a start/end clip. Windows asks yt-dlp to download only
+the section. Android downloads the whole stream first and cuts it with FFmpeg
+Kit using a stream copy, so cuts land on the nearest keyframe and the full
+stream still consumes data. Cuts are keyframe-limited rather than frame-exact.
+A failed Android cut deletes the untrimmed result
+instead of silently keeping the whole tape. Subtitle cues are shifted and
+clipped to the requested section; timing may differ from the actual
+keyframe-aligned cut. Native synchronization still needs verification.
 
 ## Windows system media controls
 
@@ -83,10 +94,13 @@ stronger guarantees.
 
 ## Verification
 
-The private-vault batch passes static analysis, 133 tests, and Windows/Android
-debug builds. The Windows executable also passes a launch smoke test. Vault
-filtering and relock behavior are covered by widget/state tests; entering a real
-PIN or biometric prompt still needs an interactive check on Windows and Android.
+The Android subtitle/trim batch passes static analysis, 147 tests, and
+Windows/Android debug builds. The Windows executable also passes a launch smoke
+test. Clip parsing, SRT writing, cue slicing, caption selection and trim
+arguments are covered by unit tests; fetching real captions and running the
+Android cut still need device testing. Vault filtering and relock behavior are
+covered by widget/state tests; entering a real PIN or biometric prompt still
+needs an interactive check on Windows and Android.
 Android runtime verification remains pending overall: no device is connected
 and the available emulator cannot boot in this environment. The Windows SMTC
 session check from the previous batch still stands; physical media keys and the

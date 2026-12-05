@@ -86,6 +86,92 @@ abstract final class MobileFfmpeg {
     return output;
   }
 
+  /// Cuts [inputPath] to the requested section and replaces it in place.
+  ///
+  /// Android downloads the whole stream first, so the clip is applied with a
+  /// stream copy afterwards. Returns null when FFmpeg cannot produce a valid
+  /// trimmed file; the original is left untouched in that case.
+  static Future<String?> trimClip(
+    String inputPath, {
+    Duration? start,
+    Duration? end,
+    required bool Function() isStopped,
+    required void Function(int?) onSession,
+  }) async {
+    if (!Platform.isAndroid) return null;
+    final from = start ?? Duration.zero;
+    if (from <= Duration.zero && end == null) return inputPath;
+    if (end != null && end <= from) return null;
+
+    Directory? staging;
+    try {
+      staging = await Directory(p.dirname(inputPath))
+          .createTemp('.mediabrah-clip-');
+      final staged = p.join(staging.path, 'clip${p.extension(inputPath)}');
+      final completed = Completer<bool>();
+      final session = await FFmpegKit.executeWithArgumentsAsync(
+        trimArguments(inputPath, staged, start: start, end: end),
+        (session) async {
+          completed.complete(
+            ReturnCode.isSuccess(await session.getReturnCode()),
+          );
+        },
+      );
+      final id = session.getSessionId();
+      onSession(id);
+      if (isStopped() && id != null) await FFmpegKit.cancel(id);
+      try {
+        if (!await completed.future || isStopped()) return null;
+      } finally {
+        onSession(null);
+      }
+
+      final output = File(staged);
+      if (!await output.exists() || await output.length() == 0) return null;
+      final info = (await FFprobeKit.getMediaInformation(staged))
+          .getMediaInformation();
+      final streams = info?.getStreams();
+      if (streams == null || streams.isEmpty) return null;
+
+      if (isStopped()) return null;
+      await output.rename(inputPath);
+      return inputPath;
+    } catch (_) {
+      return null;
+    } finally {
+      if (staging != null) {
+        try {
+          await staging.delete(recursive: true);
+        } catch (_) {}
+      }
+    }
+  }
+
+  static List<String> trimArguments(
+    String input,
+    String output, {
+    Duration? start,
+    Duration? end,
+  }) {
+    final from = start ?? Duration.zero;
+    final length = end == null ? null : end - from;
+    return [
+      '-y',
+      if (from > Duration.zero) ...['-ss', _seconds(from)],
+      '-i',
+      input,
+      if (length != null && length > Duration.zero) ...['-t', _seconds(length)],
+      '-c',
+      'copy',
+      '-avoid_negative_ts',
+      'make_zero',
+      output,
+    ];
+  }
+
+  static String _seconds(Duration value) =>
+      (value.inMilliseconds / 1000).toStringAsFixed(3);
+
   static Future<void> cancelExtraction(int sessionId) =>
       FFmpegKit.cancel(sessionId);
 
