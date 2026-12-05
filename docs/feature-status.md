@@ -5,11 +5,10 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Android downloads can save subtitle tracks as SRT sidecars and trim a
-  section after the stream finishes. The download sheet now offers the same
-  SRT controls on Android alongside the existing trim control.
-- Clip ranges are parsed from the shared download options, applied with FFmpeg
-  Kit, and subtitle cues are shifted and clipped to match the saved section.
+- Video player focus survives playback rebuilds. Focused controls retain their
+  normal keyboard behavior; Tab reveals hidden playback controls.
+- Video seeking uses an accessible slider, and playback/navigation controls
+  have explicit labels.
 
 ## Missing or partial
 
@@ -29,7 +28,7 @@ Build success does not imply native runtime verification.
 | Local import | Library supports native multi-file selection on Android/Windows and copies external media into the configured download folder. Original files are retained. Native picker integration still needs interactive testing. |
 | Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
-| Accessibility | Some controls have labels/tooltips; a complete keyboard, screen-reader, contrast and text-scaling review remains. |
+| Accessibility | Video player focus is stable across rebuilds, controls have labels, and seeking uses a keyboard/screen-reader slider. Player shortcuts apply when the player surface itself has focus. A complete native keyboard, screen-reader, contrast and text-scaling review remains. |
 | Release | Debug APK/EXE build; signing/AAB and Windows MSIX/installer remain. |
 
 ## Runtime verification pending
