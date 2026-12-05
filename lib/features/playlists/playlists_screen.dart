@@ -15,6 +15,7 @@ import '../library/library_provider.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_provider.dart';
 import 'choose_playlist_cover.dart';
+import 'smart_playlist_screen.dart';
 
 class PlaylistsScreen extends ConsumerStatefulWidget {
   const PlaylistsScreen({super.key});
@@ -109,33 +110,21 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
           title: 'Recently added',
           subtitle: 'Last 20 tapes',
           count: notifier.recentlyAdded(library.revealed).length,
-          onTap: () => _openSmart(
-            context,
-            'Recently added',
-            notifier.recentlyAdded(library.revealed),
-          ),
+          onTap: () => _openSmart(context, SmartMixtape.recentlyAdded),
         ),
         _SmartPlaylistTile(
           icon: Icons.trending_up_rounded,
           title: 'Most played',
           subtitle: 'Your most-spun tapes',
           count: notifier.mostPlayed(library.revealed).length,
-          onTap: () => _openSmart(
-            context,
-            'Most played',
-            notifier.mostPlayed(library.revealed),
-          ),
+          onTap: () => _openSmart(context, SmartMixtape.mostPlayed),
         ),
         _SmartPlaylistTile(
           icon: Icons.favorite_rounded,
           title: 'Favorites',
           subtitle: 'Tapes you love',
           count: notifier.favorites(library.revealed).length,
-          onTap: () => _openSmart(
-            context,
-            'Favorites',
-            notifier.favorites(library.revealed),
-          ),
+          onTap: () => _openSmart(context, SmartMixtape.favorites),
         ),
         const SizedBox(height: CassetteSpace.lg),
         const SectionHeader(label: 'Your mixtapes'),
@@ -172,11 +161,9 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
     );
   }
 
-  void _openSmart(BuildContext context, String title, List<MediaItem> items) {
+  void _openSmart(BuildContext context, SmartMixtape mixtape) {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => _SmartPlaylistScreen(title: title, items: items),
-      ),
+      MaterialPageRoute(builder: (_) => SmartPlaylistScreen(mixtape: mixtape)),
     );
   }
 
@@ -414,28 +401,6 @@ class _PlaylistCover extends StatelessWidget {
           Expanded(child: Row(children: [cell(2), cell(3)])),
         ],
       ),
-    );
-  }
-}
-
-class _SmartPlaylistScreen extends StatelessWidget {
-  const _SmartPlaylistScreen({required this.title, required this.items});
-  final String title;
-  final List<MediaItem> items;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: items.isEmpty
-          ? const Center(child: Text('No tapes here yet.'))
-          : ListView.builder(
-              itemCount: items.length,
-              itemBuilder: (context, i) => ListTile(
-                title: Text(items[i].title),
-                subtitle: Text(items[i].format.toUpperCase()),
-              ),
-            ),
     );
   }
 }

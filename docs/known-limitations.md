@@ -94,6 +94,11 @@ stronger guarantees.
 
 ## Verification
 
+Smart mixtape playback has widget coverage for row/play-all navigation,
+audio-only queue contents, video routing, play-history updates, vault relocking
+and empty/video-only lists. Native audio/video playback still needs an
+interactive check; routing tests do not exercise playback plugins.
+
 Player preference persistence has tests for cross-instance restoration,
 independent updates and malformed settings. Queue-order tests cover repeat and
 shuffle decisions. Analysis, 10 targeted tests and Windows/Android debug builds
