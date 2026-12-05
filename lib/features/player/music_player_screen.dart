@@ -19,6 +19,7 @@ import '../../widgets/page_layout.dart';
 import 'eq_band_slider.dart';
 import '../../widgets/waveform_seek_bar.dart';
 import '../../core/settings/equalizer_preferences.dart';
+import '../../core/settings/player_preferences.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({
@@ -60,6 +61,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   int _index = 0;
   StreamSubscription<ProcessingState>? _stateSub;
   bool _advancing = false;
+  late final PlayerPreferences _preferences;
 
   MediaItem get _item {
     if (_queue.isEmpty) return widget.item;
@@ -70,6 +72,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _preferences = PlayerPreferences();
+    _shuffle = _preferences.shuffle;
+    _repeat = LoopMode.values.byName(_preferences.repeat);
     _queue = widget.queue == null || widget.queue!.isEmpty
         ? <MediaItem>[widget.item]
         : List<MediaItem>.of(widget.queue!);
@@ -174,6 +179,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Future<void> _init() async {
     try {
+      // This screen owns the queue. Looping the player's single loaded source
+      // would prevent completion events from advancing repeat-all to the next tape.
+      await _player.setLoopMode(LoopMode.off);
       // Android 13+ hides the media notification unless notification access is
       // granted. Ask when playback starts so the prompt appears in context.
       if (Platform.isAndroid) {
@@ -278,6 +286,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       _errorMessage = null;
     });
     await _init();
+  }
+
+  void _toggleShuffle() {
+    setState(() => _shuffle = !_shuffle);
+    _preferences.saveMusic(shuffle: _shuffle);
   }
 
   Future<void> _next() async {
@@ -589,9 +602,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                           icon: const Icon(Icons.shuffle_rounded, size: 18),
                           label: const Text('Shuffle all'),
                           onPressed: () {
-                            setState(() {
-                              _shuffle = !_shuffle;
-                            });
+                            _toggleShuffle();
                             Navigator.of(context).pop();
                           },
                         ),
@@ -873,11 +884,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                         onPressed: _showSleepTimer,
                       ),
                       IconButton(
+                        tooltip: _shuffle
+                            ? 'Disable shuffle'
+                            : 'Enable shuffle',
                         icon: Icon(
                           Icons.shuffle_rounded,
                           color: _shuffle ? c.accent : c.inkMuted,
                         ),
-                        onPressed: () => setState(() => _shuffle = !_shuffle),
+                        onPressed: _toggleShuffle,
                       ),
                       IconButton(
                         iconSize: 40,
@@ -912,6 +926,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                         onPressed: _next,
                       ),
                       IconButton(
+                        tooltip: 'Repeat: ${_repeat.name}',
                         icon: Icon(
                           _repeat == LoopMode.off
                               ? Icons.repeat_rounded
@@ -930,7 +945,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                 ? LoopMode.one
                                 : LoopMode.off;
                           });
-                          _player.setLoopMode(_repeat);
+                          _preferences.saveMusic(repeat: _repeat.name);
                         },
                       ),
                     ],

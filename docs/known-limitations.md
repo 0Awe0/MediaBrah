@@ -94,6 +94,12 @@ stronger guarantees.
 
 ## Verification
 
+Player preference persistence has tests for cross-instance restoration,
+independent updates and malformed settings. Queue-order tests cover repeat and
+shuffle decisions. Analysis, 10 targeted tests and Windows/Android debug builds
+pass. Native playback across track boundaries and restoration of
+video settings still need interactive testing.
+
 The video keyboard accessibility update passes static analysis, two targeted
 widget tests and Windows/Android debug builds. Tests cover focus retention,
 single button activation, Tab reveal and modified-key handling. Native keyboard

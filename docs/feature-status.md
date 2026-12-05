@@ -5,10 +5,10 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Video player focus survives playback rebuilds. Focused controls retain their
-  normal keyboard behavior; Tab reveals hidden playback controls.
-- Video seeking uses an accessible slider, and playback/navigation controls
-  have explicit labels.
+- Video speed, volume and aspect ratio persist across screen openings and app
+  restarts. Music shuffle/repeat choices persist in their own settings section.
+- Repeat-all uses the screen's queue rather than looping its single loaded
+  source. Video volume/brightness drags now accumulate movement correctly.
 
 ## Missing or partial
 
