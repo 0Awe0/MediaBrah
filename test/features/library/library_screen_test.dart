@@ -75,6 +75,9 @@ class _FakeRepo implements LibraryRepository {
   Future<void> setFavorite(String id, bool value) async {}
 
   @override
+  Future<void> setPrivate(String id, bool value) async {}
+
+  @override
   Future<void> updateProgress(String id, int positionSeconds) async {}
 
   @override
@@ -126,6 +129,56 @@ void main() {
     await tester.tap(find.text('MUSIC'));
     await tester.pumpAndSettle();
     expect(find.text('Cool Song'), findsOneWidget);
+  });
+
+  testWidgets('private tapes stay off the shelf until the vault unlocks', (
+    tester,
+  ) async {
+    final repo = _FakeRepo([
+      MediaItem(
+        id: 'v1',
+        title: 'Shelf Tape',
+        localPath: r'C:\media\Shelf Tape.mp4',
+        kind: MediaKind.video,
+        format: 'mp4',
+        createdAt: DateTime(2026),
+      ),
+      MediaItem(
+        id: 'v2',
+        title: 'Secret Tape',
+        localPath: r'C:\media\Secret Tape.mp4',
+        kind: MediaKind.video,
+        format: 'mp4',
+        createdAt: DateTime(2026),
+        isPrivate: true,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          theme: CassetteTheme.light(),
+          home: const Scaffold(body: LibraryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Shelf Tape'), findsOneWidget);
+    expect(find.text('Secret Tape'), findsNothing);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LibraryScreen)),
+    );
+    container.read(libraryProvider.notifier).unlockVault();
+    await tester.pumpAndSettle();
+    expect(find.text('Secret Tape'), findsOneWidget);
+
+    container.read(libraryProvider.notifier).lockVault();
+    await tester.pumpAndSettle();
+    expect(find.text('Secret Tape'), findsNothing);
+    expect(find.text('Shelf Tape'), findsOneWidget);
   });
 
   testWidgets('wide library shows the shelf with the big cassette deck', (

@@ -20,6 +20,7 @@ class MediaItem {
     this.positionSeconds = 0,
     this.playCount = 0,
     this.isFavorite = false,
+    this.isPrivate = false,
   });
 
   final String id;
@@ -39,6 +40,9 @@ class MediaItem {
   final int playCount;
   final bool isFavorite;
 
+  /// When true the tape only appears after the private vault is unlocked.
+  final bool isPrivate;
+
   MediaItem copyWith({
     String? title,
     String? localPath,
@@ -55,6 +59,7 @@ class MediaItem {
     int? positionSeconds,
     int? playCount,
     bool? isFavorite,
+    bool? isPrivate,
   }) {
     return MediaItem(
       id: id,
@@ -73,6 +78,7 @@ class MediaItem {
       positionSeconds: positionSeconds ?? this.positionSeconds,
       playCount: playCount ?? this.playCount,
       isFavorite: isFavorite ?? this.isFavorite,
+      isPrivate: isPrivate ?? this.isPrivate,
     );
   }
 
@@ -93,6 +99,7 @@ class MediaItem {
     'positionSeconds': positionSeconds,
     'playCount': playCount,
     'isFavorite': isFavorite,
+    'isPrivate': isPrivate,
   };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
@@ -118,6 +125,7 @@ class MediaItem {
       positionSeconds: (json['positionSeconds'] as num?)?.toInt() ?? 0,
       playCount: (json['playCount'] as num?)?.toInt() ?? 0,
       isFavorite: json['isFavorite'] as bool? ?? false,
+      isPrivate: json['isPrivate'] as bool? ?? false,
     );
   }
 }

@@ -107,6 +107,16 @@ class JsonLibraryRepository implements LibraryRepository {
   }
 
   @override
+  Future<void> setPrivate(String id, bool value) async {
+    final items = await _read();
+    final index = items.indexWhere((e) => e.id == id);
+    if (index >= 0) {
+      items[index] = items[index].copyWith(isPrivate: value);
+      await _write(items);
+    }
+  }
+
+  @override
   Future<void> updateProgress(String id, int positionSeconds) async {
     final items = await _read();
     final index = items.indexWhere((e) => e.id == id);

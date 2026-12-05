@@ -7,6 +7,9 @@ MediaItem item(
   String? channel,
   MediaKind kind = MediaKind.video,
   String format = 'mp4',
+  bool isPrivate = false,
+  bool isFavorite = false,
+  DateTime? lastPlayedAt,
 }) {
   return MediaItem(
     id: id,
@@ -16,6 +19,9 @@ MediaItem item(
     format: format,
     createdAt: DateTime(2026),
     channel: channel,
+    isPrivate: isPrivate,
+    isFavorite: isFavorite,
+    lastPlayedAt: lastPlayedAt,
   );
 }
 
@@ -75,5 +81,50 @@ void main() {
       state.copyWith(format: 'mp3').copyWith(clearFormat: true).format,
       isNull,
     );
+  });
+
+  test('private tapes stay hidden until the vault is unlocked', () {
+    final mixed = [
+      item('public', channel: 'Alpha'),
+      item('secret', channel: 'Beta', format: 'mp3', isPrivate: true),
+    ];
+    final locked = const LibraryState().copyWith(items: mixed);
+
+    expect(locked.visible.map((e) => e.id), ['public']);
+    expect(locked.revealed.map((e) => e.id), ['public']);
+    expect(locked.channels, ['Alpha']);
+    expect(locked.formats, ['mp4']);
+    expect(locked.vaultCount, 1);
+
+    final unlocked = locked.copyWith(vaultUnlocked: true);
+    expect(unlocked.visible.map((e) => e.id), ['public', 'secret']);
+    expect(unlocked.revealed.map((e) => e.id), ['public', 'secret']);
+    expect(unlocked.channels, ['Alpha', 'Beta']);
+    expect(unlocked.formats, ['mp3', 'mp4']);
+  });
+
+  test('private tapes are filtered from favorites, history and selection', () {
+    final mixed = [
+      item('public', isFavorite: true, lastPlayedAt: DateTime(2026, 1, 1)),
+      item(
+        'secret',
+        isPrivate: true,
+        isFavorite: true,
+        lastPlayedAt: DateTime(2026, 2, 1),
+      ),
+    ];
+    final locked = const LibraryState().copyWith(
+      items: mixed,
+      selectedId: 'secret',
+    );
+
+    expect(locked.favorites.map((e) => e.id), ['public']);
+    expect(locked.recentlyPlayed.map((e) => e.id), ['public']);
+    expect(locked.selected, isNull);
+
+    final unlocked = locked.copyWith(vaultUnlocked: true);
+    expect(unlocked.favorites.map((e) => e.id).toSet(), {'public', 'secret'});
+    expect(unlocked.recentlyPlayed.map((e) => e.id), ['secret', 'public']);
+    expect(unlocked.selected?.id, 'secret');
   });
 }

@@ -12,6 +12,7 @@ abstract class LibraryRepository {
   Future<void> delete(String id);
 
   Future<void> setFavorite(String id, bool value);
+  Future<void> setPrivate(String id, bool value);
   Future<void> updateProgress(String id, int positionSeconds);
   Future<void> markPlayed(String id);
 }

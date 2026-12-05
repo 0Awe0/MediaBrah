@@ -36,7 +36,7 @@ class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
   }
 
   Future<void> _pickFromLibrary() async {
-    final items = ref.read(libraryProvider).items;
+    final items = ref.read(libraryProvider).revealed;
     if (items.isEmpty) {
       ScaffoldMessenger.of(
         context,

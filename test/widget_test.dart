@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/app.dart';
+import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/widgets/navigation/cassette_navigation.dart';
 
 void main() {
@@ -38,5 +39,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('YOUR SHELF OF TAPES'), findsOneWidget);
+  });
+
+  testWidgets('backgrounding the app locks the private vault', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: MediaBrahApp()));
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MediaBrahApp)),
+    );
+    container.read(libraryProvider.notifier).unlockVault();
+    expect(container.read(libraryProvider).vaultUnlocked, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(container.read(libraryProvider).vaultUnlocked, isFalse);
+
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
   });
 }

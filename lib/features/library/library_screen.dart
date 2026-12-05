@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/player/deck_playback.dart';
+import '../../core/security/app_lock.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../widgets/tape_progress_bar.dart';
 import '../../core/services/sound_service.dart';
@@ -24,6 +25,7 @@ import '../../widgets/cassette_deck.dart';
 import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
 import 'library_provider.dart';
+import 'vault_unlock_dialog.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -34,6 +36,17 @@ class LibraryScreen extends ConsumerStatefulWidget {
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   bool _importing = false;
+
+  Future<void> _toggleVault() async {
+    final notifier = ref.read(libraryProvider.notifier);
+    final state = ref.read(libraryProvider);
+    if (state.vaultUnlocked) {
+      notifier.lockVault();
+      return;
+    }
+    final unlocked = await showVaultUnlockDialog(context, ref);
+    if (unlocked && mounted) notifier.unlockVault();
+  }
 
   Future<void> _importFiles() async {
     if (_importing) return;
@@ -111,6 +124,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              IconButton(
+                tooltip: state.vaultUnlocked
+                    ? 'Lock private vault'
+                    : 'Unlock private vault${state.vaultCount > 0 ? ' (${state.vaultCount})' : ''}',
+                onPressed: _toggleVault,
+                icon: Icon(
+                  state.vaultUnlocked
+                      ? Icons.lock_open_rounded
+                      : Icons.lock_outline_rounded,
+                  color: state.vaultUnlocked ? c.accent : c.inkMuted,
+                ),
+              ),
               IconButton(
                 tooltip: _importing ? 'Importing files…' : 'Import media files',
                 onPressed: _importing ? null : _importFiles,
@@ -619,7 +644,7 @@ void openMedia(
   notifier.select(item.id);
   final queue = ref
       .read(libraryProvider)
-      .items
+      .revealed
       .where((entry) => entry.kind == MediaKind.audio)
       .toList(growable: false);
   Navigator.of(context, rootNavigator: true).push(
@@ -707,6 +732,15 @@ class _MediaCard extends ConsumerWidget {
                       ),
                     ),
                   ),
+                Positioned(
+                  top: CassetteSpace.xs,
+                  right: CassetteSpace.xs,
+                  child: _MediaMenu(
+                    item: item,
+                    notifier: notifier,
+                    compact: true,
+                  ),
+                ),
               ],
             ),
             // Info area
@@ -722,12 +756,23 @@ class _MediaCard extends ConsumerWidget {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
-                    style: CassetteTypography.monoStyle(
-                      size: 10,
-                      color: c.inkMuted,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
+                          overflow: TextOverflow.ellipsis,
+                          style: CassetteTypography.monoStyle(
+                            size: 10,
+                            color: c.inkMuted,
+                          ),
+                        ),
+                      ),
+                      if (item.isPrivate) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.lock_rounded, size: 12, color: c.accent),
+                      ],
+                    ],
                   ),
                   if (item.positionSeconds > 0 &&
                       (item.durationSeconds ?? 0) > 0)
@@ -797,34 +842,7 @@ class _MediaListTile extends ConsumerWidget {
               ),
               onPressed: () => notifier.toggleFavorite(item.id),
             ),
-            PopupMenuButton<String>(
-              onSelected: (value) {
-                if (value == 'add_to_playlist') {
-                  _addToPlaylist(context, ref);
-                } else if (value == 'redownload' &&
-                    item.sourceUrl != null &&
-                    item.sourceUrl!.isNotEmpty) {
-                  inspectAndDownload(context, ref, item.sourceUrl!);
-                } else if (value == 'forget') {
-                  notifier.remove(item.id);
-                }
-              },
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: 'add_to_playlist',
-                  child: Text('Add to mixtape'),
-                ),
-                if (item.sourceUrl != null && item.sourceUrl!.isNotEmpty)
-                  const PopupMenuItem(
-                    value: 'redownload',
-                    child: Text('Re-download'),
-                  ),
-                const PopupMenuItem(
-                  value: 'forget',
-                  child: Text('Remove from library'),
-                ),
-              ],
-            ),
+            _MediaMenu(item: item, notifier: notifier),
           ],
         ),
         onTap: () {
@@ -838,38 +856,175 @@ class _MediaListTile extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) async {
-    final playlists = ref.read(playlistProvider).playlists;
+/// Overflow actions shared by the grid cards and the list tiles.
+class _MediaMenu extends ConsumerWidget {
+  const _MediaMenu({
+    required this.item,
+    required this.notifier,
+    this.compact = false,
+  });
+
+  final MediaItem item;
+  final LibraryNotifier notifier;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.cassette;
+    final button = PopupMenuButton<String>(
+      tooltip: 'Tape actions',
+      icon: Icon(
+        Icons.more_vert_rounded,
+        size: compact ? 18 : 24,
+        color: c.inkMuted,
+      ),
+      padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+      onSelected: (value) => _onSelected(context, ref, value),
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: 'add_to_playlist',
+          child: Text('Add to mixtape'),
+        ),
+        PopupMenuItem(
+          value: 'vault',
+          child: Text(
+            item.isPrivate ? 'Remove from private vault' : 'Move to vault',
+          ),
+        ),
+        if (item.sourceUrl != null && item.sourceUrl!.isNotEmpty)
+          const PopupMenuItem(value: 'redownload', child: Text('Re-download')),
+        const PopupMenuItem(
+          value: 'forget',
+          child: Text('Remove from library'),
+        ),
+      ],
+    );
+
+    if (!compact) return button;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.outline, width: CassetteStroke.hairline),
+      ),
+      child: button,
+    );
+  }
+
+  Future<void> _onSelected(
+    BuildContext context,
+    WidgetRef ref,
+    String value,
+  ) async {
+    switch (value) {
+      case 'add_to_playlist':
+        await _addToPlaylist(context, ref, item);
+      case 'vault':
+        await _togglePrivate(context, ref);
+      case 'redownload':
+        final url = item.sourceUrl;
+        if (url != null && url.isNotEmpty) {
+          await inspectAndDownload(context, ref, url);
+        }
+      case 'forget':
+        await notifier.remove(item.id);
+    }
+  }
+
+  Future<void> _togglePrivate(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
-    if (playlists.isEmpty) {
+    if (item.isPrivate) {
+      await notifier.setPrivate(item.id, false);
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('No mixtapes yet — make one in the Playlists tab.'),
+        const SnackBar(content: Text('Tape taken out of the private vault.')),
+      );
+      return;
+    }
+
+    if (!AppLock.instance.isEnabledSync()) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('The vault needs a lock'),
+          content: const Text(
+            'Turn on App lock (PIN) in Settings first. The private vault uses '
+            'that PIN to keep tapes off the shelf.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Got it'),
+            ),
+          ],
         ),
       );
       return;
     }
 
-    final selected = await showDialog<String>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Add to mixtape'),
-        children: [
-          for (final playlist in playlists)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(playlist.id),
-              child: Text(playlist.name),
-            ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Move to private vault?'),
+        content: const Text(
+          'This tape will disappear from the shelf until you unlock the vault.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Move to vault'),
+          ),
         ],
       ),
     );
-    if (selected == null) return;
-    await ref.read(playlistProvider.notifier).addItems(selected, [item.id]);
+    if (confirmed != true) return;
+
+    await notifier.setPrivate(item.id, true);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Added to your mixtape.')),
+      const SnackBar(content: Text('Tape hidden in the private vault.')),
     );
   }
+}
+
+Future<void> _addToPlaylist(
+  BuildContext context,
+  WidgetRef ref,
+  MediaItem item,
+) async {
+  final playlists = ref.read(playlistProvider).playlists;
+  final messenger = ScaffoldMessenger.of(context);
+  if (playlists.isEmpty) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('No mixtapes yet — make one in the Playlists tab.'),
+      ),
+    );
+    return;
+  }
+
+  final selected = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: const Text('Add to mixtape'),
+      children: [
+        for (final playlist in playlists)
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop(playlist.id),
+            child: Text(playlist.name),
+          ),
+      ],
+    ),
+  );
+  if (selected == null) return;
+  await ref.read(playlistProvider.notifier).addItems(selected, [item.id]);
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Added to your mixtape.')),
+  );
 }
 
 class _PlaylistsTabPlaceholder extends StatelessWidget {
@@ -890,7 +1045,7 @@ class _DownloadsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final downloaded = state.items;
+    final downloaded = state.revealed;
     if (downloaded.isEmpty) {
       return const EmptyStateCard(
         icon: Icons.download_rounded,
