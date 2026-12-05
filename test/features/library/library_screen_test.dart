@@ -12,7 +12,7 @@ import 'package:mediabrah/widgets/cassette_deck.dart';
 class _FakeDeck extends DeckPlayback {
   MediaItem? _current;
   bool _playing = false;
-  Duration _position = const Duration(seconds: 5);
+  final Duration _position = const Duration(seconds: 5);
 
   @override
   MediaItem? get current => _current;
@@ -45,9 +45,6 @@ class _FakeDeck extends DeckPlayback {
     _playing = false;
     notifyListeners();
   }
-
-  @override
-  void dispose() {}
 }
 
 class _FakeRepo implements LibraryRepository {

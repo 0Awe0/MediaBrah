@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/media_item.dart';
+import '../services/windows_media_controls.dart';
 
 /// The controls the wide desktop deck needs from a playback source. Keeping
 /// this as an interface lets the panel be tested with a fake player.
@@ -34,6 +35,11 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   bool _loading = false;
   String? _error;
   bool _disposed = false;
+  WindowsMediaControls? _mediaControls;
+  Future<void> Function()? _onMediaNext;
+  Future<void> Function()? _onMediaPrevious;
+  String _mediaSignature = '';
+  DateTime _lastMediaPush = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Creates the platform player lazily so widget tests and idle sessions do
   /// not touch audio plugins.
@@ -43,11 +49,38 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     final created = AudioPlayer();
     _player = created;
     _subscriptions = [
-      created.playerStateStream.listen((_) => _notify()),
-      created.positionStream.listen((_) => _notify()),
-      created.durationStream.listen((_) => _notify()),
+      created.playerStateStream.listen((_) {
+        _notify();
+        _pushMediaControls();
+      }),
+      created.positionStream.listen((_) {
+        _notify();
+        _pushMediaControls();
+      }),
+      created.durationStream.listen((_) {
+        _notify();
+        _pushMediaControls(force: true);
+      }),
     ];
+    if (Platform.isWindows) {
+      _mediaControls ??= WindowsMediaControls(
+        onButton: _handleMediaButton,
+        onSeek: (position) => unawaited(seek(position)),
+      );
+    }
     return created;
+  }
+
+  /// Wires the Windows media flyout's next/previous buttons to the full
+  /// player's in-memory queue while that screen is alive.
+  void setSkipHandlers({
+    Future<void> Function()? onNext,
+    Future<void> Function()? onPrevious,
+    required bool enabled,
+  }) {
+    _onMediaNext = enabled ? onNext : null;
+    _onMediaPrevious = enabled ? onPrevious : null;
+    _pushMediaControls(force: true);
   }
 
   @override
@@ -86,6 +119,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     _loading = true;
     _error = null;
     _notify();
+    _pushMediaControls(force: true);
     try {
       final file = File(item.localPath);
       if (item.localPath.trim().isNotEmpty && file.existsSync()) {
@@ -97,6 +131,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
       }
     } catch (_) {
       _error = 'Could not play this tape.';
+      _pushMediaControls(force: true);
       rethrow;
     } finally {
       _loading = false;
@@ -161,6 +196,91 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     _current = null;
     _error = null;
     _notify();
+    _pushMediaControls(force: true);
+  }
+
+  String? _thumbnailFor(MediaItem? item) {
+    if (item == null) return null;
+    final path = item.thumbnailPath;
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      return Uri.file(path).toString();
+    }
+    final url = item.thumbnailUrl;
+    if (url != null && url.trim().isNotEmpty) return url;
+    return null;
+  }
+
+  void _pushMediaControls({bool force = false}) {
+    final controls = _mediaControls;
+    if (controls == null || _disposed) return;
+    final item = _current;
+    final now = DateTime.now();
+    if (item == null) {
+      if (_mediaSignature.isEmpty) return;
+      _mediaSignature = '';
+      _lastMediaPush = now;
+      unawaited(controls.clear());
+      return;
+    }
+    final signature = [
+      item.id,
+      playing,
+      _onMediaNext != null,
+      _onMediaPrevious != null,
+    ].join('|');
+    final due =
+        force ||
+        signature != _mediaSignature ||
+        now.difference(_lastMediaPush) >= const Duration(milliseconds: 900);
+    if (!due) return;
+    _mediaSignature = signature;
+    _lastMediaPush = now;
+    final total =
+        duration ??
+        (item.durationSeconds == null
+            ? Duration.zero
+            : Duration(seconds: item.durationSeconds!));
+    unawaited(
+      controls.update(
+        title: item.title,
+        artist: item.channel,
+        thumbnail: _thumbnailFor(item),
+        duration: total,
+        position: position,
+        playing: playing,
+        canNext: _onMediaNext != null,
+        canPrevious: _onMediaPrevious != null,
+      ),
+    );
+  }
+
+  void _handleMediaButton(String button) {
+    switch (button) {
+      case 'play':
+        unawaited(toggle());
+        return;
+      case 'pause':
+        final active = _player;
+        if (active != null) unawaited(active.pause());
+        return;
+      case 'stop':
+        unawaited(stop());
+        return;
+      case 'next':
+        final next = _onMediaNext;
+        if (next != null) unawaited(next());
+        return;
+      case 'previous':
+        final previous = _onMediaPrevious;
+        if (previous != null) unawaited(previous());
+        return;
+      case 'fastForward':
+        unawaited(skip(const Duration(seconds: 10)));
+        return;
+      case 'rewind':
+        unawaited(skip(const Duration(seconds: -10)));
+        return;
+    }
   }
 
   void _notify() {
@@ -173,6 +293,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
+    _mediaControls?.dispose();
     _player?.dispose();
     super.dispose();
   }
