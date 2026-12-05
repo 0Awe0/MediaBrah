@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/models/media_item.dart';
+import '../../core/settings/player_preferences.dart';
 import '../../core/services/native_video.dart';
 import '../../core/subtitles/subtitle_parser.dart';
 import '../../core/theme/cassette_colors.dart';
@@ -46,10 +47,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Timer? _gestureTimer;
   List<SubtitleCue> _cues = const <SubtitleCue>[];
   bool _captionsOn = false;
+  late final PlayerPreferences _preferences;
 
   @override
   void initState() {
     super.initState();
+    _preferences = PlayerPreferences();
+    _speed = _preferences.speed;
+    _volume = _preferences.volume;
+    _videoFit = BoxFit.values.byName(_preferences.fit);
     _init();
   }
 
@@ -157,6 +163,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   void _setSpeed(double speed) {
+    _preferences.saveVideo(speed: speed);
     _controller?.setPlaybackSpeed(speed);
     setState(() => _speed = speed);
   }
@@ -179,6 +186,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _gestureValue = next;
       });
       NativeVideo.setBrightness(next);
+      _dragStartBrightness = next;
     } else {
       final next = (_dragStartVolume + delta).clamp(0.0, 1.0).toDouble();
       setState(() {
@@ -187,6 +195,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _gestureValue = next;
       });
       _controller?.setVolume(next);
+      _dragStartVolume = next;
     }
     _scheduleGestureHide();
   }
@@ -293,6 +302,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   onDoubleTap: () => _seekBy(_doubleTapLeft ? -10 : 10),
                   onVerticalDragStart: _onVerticalStart,
                   onVerticalDragUpdate: _onVerticalUpdate,
+                  onVerticalDragEnd: (_) {
+                    if (!_dragBrightness) {
+                      _preferences.saveVideo(volume: _volume);
+                    }
+                  },
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -442,7 +456,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     Icons.aspect_ratio_rounded,
                     color: Colors.white,
                   ),
-                  onSelected: (v) => setState(() => _videoFit = v),
+                  onSelected: (v) {
+                    _preferences.saveVideo(fit: v.name);
+                    setState(() => _videoFit = v);
+                  },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: BoxFit.contain, child: Text('Fit')),
                     PopupMenuItem(value: BoxFit.cover, child: Text('Fill')),
