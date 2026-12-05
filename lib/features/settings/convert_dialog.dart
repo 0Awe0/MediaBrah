@@ -61,8 +61,8 @@ class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
         ],
       ),
     );
-    if (selected != null) {
-      _pathController.text = selected.localPath;
+    if (selected != null && mounted) {
+      setState(() => _pathController.text = selected.localPath);
     }
   }
 
@@ -123,7 +123,7 @@ class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
     final input = _pathController.text.trim();
     final outputPreview = input.isEmpty
         ? null
-        : '${p.withoutExtension(input)}.${_format.extension}';
+        : MediaConverter.outputFor(input, _format);
 
     return AlertDialog(
       title: const Text('Convert a file'),
@@ -154,7 +154,7 @@ class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
                 initialValue: _format,
                 decoration: const InputDecoration(labelText: 'Convert to'),
                 items: [
-                  for (final format in ConversionFormat.values)
+                  for (final format in MediaConverter.supportedFormats)
                     DropdownMenuItem(value: format, child: Text(format.label)),
                 ],
                 onChanged: _busy
