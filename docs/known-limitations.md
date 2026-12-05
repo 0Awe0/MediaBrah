@@ -94,6 +94,11 @@ stronger guarantees.
 
 ## Verification
 
+The video keyboard accessibility update passes static analysis, two targeted
+widget tests and Windows/Android debug builds. Tests cover focus retention,
+single button activation, Tab reveal and modified-key handling. Native keyboard
+navigation and screen-reader announcements still need interactive verification.
+
 The Android subtitle/trim batch passes static analysis, 147 tests, and
 Windows/Android debug builds. The Windows executable also passes a launch smoke
 test. Clip parsing, SRT writing, cue slicing, caption selection and trim

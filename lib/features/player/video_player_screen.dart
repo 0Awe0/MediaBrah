@@ -14,6 +14,7 @@ import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../library/library_provider.dart';
 import 'music_player_screen.dart';
+import 'player_keyboard_surface.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -228,25 +229,27 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
-    return KeyboardListener(
-      focusNode: FocusNode()..requestFocus(),
-      onKeyEvent: (event) {
-        if (event is! KeyDownEvent) return;
-        if (event.logicalKey == LogicalKeyboardKey.space) {
+    return PlayerKeyboardSurface(
+      onRevealControls: () {
+        if (!_showControls) setState(() => _showControls = true);
+      },
+      onKey: (key) {
+        if (key == LogicalKeyboardKey.space) {
           _togglePlay();
-        } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+        } else if (key == LogicalKeyboardKey.arrowRight) {
           _seekBy(10);
-        } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        } else if (key == LogicalKeyboardKey.arrowLeft) {
           _seekBy(-10);
-        } else if (event.logicalKey == LogicalKeyboardKey.keyF) {
+        } else if (key == LogicalKeyboardKey.keyF) {
           _toggleFullscreen();
-        } else if (event.logicalKey == LogicalKeyboardKey.escape &&
-            _fullscreen) {
+        } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
           _toggleFullscreen();
-        } else if (event.logicalKey == LogicalKeyboardKey.keyC &&
-            _cues.isNotEmpty) {
+        } else if (key == LogicalKeyboardKey.keyC && _cues.isNotEmpty) {
           setState(() => _captionsOn = !_captionsOn);
+        } else {
+          return false;
         }
+        return true;
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -390,6 +393,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             child: Row(
               children: [
                 IconButton(
+                  tooltip: 'Back',
                   icon: const Icon(
                     Icons.arrow_back_rounded,
                     color: Colors.white,
@@ -425,6 +429,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   ),
                 // Speed
                 PopupMenuButton<double>(
+                  tooltip: 'Playback speed',
                   icon: const Icon(Icons.speed_rounded, color: Colors.white),
                   onSelected: _setSpeed,
                   itemBuilder: (_) => [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
@@ -432,6 +437,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       .toList(),
                 ),
                 PopupMenuButton<BoxFit>(
+                  tooltip: 'Aspect ratio',
                   icon: const Icon(
                     Icons.aspect_ratio_rounded,
                     color: Colors.white,
@@ -477,14 +483,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           // Seek bar
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: VideoProgressIndicator(
-              ctrl,
-              allowScrubbing: true,
-              colors: VideoProgressColors(
-                playedColor: c.accent,
-                bufferedColor: Colors.white24,
-                backgroundColor: Colors.white12,
+            child: Slider(
+              value: pos.inMilliseconds.toDouble().clamp(
+                0,
+                dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
               ),
+              max: dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
+              activeColor: c.accent,
+              inactiveColor: Colors.white24,
+              label: _fmt(pos),
+              semanticFormatterCallback: (value) =>
+                  'Playback position ${_fmt(Duration(milliseconds: value.round()))} '
+                  'of ${_fmt(dur)}',
+              onChanged: dur > Duration.zero
+                  ? (value) =>
+                        ctrl.seekTo(Duration(milliseconds: value.round()))
+                  : null,
             ),
           ),
           // Time
@@ -503,10 +517,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
+                tooltip: 'Rewind 10 seconds',
                 icon: const Icon(Icons.replay_10_rounded, color: Colors.white),
                 onPressed: () => _seekBy(-10),
               ),
               IconButton(
+                tooltip: ctrl.value.isPlaying ? 'Pause' : 'Play',
                 iconSize: 56,
                 icon: Icon(
                   ctrl.value.isPlaying
@@ -517,6 +533,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 onPressed: _togglePlay,
               ),
               IconButton(
+                tooltip: 'Forward 10 seconds',
                 icon: const Icon(Icons.forward_10_rounded, color: Colors.white),
                 onPressed: () => _seekBy(10),
               ),
