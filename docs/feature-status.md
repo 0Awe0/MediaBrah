@@ -5,10 +5,10 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Video speed, volume and aspect ratio persist across screen openings and app
-  restarts. Music shuffle/repeat choices persist in their own settings section.
-- Repeat-all uses the screen's queue rather than looping its single loaded
-  source. Video volume/brightness drags now accumulate movement correctly.
+- Smart mixtape rows now open the audio/video player. Audio playback receives
+  the mixtape's audio-only queue; “Play audio” starts it from the first tape.
+- Recently added, Most played and Favorites resolve live library state, so
+  changes and vault locking update an already-open smart mixtape.
 
 ## Missing or partial
 
