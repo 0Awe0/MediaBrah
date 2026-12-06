@@ -5,10 +5,10 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Smart mixtape rows now open the audio/video player. Audio playback receives
-  the mixtape's audio-only queue; “Play audio” starts it from the first tape.
-- Recently added, Most played and Favorites resolve live library state, so
-  changes and vault locking update an already-open smart mixtape.
+- Music player keyboard controls: Space toggles playback, Left/Right seek ten
+  seconds, and N/P change tracks. Shortcuts are disabled during loading/errors.
+- Windows has a keyboard-help dialog. Focused controls and modal dialogs retain
+  normal keyboard behavior; previous/play/next buttons have explicit labels.
 
 ## Missing or partial
 

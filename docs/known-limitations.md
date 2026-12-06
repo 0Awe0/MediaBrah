@@ -94,6 +94,10 @@ stronger guarantees.
 
 ## Verification
 
+Music keyboard widget tests cover shortcut dispatch, loading-state suppression,
+text-field isolation and modal-dialog isolation. Keyboard seeking clamps to the
+available duration. Physical keyboard/native audio interaction remains pending.
+
 Smart mixtape playback has widget coverage for row/play-all navigation,
 audio-only queue contents, video routing, play-history updates, vault relocking
 and empty/video-only lists. Native audio/video playback still needs an
