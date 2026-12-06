@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mediabrah/app.dart';
 import 'package:mediabrah/core/audio/audio_handler.dart';
 import 'package:mediabrah/core/audio/audio_provider.dart';
 import 'package:mediabrah/core/models/media_item.dart';
 import 'package:mediabrah/core/settings/player_preferences.dart';
 import 'package:mediabrah/features/player/music_player_screen.dart';
+import 'package:mediabrah/features/player/now_playing_bar.dart';
 
 class _NativePlayer extends Fake implements AudioPlayer {
   final _sequenceEvents = StreamController<SequenceState>.broadcast(sync: true);
@@ -161,6 +163,81 @@ void main() {
         createdAt: DateTime(2026),
       ),
   ];
+
+  testWidgets(
+    'Now Playing bar follows playback and opens a paused session in place',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [audioHandlerProvider.overrideWithValue(handler)],
+          child: const MediaBrahApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final open = find.byTooltip('Open Now Playing');
+      expect(open, findsNothing);
+
+      unawaited(
+        handler.loadQueue(
+          tapes,
+          initial: tapes.first,
+          shuffle: false,
+          repeat: LoopMode.off,
+        ),
+      );
+      await tester.pumpAndSettle();
+      unawaited(handler.play());
+      player.advanceOnPlatform(1);
+      player.position = const Duration(seconds: 23);
+      await tester.pumpAndSettle();
+      final bar = find.byType(NowPlayingBar);
+      expect(
+        find.descendant(of: bar, matching: find.text('Two')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byIcon(Icons.download_outlined));
+      await tester.pumpAndSettle();
+      expect(open, findsOneWidget);
+      await tester.tap(find.byTooltip('Pause tape'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isFalse);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicPlayerScreen), findsOneWidget);
+      expect(find.text('Two'), findsOneWidget);
+      expect(player.position, const Duration(seconds: 23));
+      expect(player.playing, isFalse);
+      expect(player.loads, 1);
+      expect(handler.queue.value, hasLength(3));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Play tape'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      expect(open, findsOneWidget);
+      expect(find.text('No tapes recording'), findsOneWidget);
+
+      final privateTape = tapes.first.copyWith(isPrivate: true);
+      unawaited(
+        handler.loadQueue(
+          [privateTape],
+          initial: privateTape,
+          shuffle: false,
+          repeat: LoopMode.off,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(open, findsNothing);
+    },
+  );
 
   testWidgets(
     'Shuffle all changes the song and closing the screen leaves the queue',
