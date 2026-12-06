@@ -83,14 +83,17 @@ class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
       title: 'MediaBrah',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
-      theme: CassetteTheme.light(accent: settings.accent),
+      theme: CassetteTheme.light(
+        accent: settings.accent,
+        reduceMotion: reduceMotion,
+      ),
       darkTheme: isAmoled
-          ? CassetteTheme.amoled(accent: darkAccent)
-          : CassetteTheme.dark(accent: darkAccent),
+          ? CassetteTheme.amoled(accent: darkAccent, reduceMotion: reduceMotion)
+          : CassetteTheme.dark(accent: darkAccent, reduceMotion: reduceMotion),
       themeMode: isAmoled ? ThemeMode.dark : settings.materialMode,
       themeAnimationDuration: reduceMotion
           ? Duration.zero
-          : CassetteMotion.slow,
+          : CassetteMotion.fast,
       themeAnimationCurve: Curves.easeOutCubic,
       builder: (context, child) {
         final isDark = Theme.of(context).brightness == Brightness.dark;

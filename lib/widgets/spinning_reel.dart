@@ -30,7 +30,7 @@ class _SpinningReelState extends State<SpinningReel>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: CassetteMotion.reelSpin,
     );
   }
 
@@ -69,12 +69,14 @@ class _SpinningReelState extends State<SpinningReel>
         color: widget.color ?? c.accent,
       );
     }
-    return RotationTransition(
-      turns: _controller,
-      child: Icon(
-        Icons.album_rounded,
-        size: widget.size,
-        color: widget.color ?? c.accent,
+    return RepaintBoundary(
+      child: RotationTransition(
+        turns: _controller,
+        child: Icon(
+          Icons.album_rounded,
+          size: widget.size,
+          color: widget.color ?? c.accent,
+        ),
       ),
     );
   }

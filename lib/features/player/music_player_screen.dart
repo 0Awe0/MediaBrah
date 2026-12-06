@@ -855,6 +855,82 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
   }
 
+  Widget _playbackControls(BuildContext context) {
+    final c = context.cassette;
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Previous tape',
+              iconSize: 40,
+              icon: const Icon(Icons.skip_previous_rounded),
+              onPressed: _queue.length > 1 ? _previous : null,
+            ),
+            const SizedBox(width: 8),
+            StreamBuilder<PlayerState>(
+              stream: _player.playerStateStream,
+              builder: (context, snapshot) {
+                final playing = snapshot.data?.playing ?? _player.playing;
+                return IconButton(
+                  tooltip: playing ? 'Pause' : 'Play',
+                  alignment: Alignment.center,
+                  iconSize: 64,
+                  icon: Icon(
+                    playing
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.play_circle_filled_rounded,
+                    color: c.accent,
+                  ),
+                  onPressed: _togglePlay,
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'Next tape',
+              iconSize: 40,
+              icon: const Icon(Icons.skip_next_rounded),
+              onPressed: _queue.length > 1 ? _next : null,
+            ),
+          ],
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Sleep timer',
+              icon: Icon(
+                Icons.bedtime_outlined,
+                color: _sleepMinutes == null ? c.inkMuted : c.accent,
+              ),
+              onPressed: _showSleepTimer,
+            ),
+            IconButton(
+              tooltip: _shuffle ? 'Disable shuffle' : 'Enable shuffle',
+              icon: Icon(
+                Icons.shuffle_rounded,
+                color: _shuffle ? c.accent : c.inkMuted,
+              ),
+              onPressed: _queue.length > 1 ? _toggleShuffle : null,
+            ),
+            IconButton(
+              tooltip: 'Repeat: ${_repeat.name}',
+              icon: Icon(
+                _repeat == LoopMode.one
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+                color: _repeat == LoopMode.off ? c.inkMuted : c.accent,
+              ),
+              onPressed: _cycleRepeat,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
@@ -945,155 +1021,96 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               )
             : !_ready
             ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 240,
-                      height: 240,
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: c.outline, width: 2),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: _item.thumbnailPath != null
-                          ? Image.file(
-                              File(_item.thumbnailPath!),
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  _albumArtFallback(context),
-                            )
-                          : _item.thumbnailUrl != null
-                          ? Image.network(
-                              _item.thumbnailUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  _albumArtFallback(context),
-                            )
-                          : _albumArtFallback(context),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      _item.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (_item.channel != null)
-                      Text(
-                        _item.channel!,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    const SizedBox(height: 24),
-                    StreamBuilder<Duration>(
-                      stream: _player.positionStream,
-                      builder: (context, snap) {
-                        final pos = snap.data ?? Duration.zero;
-                        final dur = _player.duration ?? Duration.zero;
-                        return Column(
-                          children: [
-                            WaveformSeekBar(
-                              position: pos,
-                              duration: dur,
-                              onSeek: _player.seek,
+            : LayoutBuilder(
+                builder: (context, viewport) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: viewport.maxHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 240,
+                            height: 240,
+                            decoration: BoxDecoration(
+                              color: c.surface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: c.outline, width: 2),
                             ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  _fmt(pos),
-                                  style: CassetteTypography.monoStyle(
-                                    size: 11,
-                                    color: c.inkMuted,
-                                  ),
-                                ),
-                                Text(
-                                  _fmt(dur),
-                                  style: CassetteTypography.monoStyle(
-                                    size: 11,
-                                    color: c.inkMuted,
-                                  ),
-                                ),
-                              ],
+                            clipBehavior: Clip.antiAlias,
+                            child: _item.thumbnailPath != null
+                                ? Image.file(
+                                    File(_item.thumbnailPath!),
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        _albumArtFallback(context),
+                                  )
+                                : _item.thumbnailUrl != null
+                                ? Image.network(
+                                    _item.thumbnailUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        _albumArtFallback(context),
+                                  )
+                                : _albumArtFallback(context),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            _item.title,
+                            style: Theme.of(context).textTheme.titleLarge,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (_item.channel != null)
+                            Text(
+                              _item.channel!,
+                              style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          ],
-                        );
-                      },
+                          const SizedBox(height: 24),
+                          StreamBuilder<Duration>(
+                            stream: _player.positionStream,
+                            builder: (context, snap) {
+                              final pos = snap.data ?? Duration.zero;
+                              final dur = _player.duration ?? Duration.zero;
+                              return Column(
+                                children: [
+                                  WaveformSeekBar(
+                                    position: pos,
+                                    duration: dur,
+                                    onSeek: _player.seek,
+                                  ),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        _fmt(pos),
+                                        style: CassetteTypography.monoStyle(
+                                          size: 11,
+                                          color: c.inkMuted,
+                                        ),
+                                      ),
+                                      Text(
+                                        _fmt(dur),
+                                        style: CassetteTypography.monoStyle(
+                                          size: 11,
+                                          color: c.inkMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          _playbackControls(context),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: 'Sleep timer',
-                          icon: Icon(
-                            Icons.bedtime_outlined,
-                            color: _sleepMinutes == null
-                                ? c.inkMuted
-                                : c.accent,
-                          ),
-                          onPressed: _showSleepTimer,
-                        ),
-                        IconButton(
-                          tooltip: _shuffle
-                              ? 'Disable shuffle'
-                              : 'Enable shuffle',
-                          icon: Icon(
-                            Icons.shuffle_rounded,
-                            color: _shuffle ? c.accent : c.inkMuted,
-                          ),
-                          onPressed: _queue.length > 1 ? _toggleShuffle : null,
-                        ),
-                        IconButton(
-                          tooltip: 'Previous tape',
-                          iconSize: 40,
-                          icon: const Icon(Icons.skip_previous_rounded),
-                          onPressed: _queue.length > 1 ? _previous : null,
-                        ),
-                        StreamBuilder<PlayerState>(
-                          stream: _player.playerStateStream,
-                          builder: (context, snap) {
-                            final playing = snap.data?.playing ?? false;
-                            return IconButton(
-                              tooltip: playing ? 'Pause' : 'Play',
-                              iconSize: 64,
-                              icon: Icon(
-                                playing
-                                    ? Icons.pause_circle_filled_rounded
-                                    : Icons.play_circle_filled_rounded,
-                                color: c.accent,
-                              ),
-                              onPressed: _togglePlay,
-                            );
-                          },
-                        ),
-                        IconButton(
-                          tooltip: 'Next tape',
-                          iconSize: 40,
-                          icon: const Icon(Icons.skip_next_rounded),
-                          onPressed: _queue.length > 1 ? _next : null,
-                        ),
-                        IconButton(
-                          tooltip: 'Repeat: ${_repeat.name}',
-                          icon: Icon(
-                            _repeat == LoopMode.off
-                                ? Icons.repeat_rounded
-                                : _repeat == LoopMode.one
-                                ? Icons.repeat_one_rounded
-                                : Icons.repeat_rounded,
-                            color: _repeat == LoopMode.off
-                                ? c.inkMuted
-                                : c.accent,
-                          ),
-                          onPressed: _cycleRepeat,
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
       ),
