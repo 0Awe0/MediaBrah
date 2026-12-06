@@ -78,7 +78,7 @@ class DownloadPreset {
     label: '4K',
     subtitle: 'Ultra HD, biggest file',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=2160]+ba/b[height<=2160]/b',
+    formatSelector: 'bv*[height<=2160]+ba/b[height<=2160]',
     extraArguments: _videoExtras,
   );
 
@@ -87,7 +87,7 @@ class DownloadPreset {
     label: '1440p',
     subtitle: 'Quad HD, crisp detail',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=1440]+ba/b[height<=1440]/b',
+    formatSelector: 'bv*[height<=1440]+ba/b[height<=1440]',
     extraArguments: _videoExtras,
   );
 
@@ -96,7 +96,7 @@ class DownloadPreset {
     label: '1080p',
     subtitle: 'Full HD, good balance',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=1080]+ba/b[height<=1080]/b',
+    formatSelector: 'bv*[height<=1080]+ba/b[height<=1080]',
     extraArguments: _videoExtras,
   );
 
@@ -105,7 +105,7 @@ class DownloadPreset {
     label: '720p',
     subtitle: 'HD, smaller file',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=720]+ba/b[height<=720]/b',
+    formatSelector: 'bv*[height<=720]+ba/b[height<=720]',
     extraArguments: _videoExtras,
   );
 
@@ -114,7 +114,7 @@ class DownloadPreset {
     label: '480p',
     subtitle: 'SD, easy on storage',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=480]+ba/b[height<=480]/b',
+    formatSelector: 'bv*[height<=480]+ba/b[height<=480]',
     extraArguments: _videoExtras,
   );
 
@@ -123,7 +123,7 @@ class DownloadPreset {
     label: '360p',
     subtitle: 'Small and quick',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=360]+ba/b[height<=360]/b',
+    formatSelector: 'bv*[height<=360]+ba/b[height<=360]',
     extraArguments: _videoExtras,
   );
 
@@ -132,7 +132,7 @@ class DownloadPreset {
     label: '144p',
     subtitle: 'Tiny file for slow links',
     kind: DownloadKind.video,
-    formatSelector: 'bv*[height<=144]+ba/b[height<=144]/b',
+    formatSelector: 'bv*[height<=144]+ba/b[height<=144]',
     extraArguments: _videoExtras,
   );
 
@@ -278,9 +278,14 @@ class DownloadPreset {
   static List<DownloadPreset> videoPresetsFor(Iterable<MediaMetadata> sources) {
     Set<int>? available;
     for (final source in sources) {
+      final hasSeparateAudio = source.formats.any(
+        (format) => format.isAudioOnly,
+      );
       final heights = <int>{
         for (final format in source.formats)
-          if (format.height case final int height when format.hasVideo) height,
+          if (format.height case final int height
+              when format.hasVideo && (format.hasAudio || hasSeparateAudio))
+            height,
       };
       available = available?.intersection(heights) ?? heights;
       if (available.isEmpty) break;
