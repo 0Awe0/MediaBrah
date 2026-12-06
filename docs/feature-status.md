@@ -5,9 +5,10 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Windows portable packaging builds Release output, checks required runtime and
-  engine files, and produces a ZIP with a file manifest and archive checksum.
-- Fixed a Release-only C++ warning in the Windows media-controls bridge.
+- The original MediaBrah mascot logo now appears on the home header, Android
+  launcher (legacy and adaptive), Windows executable and Windows tray.
+- Brand assets are generated from the design SVG with
+  `tool/generate_brand_icons.py`; the original design stays untouched.
 
 ## Missing or partial
 

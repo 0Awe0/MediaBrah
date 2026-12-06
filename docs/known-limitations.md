@@ -94,6 +94,10 @@ stronger guarantees.
 
 ## Verification
 
+Brand icons are generated from the design SVG, including Android adaptive
+safe-zone padding and a multi-resolution Windows ICO. Launcher masking, Windows
+icon caching and tray appearance still need interactive device/desktop checks.
+
 Windows Release packaging has been exercised end-to-end: runtime file hashes
 were verified after extracting the ZIP and the extracted executable reached
 input-idle without exiting. This is a launch smoke check, not interactive

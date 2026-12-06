@@ -16,6 +16,18 @@ void main() {
     expect(find.text("Paste a link, I'll tape it!"), findsOneWidget);
     expect(find.byType(CassetteBottomNav), findsOneWidget);
 
+    final logo = tester.widget<Image>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/icons/mediabrah.png',
+      ),
+    );
+    expect(logo.width, 52);
+    expect(logo.semanticLabel, 'MediaBrah logo');
+
     await tester.tap(find.byIcon(Icons.download_outlined));
     await tester.pumpAndSettle();
 
