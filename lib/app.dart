@@ -65,6 +65,8 @@ class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
       });
     }
     final settings = ref.watch(themeSettingsProvider);
+    final reduceMotion =
+        settings.reduceMotion || CassetteMotion.reduced(context);
     SoundService.instance.setEnabled(settings.soundsEnabled);
     final router = ref.watch(appRouterProvider);
     final isAmoled = settings.mode == CassetteThemeMode.amoled;
@@ -86,26 +88,32 @@ class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
           ? CassetteTheme.amoled(accent: darkAccent)
           : CassetteTheme.dark(accent: darkAccent),
       themeMode: isAmoled ? ThemeMode.dark : settings.materialMode,
-      themeAnimationDuration: CassetteMotion.slow,
+      themeAnimationDuration: reduceMotion
+          ? Duration.zero
+          : CassetteMotion.slow,
       themeAnimationCurve: Curves.easeOutCubic,
       builder: (context, child) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return LegalNoticeGate(
-          child: LockGate(
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: Colors.transparent,
-                systemNavigationBarDividerColor: Colors.transparent,
-                systemNavigationBarContrastEnforced: false,
-                statusBarIconBrightness: isDark
-                    ? Brightness.light
-                    : Brightness.dark,
-                systemNavigationBarIconBrightness: isDark
-                    ? Brightness.light
-                    : Brightness.dark,
+        return MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: reduceMotion),
+          child: LegalNoticeGate(
+            child: LockGate(
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  systemNavigationBarColor: Colors.transparent,
+                  systemNavigationBarDividerColor: Colors.transparent,
+                  systemNavigationBarContrastEnforced: false,
+                  statusBarIconBrightness: isDark
+                      ? Brightness.light
+                      : Brightness.dark,
+                  systemNavigationBarIconBrightness: isDark
+                      ? Brightness.light
+                      : Brightness.dark,
+                ),
+                child: child ?? const SizedBox.shrink(),
               ),
-              child: child ?? const SizedBox.shrink(),
             ),
           ),
         );

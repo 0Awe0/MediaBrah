@@ -2,10 +2,51 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/app.dart';
+import 'package:mediabrah/core/theme/theme_settings.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/widgets/navigation/cassette_navigation.dart';
 
 void main() {
+  testWidgets(
+    'Reduce motion applies immediately, persists, and honors the OS',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const ProviderScope(child: MediaBrahApp()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
+      final setting = find.widgetWithText(SwitchListTile, 'Reduce motion');
+      await tester.tap(setting);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(setting).value, isTrue);
+      final nav = tester.element(find.byType(CassetteBottomNav));
+      expect(MediaQuery.disableAnimationsOf(nav), isTrue);
+      expect(
+        tester
+            .widget<MaterialApp>(find.byType(MaterialApp))
+            .themeAnimationDuration,
+        Duration.zero,
+      );
+      final restarted = ProviderContainer.test();
+      expect(restarted.read(themeSettingsProvider).reduceMotion, isTrue);
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.tap(setting);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(setting).value, isFalse);
+      expect(MediaQuery.disableAnimationsOf(nav), isTrue);
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+      await tester.pumpAndSettle();
+      expect(MediaQuery.disableAnimationsOf(nav), isFalse);
+    },
+  );
+
   testWidgets('home renders and the bottom navigation switches tabs', (
     tester,
   ) async {

@@ -38,6 +38,10 @@ abstract final class CassetteStroke {
 }
 
 abstract final class CassetteMotion {
+  static bool reduced(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) ||
+      MediaQuery.accessibleNavigationOf(context);
+
   static const Duration fast = Duration(milliseconds: 120);
   static const Duration base = Duration(milliseconds: 220);
   static const Duration slow = Duration(milliseconds: 420);

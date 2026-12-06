@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/cassette_theme.dart';
+import '../core/theme/cassette_tokens.dart';
 
-/// A small cassette reel that spins while [spinning] is true and stops (with
-/// a gentle settle) when it is false. Respects reduce-motion.
+/// A small cassette reel that spins while active unless motion is reduced.
 class SpinningReel extends StatefulWidget {
   const SpinningReel({
     super.key,
@@ -23,6 +23,7 @@ class SpinningReel extends StatefulWidget {
 class _SpinningReelState extends State<SpinningReel>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
@@ -31,17 +32,25 @@ class _SpinningReelState extends State<SpinningReel>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
-    if (widget.spinning) _controller.repeat();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = CassetteMotion.reduced(context);
+    _syncAnimation();
   }
 
   @override
   void didUpdateWidget(covariant SpinningReel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.spinning && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!widget.spinning && _controller.isAnimating) {
-      _controller.stop();
-    }
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final animate = widget.spinning && !_reduceMotion;
+    if (animate && !_controller.isAnimating) _controller.repeat();
+    if (!animate && _controller.isAnimating) _controller.stop();
   }
 
   @override
@@ -53,8 +62,7 @@ class _SpinningReelState extends State<SpinningReel>
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
-    final reduceMotion = MediaQuery.of(context).accessibleNavigation;
-    if (reduceMotion) {
+    if (_reduceMotion) {
       return Icon(
         Icons.album_rounded,
         size: widget.size,

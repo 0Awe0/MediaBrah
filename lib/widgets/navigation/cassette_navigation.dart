@@ -87,7 +87,9 @@ class _BottomNavItem extends StatelessWidget {
             height: 46,
             child: Center(
               child: AnimatedContainer(
-                duration: CassetteMotion.fast,
+                duration: CassetteMotion.reduced(context)
+                    ? Duration.zero
+                    : CassetteMotion.fast,
                 curve: Curves.easeOut,
                 width: 46,
                 height: 34,
@@ -217,7 +219,9 @@ class _RailItem extends StatelessWidget {
           child: Column(
             children: [
               AnimatedContainer(
-                duration: CassetteMotion.fast,
+                duration: CassetteMotion.reduced(context)
+                    ? Duration.zero
+                    : CassetteMotion.fast,
                 curve: Curves.easeOut,
                 width: 46,
                 height: 34,

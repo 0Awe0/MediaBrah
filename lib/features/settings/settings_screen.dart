@@ -110,7 +110,9 @@ class SettingsScreen extends ConsumerWidget {
                 value: settings.reduceMotion,
                 onChanged: notifier.setReduceMotion,
                 title: const Text('Reduce motion'),
-                subtitle: const Text('Stops the reels from spinning'),
+                subtitle: const Text(
+                  'Stops reel animations and reduces transitions',
+                ),
                 secondary: Icon(
                   Icons.motion_photos_off_outlined,
                   color: c.inkMuted,
