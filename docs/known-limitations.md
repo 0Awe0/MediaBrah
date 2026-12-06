@@ -203,3 +203,15 @@ Screen-off transitions, notification and Bluetooth skips, and behavior after
 swiping the app away still need a real Android device check. The queue is in
 memory and is not restored after the app process is terminated.
 
+## Local MP3 tags
+
+MediaBrah reads embedded title, contributing artist, album artist, album,
+year, genre, track, disc and composer tags. JPEG, PNG and WebP covers up to
+8 MiB are cached in the app-data folder. **Library → Scan downloads folder**
+also reads tags for MP3s already in the library. Their library IDs, favorites,
+playlist membership and play history are retained.
+
+Missing tags fall back to the original library title and artwork. The reader
+does not rewrite MP3 tags. Android cover extraction still needs verification
+on a physical device.
+

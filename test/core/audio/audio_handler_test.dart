@@ -10,6 +10,7 @@ import 'package:mediabrah/app.dart';
 import 'package:mediabrah/core/audio/audio_handler.dart';
 import 'package:mediabrah/core/audio/audio_provider.dart';
 import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/models/audio_tags.dart';
 import 'package:mediabrah/core/settings/player_preferences.dart';
 import 'package:mediabrah/features/player/music_player_screen.dart';
 import 'package:mediabrah/features/player/now_playing_bar.dart';
@@ -156,6 +157,13 @@ void main() {
       MediaItem(
         id: name,
         title: name,
+        audioTags: name == 'Two'
+            ? const AudioTags(
+                artist: 'Track Artist',
+                album: 'The Album',
+                year: 2024,
+              )
+            : null,
         localPath: '',
         sourceUrl: 'https://example.com/$name.mp3',
         kind: MediaKind.audio,
@@ -201,6 +209,8 @@ void main() {
         find.descendant(of: bar, matching: find.text('Two')),
         findsOneWidget,
       );
+      expect(find.text('Track Artist · Now playing'), findsOneWidget);
+      expect(handler.mediaItem.value?.album, 'The Album');
       final miniPause = find.byTooltip('Pause tape');
       final miniIcon = find.descendant(
         of: bar,
@@ -229,6 +239,13 @@ void main() {
       expect(player.playing, isFalse);
       expect(player.loads, 1);
       expect(handler.queue.value, hasLength(3));
+
+      await tester.tap(find.byTooltip('Track details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Album: The Album', findRichText: true), findsOneWidget);
+      expect(find.text('Year: 2024', findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
 
       tester.view.physicalSize = const Size(320, 560);
       await tester.pumpAndSettle();

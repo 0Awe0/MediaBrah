@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../core/engine/media_converter.dart';
+import '../../core/engine/local_media_info.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
@@ -92,7 +93,9 @@ class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
         createdAt: DateTime.now(),
         sizeBytes: output.existsSync() ? output.lengthSync() : null,
       );
-      await ref.read(libraryProvider.notifier).add(item);
+      final info = item.isMp3 ? await extractLocalMediaInfo(output.path) : null;
+      if (!mounted) return;
+      await ref.read(libraryProvider.notifier).add(info?.applyTo(item) ?? item);
 
       if (!mounted) return;
       navigator.pop();

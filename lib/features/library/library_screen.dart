@@ -157,8 +157,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     SnackBar(
                       content: Text(
                         count > 0
-                            ? 'Imported $count tapes from downloads.'
-                            : 'No new tapes found.',
+                            ? '$count ${count == 1 ? 'tape' : 'tapes'} added or updated.'
+                            : 'No library changes found.',
                       ),
                     ),
                   );
@@ -484,6 +484,7 @@ class _FilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
+    final channels = state.channels;
     return Wrap(
       spacing: CassetteSpace.sm,
       runSpacing: CassetteSpace.xs,
@@ -524,13 +525,16 @@ class _FilterRow extends StatelessWidget {
             ),
           ],
         ),
-        if (state.channels.isNotEmpty)
+        if (channels.isNotEmpty)
           DropdownButton<String>(
-            value: state.channel ?? '',
+            value: channels.contains(state.channel) ? state.channel : '',
             onChanged: notifier.setChannel,
             items: [
-              const DropdownMenuItem(value: '', child: Text('All channels')),
-              for (final channel in state.channels)
+              const DropdownMenuItem(
+                value: '',
+                child: Text('All artists / channels'),
+              ),
+              for (final channel in channels)
                 DropdownMenuItem(value: channel, child: Text(channel)),
             ],
           ),
@@ -660,6 +664,16 @@ void openMedia(
   );
 }
 
+String _mediaCaption(MediaItem item) => [
+  if (item.kind == MediaKind.audio) ?item.artistLabel,
+  item.format.toUpperCase(),
+  formatDuration(
+    item.durationSeconds == null
+        ? null
+        : Duration(seconds: item.durationSeconds!),
+  ),
+].join(' · ');
+
 class _MediaCard extends ConsumerWidget {
   const _MediaCard({
     required this.item,
@@ -760,7 +774,8 @@ class _MediaCard extends ConsumerWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
+                          _mediaCaption(item),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: CassetteTypography.monoStyle(
                             size: 10,
@@ -827,7 +842,9 @@ class _MediaListTile extends ConsumerWidget {
         ),
         title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          '${item.format.toUpperCase()} · ${formatDuration(item.durationSeconds == null ? null : Duration(seconds: item.durationSeconds!))}',
+          _mediaCaption(item),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
         ),
         trailing: Row(

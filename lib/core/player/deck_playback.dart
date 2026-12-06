@@ -251,7 +251,8 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     unawaited(
       controls.update(
         title: item.title,
-        artist: item.channel,
+        artist: item.artistLabel,
+        album: item.audioTags?.album,
         thumbnail: _thumbnailFor(item),
         duration: total,
         position: position,

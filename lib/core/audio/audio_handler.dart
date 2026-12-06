@@ -130,7 +130,9 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
         media: MediaItem(
           id: item.id,
           title: item.title,
-          artist: item.channel,
+          artist: item.artistLabel,
+          album: item.audioTags?.album,
+          genre: item.audioTags?.genre,
           duration: item.durationSeconds == null
               ? null
               : Duration(seconds: item.durationSeconds!),
