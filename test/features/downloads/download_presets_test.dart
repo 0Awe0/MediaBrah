@@ -14,8 +14,11 @@ void main() {
 
   test('video presets cover the requested resolutions plus smallest', () {
     final labels = DownloadPreset.videoPresets.map((p) => p.label).toSet();
-    expect(labels, containsAll(['144p', '360p', '480p', '720p', '1080p']));
-    expect(labels, containsAll(['1440p', '4K', 'Smallest']));
+    expect(
+      labels,
+      containsAll(['144p', '240p', '360p', '480p', '720p', '1080p']),
+    );
+    expect(labels, containsAll(['1440p', '4K', '8K', 'Smallest']));
     expect(DownloadPreset.videoPresets.every((p) => !p.isAudio), isTrue);
   });
 

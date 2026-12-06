@@ -10,6 +10,7 @@ class AudioTags {
     this.track,
     this.disc,
     this.composer,
+    this.lyrics,
   });
 
   final String? title;
@@ -21,6 +22,7 @@ class AudioTags {
   final String? track;
   final String? disc;
   final String? composer;
+  final String? lyrics;
 
   factory AudioTags.fromMap(Map<Object?, Object?> source) {
     final tags = <String, String>{
@@ -44,6 +46,13 @@ class AudioTags {
       return year != null && year > 0 ? year : null;
     }
 
+    final lyrics =
+        text('lyrics') ??
+        text('unsyncedlyrics') ??
+        tags.entries
+            .where((entry) => entry.key.startsWith('lyrics_'))
+            .map((entry) => entry.value)
+            .firstOrNull;
     return AudioTags(
       title: text('title'),
       artist: text('artist') ?? text('performer'),
@@ -54,6 +63,7 @@ class AudioTags {
       track: text('track'),
       disc: text('disc'),
       composer: text('composer'),
+      lyrics: lyrics != null && lyrics.length <= 128 * 1024 ? lyrics : null,
     );
   }
 
@@ -67,12 +77,23 @@ class AudioTags {
     'track': track,
     'disc': disc,
     'composer': composer,
+    if (lyrics != null) 'lyrics': lyrics,
   };
 
   bool get isEmpty => this == const AudioTags();
 
-  Object get _fields =>
-      (title, artist, albumArtist, album, year, genre, track, disc, composer);
+  Object get _fields => (
+    title,
+    artist,
+    albumArtist,
+    album,
+    year,
+    genre,
+    track,
+    disc,
+    composer,
+    lyrics,
+  );
 
   @override
   bool operator ==(Object other) =>

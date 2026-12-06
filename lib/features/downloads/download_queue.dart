@@ -9,6 +9,7 @@ import '../../core/engine/download_engine_provider.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/engine/local_media_info.dart';
+import '../../core/lyrics/track_lyrics.dart';
 import '../../core/services/foreground_download_service.dart';
 import '../../core/services/sound_service.dart';
 import '../../core/settings/app_preferences.dart';
@@ -191,6 +192,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     Duration? duration,
     bool playlist = false,
     List<String> extraArguments = const <String>[],
+    bool fetchLyrics = false,
   }) {
     final id = 'dl-${DateTime.now().microsecondsSinceEpoch}-${_nextId++}';
     final task = DownloadTask(
@@ -204,6 +206,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       preset: preset,
       createdAt: DateTime.now(),
       extraArguments: extraArguments,
+      fetchLyrics: fetchLyrics,
     );
 
     _set(state.copyWith(tasks: [...state.tasks, task]));
@@ -272,6 +275,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       duration: task.duration,
       playlist: task.playlist,
       extraArguments: task.extraArguments,
+      fetchLyrics: task.fetchLyrics,
     );
   }
 
@@ -381,8 +385,16 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         thumbnailUrl: task.thumbnailUrl,
       );
       final info = item.isMp3 ? await extractLocalMediaInfo(filePath) : null;
-      await repo.upsert(info?.applyTo(item) ?? item);
+      final indexed = info?.applyTo(item) ?? item;
+      await repo.upsert(indexed);
       if (ref.mounted) await ref.read(libraryProvider.notifier).refresh();
+      if (task.fetchLyrics &&
+          task.isAudio &&
+          !task.extraArguments.contains('--download-sections') &&
+          await TrackLyrics.read(indexed) == null) {
+        final lyrics = await TrackLyrics.find(indexed);
+        if (lyrics != null) await TrackLyrics.save(indexed, lyrics);
+      }
     } catch (_) {
       // Best-effort; ignore storage failures.
     }

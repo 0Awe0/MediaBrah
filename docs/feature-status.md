@@ -19,7 +19,8 @@ Build success does not imply native runtime verification.
 
 | Area | Status and follow-up |
 | --- | --- |
-| Download qualities | Both platforms show preset resolutions reported for the selected video or shared by the selected playlist entries. Best and Smallest remain available when metadata lacks resolutions. Fixed choices cap the download on both platforms. Android YouTube is still limited to MP4 streams with audio included, usually up to 360p. |
+| Download qualities | Both platforms show reported resolutions, including 240p and 8K where available. Fixed choices cap the download. An Android emulator reported up to 4K for a live YouTube source and combined a 1080p fixture with AAC audio. End-to-end high-resolution downloads and playback still need device testing. |
+| Song lyrics | The music player shows timestamped or plain lyrics from sidecars, embedded MP3 tags, or an optional LRCLIB lookup. Full audio downloads can save matching lyrics alongside the track for offline use. |
 | Playlists from links | Playlist-only and video-plus-playlist links support entry selection and individual tasks. Empty/failed lookups expose retry; entries without usable links are rejected instead of silently queuing a whole playlist. |
 | Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
 | Subtitles and trim | Windows supports embedding/SRT sidecars; Android fetches YouTube SRT sidecars and trims downloaded files with FFmpeg Kit. Android embedding is not implemented. Stream-copy cuts are keyframe-limited; subtitle timing may be approximate. Native fetching/trimming still needs device testing. |
