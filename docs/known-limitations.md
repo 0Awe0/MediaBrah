@@ -103,6 +103,11 @@ were verified after extracting the ZIP and the extracted executable reached
 input-idle without exiting. This is a launch smoke check, not interactive
 playback/downloader verification. The portable testing package is unsigned.
 
+The unsigned Windows installer was checked for per-user installation, installed
+file hashes, Start menu shortcut, app startup and uninstall. Uninstall
+preserved a test file in the app-data directory. Upgrade behavior and the
+interactive installer screens still need manual verification.
+
 Music keyboard widget tests cover shortcut dispatch, loading-state suppression,
 text-field isolation and modal-dialog isolation. Keyboard seeking clamps to the
 available duration. Physical keyboard/native audio interaction remains pending.

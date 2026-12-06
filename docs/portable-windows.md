@@ -28,7 +28,25 @@ It copies only runtime build output and documentation. Temporary staging is
 removed even on failure. The app version comes from `pubspec.yaml`; milestone
 Git tags do not change that version automatically.
 
-This package does not provide MSIX installation, signing, automatic updates or
-an uninstaller. It is a local testing package; redistribution requirements for
-the engine binaries are recorded in `licenses/ENGINES.md`.
+## Build and use the Windows installer
+
+To also produce a Windows 10/11 x64 installer from the same Release build, pass
+the path to [Inno Setup 6](https://jrsoftware.org/isinfo.php)'s compiler. Use an
+Inno Setup license appropriate for your build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1 `
+  -InstallerCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+```
+
+Run the resulting `dist\*-setup.exe`. It installs for the current user under
+`%LOCALAPPDATA%\Programs\MediaBrah` by default and adds a Start menu shortcut.
+The Microsoft Visual C++ 2015–2022 x64 runtime is required. Quit MediaBrah from
+the tray before upgrading. Uninstall through Windows Settings; settings,
+library metadata and downloaded tapes in their normal storage locations are
+retained.
+
+Both packages are unsigned local testing builds. The installer has its own
+`.exe.sha256` checksum and includes the same manifest as the ZIP. Redistribution
+requirements for the bundled engines are recorded in `licenses/ENGINES.md`.
 See `known-limitations.md` for feature verification status.

@@ -34,7 +34,7 @@ Build success does not imply native runtime verification.
 | Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
 | Accessibility | Automated widget checks cover labelled tap targets, 48 dp Android targets and WCAG AA text contrast on all five tabs in light/dark/AMOLED, at 2x text, plus the library (grid/list), mixtape shelf/detail and accent presets. Player focus is stable and seeking uses a keyboard/screen-reader slider. Native TalkBack/Narrator announcements and OS-level text scaling still need interactive verification. |
-| Release | Android debug APK and [release signing for AAB/APK](android-release.md) are supported. Production signing requires the upload key. Windows debug EXE and Release portable ZIP build; the ZIP includes runtime hashes and build provenance, and the extracted app launch was verified. MSIX/installer and engine redistribution materials remain. |
+| Release | Android debug APK and [release signing for AAB/APK](android-release.md) are supported. Production signing requires the upload key. Windows Release builds produce an unsigned [portable ZIP or per-user installer](portable-windows.md) with runtime hashes and build provenance. Windows code signing and engine redistribution materials remain. |
 
 ## Runtime verification pending
 

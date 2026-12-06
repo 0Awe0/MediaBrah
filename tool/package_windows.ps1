@@ -1,8 +1,13 @@
-# Builds and packages the Windows x64 Release app. Requires Flutter and VS C++.
+# Builds the Windows x64 Release ZIP and, optionally, an Inno Setup installer.
 [CmdletBinding()]
-param()
+param(
+    [string]$InstallerCompiler
+)
 
 $ErrorActionPreference = 'Stop'
+$compiler = if ($InstallerCompiler) {
+    (Get-Item -LiteralPath $InstallerCompiler).FullName
+}
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $stage = $null
 Push-Location $root
@@ -18,6 +23,9 @@ try {
     $dist = Join-Path $root 'dist'
     $archive = Join-Path $dist "$name.zip"
     if (Test-Path $archive) { throw "Package already exists: $archive" }
+    $installerName = "$name-setup"
+    $installer = Join-Path $dist "$installerName.exe"
+    if ($compiler -and (Test-Path $installer)) { throw "Package already exists: $installer" }
 
     & flutter build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows Release build failed.' }
@@ -79,6 +87,15 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory(
         $bundle, $temporaryZip, [IO.Compression.CompressionLevel]::Optimal, $true
     )
+    if ($compiler) {
+        & $compiler "/O$stage" "/F$installerName" "/DAppVersion=$version" "/DBundleDir=$bundle" 'tool\windows_installer.iss'
+        if ($LASTEXITCODE -ne 0) { throw 'Windows installer compilation failed.' }
+        Move-Item (Join-Path $stage "$installerName.exe") $installer
+        $installerHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$installerHash  $installerName.exe" | Set-Content "$installer.sha256" -Encoding ASCII
+        Write-Output "Installer: $installer"
+        Write-Output "Installer SHA256: $installerHash"
+    }
     Move-Item $temporaryZip $archive
     $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $name.zip" | Set-Content "$archive.sha256" -Encoding ASCII
