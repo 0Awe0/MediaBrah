@@ -94,6 +94,11 @@ stronger guarantees.
 
 ## Verification
 
+Windows Release packaging has been exercised end-to-end: runtime file hashes
+were verified after extracting the ZIP and the extracted executable reached
+input-idle without exiting. This is a launch smoke check, not interactive
+playback/downloader verification. The portable testing package is unsigned.
+
 Music keyboard widget tests cover shortcut dispatch, loading-state suppression,
 text-field isolation and modal-dialog isolation. Keyboard seeking clamps to the
 available duration. Physical keyboard/native audio interaction remains pending.

@@ -265,6 +265,7 @@ struct SmtcBridge::Impl {
           controls2.UpdateTimelineProperties(timeline);
         }
       } catch (const winrt::hresult_error& error) {
+        (void)error;
 #ifndef NDEBUG
         fprintf(stderr, "SMTC: timeline update failed 0x%08X\n",
                 static_cast<unsigned int>(error.code().value));
