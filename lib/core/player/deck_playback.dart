@@ -33,6 +33,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   List<StreamSubscription<dynamic>> _subscriptions = const [];
   MediaItem? _current;
   List<MediaItem> _queue = const [];
+  List<String>? _shuffledOrder;
   bool _loading = false;
   String? _error;
   bool _disposed = false;
@@ -79,8 +80,14 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     Future<void> Function()? onPrevious,
     required bool enabled,
     List<MediaItem>? queue,
+    List<String>? shuffledOrder,
   }) {
-    if (queue != null) _queue = List.unmodifiable(queue);
+    if (queue != null) {
+      _queue = List.unmodifiable(queue);
+      _shuffledOrder = shuffledOrder == null
+          ? null
+          : List.unmodifiable(shuffledOrder);
+    }
     _onMediaNext = enabled ? onNext : null;
     _onMediaPrevious = enabled ? onPrevious : null;
     _pushMediaControls(force: true);
@@ -91,6 +98,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
 
   /// The full player's last queue, retained while the deck stays active.
   List<MediaItem> get queue => _queue;
+  List<String>? get shuffledOrder => _shuffledOrder;
 
   @override
   bool get playing =>
@@ -113,6 +121,8 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   /// can continue from the current position instead of restarting.
   bool isLoaded(MediaItem item) =>
       _current?.id == item.id &&
+      !_loading &&
+      _error == null &&
       _player != null &&
       _player!.audioSource != null;
 
@@ -148,7 +158,10 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   @override
   Future<void> playItem(MediaItem item) async {
     try {
-      if (!isLoaded(item)) _queue = List.unmodifiable([item]);
+      if (!isLoaded(item)) {
+        _queue = List.unmodifiable([item]);
+        _shuffledOrder = null;
+      }
       await load(item);
       if (player.processingState == ProcessingState.completed) {
         await player.seek(Duration.zero);
@@ -202,6 +215,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     }
     _current = null;
     _queue = const [];
+    _shuffledOrder = null;
     _error = null;
     _notify();
     _pushMediaControls(force: true);

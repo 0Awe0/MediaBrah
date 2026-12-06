@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audio_service/audio_service.dart'
-    show AudioServiceRepeatMode, AudioServiceShuffleMode;
+import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:just_audio/just_audio.dart';
@@ -70,6 +69,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   bool _miniPlayer = false;
   AndroidEqualizer? _equalizer;
   late List<MediaItem> _queue;
+  List<String>? _shuffledOrder;
   int _index = 0;
   StreamSubscription<ProcessingState>? _stateSub;
   StreamSubscription<SequenceState>? _queueSub;
@@ -81,6 +81,15 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     if (_queue.isEmpty) return widget.item;
     if (_index < 0 || _index >= _queue.length) _index = 0;
     return _queue[_index];
+  }
+
+  List<String> get _desktopOrder {
+    final ids = _queue.map((item) => item.id).toList(growable: false);
+    if (!_shuffle) return ids;
+    final remaining = ids.toSet();
+    final order = _shuffledOrder?.where(remaining.contains).toList();
+    if (order != null && order.length == ids.length) return order;
+    return _shuffledOrder = PlaybackOrder.shuffled(ids, _item.id);
   }
 
   @override
@@ -98,6 +107,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _handler = ref.read(audioHandlerProvider);
     if (_handler == null && Platform.isWindows) {
       _deck = ref.read(deckPlaybackProvider);
+      if (widget._attachToSession) _shuffledOrder = _deck?.shuffledOrder;
     }
     if (_handler != null) {
       _player = _handler.player;
@@ -125,12 +135,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       });
     } else {
       _stateSub = _player.processingStateStream.listen((state) {
+        // Windows can report playing=false alongside a natural completion.
         if (state == ProcessingState.completed &&
+            _player.processingState == ProcessingState.completed &&
             mounted &&
             _ready &&
             !_advancing) {
           _advancing = true;
-          _onCompleted().whenComplete(() => _advancing = false);
+          unawaited(
+            _onCompleted()
+                .catchError(_showPlaybackError)
+                .whenComplete(() => _advancing = false),
+          );
         }
       });
     }
@@ -146,6 +162,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       onPrevious: canSkip ? _previous : null,
       enabled: canSkip,
       queue: _queue,
+      shuffledOrder: _shuffle ? _desktopOrder : null,
     );
   }
 
@@ -165,24 +182,15 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   Future<void> _onCompleted() async {
-    if (_queue.isEmpty) {
-      await _player.pause();
-      await _player.seek(Duration.zero);
-      return;
-    }
-    if (_index < 0 || _index >= _queue.length) {
-      _index = _queue.length - 1;
-    }
     final action = PlaybackOrder.nextAction(
-      current: _index.clamp(0, _queue.length - 1),
-      length: _queue.length,
-      shuffle: _shuffle,
-      repeatAll: _repeat == LoopMode.all,
-      repeatOne: _repeat == LoopMode.one,
+      order: _desktopOrder,
+      current: _item.id,
+      repeat: _repeat,
     );
     if (action.restart) {
+      await _player.pause();
       await _player.seek(Duration.zero);
-      unawaited(_player.play());
+      if (mounted) unawaited(_player.play().catchError(_showPlaybackError));
       return;
     }
     final next = action.next;
@@ -191,15 +199,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _player.seek(Duration.zero);
       return;
     }
-    if (next >= _queue.length) {
-      await _player.pause();
-      await _player.seek(Duration.zero);
-      return;
+    if (mounted) {
+      await _playAt(
+        _queue.indexWhere((item) => item.id == next),
+        automatic: true,
+      );
     }
-    await _playAt(next);
   }
 
-  Future<void> _init({bool attachToSession = false}) async {
+  Future<void> _init({
+    bool attachToSession = false,
+    bool autoPlay = true,
+  }) async {
     try {
       if (attachToSession) {
         if (_handler?.currentItem == null && _deck?.isLoaded(_item) != true) {
@@ -236,7 +247,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       } else if (_handler == null) {
         return;
       }
-      if (!attachToSession) {
+      if (!attachToSession && autoPlay) {
         unawaited(_player.play().catchError(_showPlaybackError));
       }
     } catch (e) {
@@ -246,7 +257,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Future<bool> _loadSource() async {
     // The desktop path still loads one source at a time.
-    if (_handler == null) await _player.setLoopMode(LoopMode.off);
+    if (_handler == null) {
+      if (_player.playing) await _player.pause();
+      await _player.setLoopMode(LoopMode.off);
+    }
     if (Platform.isAndroid) {
       try {
         await FlutterForegroundTask.requestNotificationPermission();
@@ -287,8 +301,19 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     return true;
   }
 
-  Future<void> _playAt(int index) async {
-    if (index < 0 || index >= _queue.length || index == _index) return;
+  Future<void> _playAt(
+    int index, {
+    bool automatic = false,
+    bool replacingCurrent = false,
+    bool autoPlay = true,
+  }) async {
+    if ((!_ready && !_error) ||
+        (_advancing && !automatic) ||
+        index < 0 ||
+        index >= _queue.length ||
+        (index == _index && !replacingCurrent)) {
+      return;
+    }
     if (_handler != null) {
       await _handler.skipToQueueItem(index).catchError(_showPlaybackError);
       return;
@@ -299,7 +324,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       _error = false;
       _errorMessage = null;
     });
-    await _init();
+    await _init(autoPlay: autoPlay);
   }
 
   Future<void> _toggleShuffle() async {
@@ -313,7 +338,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           .catchError(_showPlaybackError);
       return;
     }
-    setState(() => _shuffle = !_shuffle);
+    setState(() {
+      _shuffle = !_shuffle;
+      _shuffledOrder = null;
+    });
+    _syncSkipHandlers();
     _preferences.saveMusic(shuffle: _shuffle);
   }
 
@@ -322,35 +351,37 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _handler.shuffleAll().catchError(_showPlaybackError);
       return;
     }
-    if (!_shuffle) await _toggleShuffle();
-    if (mounted) await _next();
+    setState(() {
+      _shuffle = true;
+      _shuffledOrder = null;
+    });
+    _preferences.saveMusic(shuffle: true);
+    _syncSkipHandlers();
+    await _next();
   }
 
   Future<void> _cycleRepeat() async {
-    final next = switch (_repeat) {
-      LoopMode.off => LoopMode.all,
-      LoopMode.all => LoopMode.one,
-      LoopMode.one => LoopMode.off,
-    };
     if (_handler != null) {
-      await _handler
-          .setRepeatMode(switch (next) {
-            LoopMode.off => AudioServiceRepeatMode.none,
-            LoopMode.all => AudioServiceRepeatMode.all,
-            LoopMode.one => AudioServiceRepeatMode.one,
-          })
-          .catchError(_showPlaybackError);
+      await _handler.cycleRepeatMode().catchError(_showPlaybackError);
       return;
     }
+    final next = _repeat.nextMusicMode;
     setState(() => _repeat = next);
     _preferences.saveMusic(repeat: next.name);
   }
 
-  void _togglePlay() {
-    if (_player.playing) {
-      _player.pause();
-    } else {
-      _player.play();
+  Future<void> _togglePlay() async {
+    try {
+      if (_player.playing) {
+        await _player.pause();
+      } else {
+        if (_player.processingState == ProcessingState.completed) {
+          await _player.seek(Duration.zero);
+        }
+        if (mounted) await _player.play();
+      }
+    } catch (error) {
+      _showPlaybackError(error);
     }
   }
 
@@ -391,14 +422,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _handler.skipToNext().catchError(_showPlaybackError);
       return;
     }
-    final action = PlaybackOrder.nextAction(
-      current: _index,
-      length: _queue.length,
-      shuffle: _shuffle,
-      repeatAll: true,
-      repeatOne: false,
-    );
-    if (action.next case final index?) await _playAt(index);
+    await _skipDesktop(1);
   }
 
   Future<void> _previous() async {
@@ -407,7 +431,55 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _handler.skipToPrevious().catchError(_showPlaybackError);
       return;
     }
-    await _playAt((_index - 1 + _queue.length) % _queue.length);
+    await _skipDesktop(-1);
+  }
+
+  Future<void> _skipDesktop(int offset) async {
+    final target = PlaybackOrder.adjacent(
+      order: _desktopOrder,
+      current: _item.id,
+      offset: offset,
+      wrap: true,
+    );
+    if (target != null) {
+      await _playAt(_queue.indexWhere((item) => item.id == target));
+    }
+  }
+
+  bool _removeDesktopTrack(String id) {
+    if (!_ready || _advancing || _queue.length < 2) return false;
+    final index = _queue.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+
+    final current = _item.id;
+    final removingCurrent = id == current;
+    final successor = removingCurrent
+        ? PlaybackOrder.adjacent(
+            order: _desktopOrder,
+            current: current,
+            offset: 1,
+            wrap: true,
+          )
+        : current;
+    final wasPlaying = _player.playing;
+    setState(() {
+      _queue.removeAt(index);
+      if (!removingCurrent) {
+        _index = _queue.indexWhere((item) => item.id == current);
+      }
+    });
+    if (removingCurrent) {
+      final next = _queue.indexWhere((item) => item.id == successor);
+      unawaited(
+        _playAt(
+          next < 0 ? index.clamp(0, _queue.length - 1) : next,
+          replacingCurrent: true,
+          autoPlay: wasPlaying,
+        ),
+      );
+    }
+    _syncSkipHandlers();
+    return true;
   }
 
   @override
@@ -789,17 +861,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                       );
                                       return;
                                     }
-                                    setState(() {
-                                      _queue.removeAt(index);
-                                      if (index <= _index && _index > 0) {
-                                        _index--;
-                                      }
-                                      if (_queue.isEmpty) {
-                                        _index = 0;
-                                      }
-                                    });
-                                    _syncSkipHandlers();
-                                    refresh(() {});
+                                    if (_removeDesktopTrack(item.id)) {
+                                      refresh(() {});
+                                    }
                                   }
                                 : null,
                           );
@@ -821,10 +885,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                 ),
                               );
                             } else {
+                              if (_advancing || !_ready) return;
                               final currentItem = _item;
                               setState(() {
                                 _queue = [currentItem];
                                 _index = 0;
+                                _shuffledOrder = null;
                               });
                               _syncSkipHandlers();
                             }
@@ -968,13 +1034,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               onPressed: _queue.length > 1 ? _toggleShuffle : null,
             ),
             IconButton(
-              tooltip: 'Repeat: ${_repeat.name}',
-              icon: Icon(
-                _repeat == LoopMode.one
-                    ? Icons.repeat_one_rounded
-                    : Icons.repeat_rounded,
-                color: _repeat == LoopMode.off ? c.inkMuted : c.accent,
-              ),
+              tooltip: 'Repeat: ${_repeat.musicLabel}',
+              icon: Icon(switch (_repeat) {
+                LoopMode.off => Icons.repeat_rounded,
+                LoopMode.all => Icons.repeat_on_rounded,
+                LoopMode.one => Icons.repeat_one_rounded,
+              }, color: _repeat == LoopMode.off ? c.inkMuted : c.accent),
               onPressed: _cycleRepeat,
             ),
           ],

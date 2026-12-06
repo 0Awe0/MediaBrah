@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart'
     show AudioServiceRepeatMode, AudioServiceShuffleMode, MediaControl;
@@ -11,6 +12,7 @@ import 'package:mediabrah/core/audio/audio_handler.dart';
 import 'package:mediabrah/core/audio/audio_provider.dart';
 import 'package:mediabrah/core/models/media_item.dart';
 import 'package:mediabrah/core/models/audio_tags.dart';
+import 'package:mediabrah/core/player/deck_playback.dart';
 import 'package:mediabrah/core/settings/player_preferences.dart';
 import 'package:mediabrah/features/player/music_player_screen.dart';
 import 'package:mediabrah/features/player/now_playing_bar.dart';
@@ -64,6 +66,10 @@ class _NativePlayer extends Fake implements AudioPlayer {
   Stream<PlaybackEvent> get playbackEventStream => const Stream.empty();
   @override
   Stream<PlayerState> get playerStateStream => _stateEvents.stream;
+  @override
+  Stream<ProcessingState> get processingStateStream => playerStateStream
+      .asyncMap((state) async => state.processingState)
+      .distinct();
 
   void _publishState() =>
       _stateEvents.add(PlayerState(playing, processingState));
@@ -120,6 +126,7 @@ class _NativePlayer extends Fake implements AudioPlayer {
     currentIndex = index ?? currentIndex;
     processingState = ProcessingState.ready;
     _sequenceEvents.add(sequenceState);
+    _publishState();
   }
 
   @override
@@ -151,6 +158,23 @@ class _NativePlayer extends Fake implements AudioPlayer {
   }
 }
 
+class _TestDeck extends DeckPlayback {
+  _TestDeck(this.player);
+
+  @override
+  final _NativePlayer player;
+  MediaItem? loaded;
+
+  @override
+  bool isLoaded(MediaItem item) => loaded?.id == item.id;
+
+  @override
+  Future<void> load(MediaItem item) async {
+    loaded = item;
+    await player.setAudioSources([AudioSource.uri(Uri.parse(item.sourceUrl!))]);
+  }
+}
+
 void main() {
   final tapes = [
     for (final name in ['One', 'Two', 'Three'])
@@ -171,6 +195,124 @@ void main() {
         createdAt: DateTime(2026),
       ),
   ];
+
+  testWidgets('Windows repeat button loops a single song and turns off again', (
+    tester,
+  ) async {
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final deck = _TestDeck(player);
+    addTearDown(deck.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [deckPlaybackProvider.overrideWithValue(deck)],
+        child: MaterialApp(home: MusicPlayerScreen(item: tapes.first)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final (before, after) in [
+      ('Off', 'All'),
+      ('All', 'One'),
+      ('One', 'Off'),
+    ]) {
+      await tester.tap(find.byTooltip('Repeat: $before'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Repeat: $after'), findsOneWidget);
+      player.position = const Duration(minutes: 1);
+      player.finishOnPlatform();
+      await tester.pumpAndSettle();
+      expect(player.position, Duration.zero);
+      expect(player.playing, after != 'Off');
+    }
+    expect(player.loads, 1);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Windows queue removal replaces the current audio while paused', (
+    tester,
+  ) async {
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final deck = _TestDeck(player);
+    addTearDown(deck.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [deckPlaybackProvider.overrideWithValue(deck)],
+        child: MaterialApp(
+          home: MusicPlayerScreen(item: tapes.first, queue: tapes),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Queue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove from queue').first);
+    await tester.pumpAndSettle();
+    expect(deck.loaded?.id, 'Two');
+    expect(deck.queue.map((item) => item.id), ['Two', 'Three']);
+    expect(player.playing, isFalse);
+    expect(player.loads, 2);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Windows shuffle plays each queued song once and stops', (
+    tester,
+  ) async {
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final deck = _TestDeck(player);
+    addTearDown(deck.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [deckPlaybackProvider.overrideWithValue(deck)],
+        child: MaterialApp(
+          home: MusicPlayerScreen(item: tapes.first, queue: tapes),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Enable shuffle'));
+    await tester.pumpAndSettle();
+
+    final heard = <String>[];
+    for (var i = 0; i < tapes.length; i++) {
+      expect(player.playing, isTrue);
+      heard.add(deck.loaded!.id);
+      player.finishOnPlatform();
+      await tester.pumpAndSettle();
+    }
+    expect(heard, unorderedEquals(tapes.map((item) => item.id)));
+    expect(player.loads, tapes.length);
+    expect(player.playing, isFalse);
+  }, skip: !Platform.isWindows);
+
+  test(
+    'background repeat cycles in order even with rapid button presses',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        [tapes.first],
+        initial: tapes.first,
+        shuffle: false,
+        repeat: LoopMode.off,
+      );
+      await Future.wait([handler.cycleRepeatMode(), handler.cycleRepeatMode()]);
+      expect(player.loopMode, LoopMode.one);
+      expect(
+        handler.playbackState.value.repeatMode,
+        AudioServiceRepeatMode.one,
+      );
+      expect(PlayerPreferences().repeat, 'one');
+      await handler.cycleRepeatMode();
+      expect(
+        handler.playbackState.value.repeatMode,
+        AudioServiceRepeatMode.none,
+      );
+    },
+  );
 
   testWidgets(
     'Now Playing bar follows playback and opens a paused session in place',

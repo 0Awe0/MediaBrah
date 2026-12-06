@@ -203,6 +203,14 @@ Screen-off transitions, notification and Bluetooth skips, and behavior after
 swiping the app away still need a real Android device check. The queue is in
 memory and is not restored after the app process is terminated.
 
+## Windows music queue
+
+The full music player advances the queue and applies **Repeat Off**, **Repeat
+All**, and **Repeat One**. With Shuffle on and Repeat Off, it plays one shuffled
+pass and stops. The Now Playing bar can pause or resume the current tape and
+reopen the queue; automatic queue advancement and repeat require the full
+player to stay open on Windows.
+
 ## Local MP3 tags
 
 MediaBrah reads embedded title, contributing artist, album artist, album,
