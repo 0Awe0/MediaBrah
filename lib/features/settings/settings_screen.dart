@@ -226,11 +226,8 @@ class SettingsScreen extends ConsumerWidget {
                     context,
                     current: queueState.downloadDirectory,
                   );
-                  if (path == null) return;
+                  if (path == null || !context.mounted) return;
                   final target = path.isEmpty ? null : path;
-                  ref
-                      .read(downloadQueueProvider.notifier)
-                      .setDownloadDirectory(target);
                   await ref
                       .read(appPreferencesProvider.notifier)
                       .setDownloadDirectory(target);

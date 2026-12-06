@@ -24,43 +24,55 @@ Future<String?> showDownloadFolderDialog(
   );
 }
 
-Future<List<String>> _folderSuggestions() async {
-  final paths = <String>[];
+Future<Map<String, String>> _folderSuggestions() async {
   final defaultDir = DownloadPaths.defaultDirectory;
-  if (defaultDir != null) paths.add(defaultDir);
+  final suggestions = <String, String>{};
+  if (defaultDir != null) {
+    suggestions[defaultDir] = Platform.isAndroid
+        ? 'Default folder'
+        : p.basename(defaultDir);
+  }
 
   if (Platform.isWindows) {
     final home =
         Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
     if (home != null && home.isNotEmpty) {
-      paths.add(p.join(home, 'Videos', DownloadPaths.appFolderName));
-      paths.add(p.join(home, 'Documents', DownloadPaths.appFolderName));
+      suggestions[p.join(home, 'Videos', DownloadPaths.appFolderName)] =
+          'Videos';
+      suggestions[p.join(home, 'Documents', DownloadPaths.appFolderName)] =
+          'Documents';
     }
   }
 
   if (Platform.isAndroid) {
+    for (final path in await DownloadPaths.androidRemovableDirectories()) {
+      suggestions[path] = 'SD card / removable storage';
+    }
     try {
       final dirs = await getExternalStorageDirectories(
         type: StorageDirectory.music,
       );
-      if (dirs != null) {
-        paths.addAll(dirs.map((dir) => dir.path));
+      for (final dir in dirs ?? const <Directory>[]) {
+        suggestions.putIfAbsent(dir.path, () => 'App music folder');
       }
     } catch (_) {
       // External storage may be unavailable; the browser still works.
     }
-    // Also add the app's private directory as a fallback
+    // Keep the app's internal directory available as an alternative.
     try {
       final appDir = await getApplicationDocumentsDirectory();
-      paths.add(p.join(appDir.path, DownloadPaths.appFolderName));
+      suggestions.putIfAbsent(
+        p.join(appDir.path, DownloadPaths.appFolderName),
+        () => 'Internal storage',
+      );
     } catch (_) {}
   }
 
-  return paths.toSet().toList(growable: false);
+  return suggestions;
 }
 
 /// The best existing folder to open the browser at.
-String _startPath(String? current, List<String> suggestions) {
+String _startPath(String? current, Iterable<String> suggestions) {
   final candidates = <String?>[
     current,
     DownloadPaths.defaultDirectory,
@@ -91,7 +103,7 @@ class _FolderDialog extends StatefulWidget {
   const _FolderDialog({required this.current, required this.suggestions});
 
   final String? current;
-  final List<String> suggestions;
+  final Map<String, String> suggestions;
 
   @override
   State<_FolderDialog> createState() => _FolderDialogState();
@@ -101,6 +113,8 @@ class _FolderDialogState extends State<_FolderDialog> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.current ?? '',
   );
+  bool _checking = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -112,7 +126,7 @@ class _FolderDialogState extends State<_FolderDialog> {
     final typed = _controller.text.trim();
     final start = _startPath(
       typed.isEmpty ? widget.current : typed,
-      widget.suggestions,
+      widget.suggestions.keys,
     );
     final chosen = await showDialog<String>(
       context: context,
@@ -124,7 +138,39 @@ class _FolderDialogState extends State<_FolderDialog> {
     if (chosen != null && mounted) {
       setState(() {
         _controller.text = chosen;
+        _error = null;
       });
+    }
+  }
+
+  Future<void> _submit(String value) async {
+    if (_checking) return;
+    final path = value.trim();
+    if (path.isEmpty) {
+      Navigator.of(context).pop('');
+      return;
+    }
+    if (!p.isAbsolute(path)) {
+      setState(() => _error = 'Enter a full folder path.');
+      return;
+    }
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+    try {
+      await DownloadPaths.checkWritableDirectory(path);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop(path);
+      }
+    } on FileSystemException {
+      if (mounted) {
+        setState(() {
+          _error = 'This folder is unavailable or not writable.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -143,17 +189,16 @@ class _FolderDialogState extends State<_FolderDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.suggestions.isNotEmpty) ...[
-                for (final path in widget.suggestions)
+                for (final MapEntry(key: path, value: label)
+                    in widget.suggestions.entries)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    dense: true,
+                    selected: path == current,
                     leading: Icon(
                       Icons.folder_rounded,
                       color: path == current ? c.accent : c.inkMuted,
                     ),
-                    title: Text(
-                      p.basename(path).isEmpty ? path : p.basename(path),
-                    ),
+                    title: Text(label),
                     subtitle: Text(
                       path,
                       maxLines: 1,
@@ -162,7 +207,7 @@ class _FolderDialogState extends State<_FolderDialog> {
                     trailing: path == current
                         ? Icon(Icons.check_rounded, color: c.accent)
                         : null,
-                    onTap: () => Navigator.of(context).pop(path),
+                    onTap: _checking ? null : () => _submit(path),
                   ),
                 const SizedBox(height: CassetteSpace.sm),
                 const Divider(height: 1),
@@ -170,11 +215,15 @@ class _FolderDialogState extends State<_FolderDialog> {
               ],
               TextField(
                 controller: _controller,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Folder path',
-                  hintText: r'C:\Users\you\Media\MediaBrah',
+                  hintText: Platform.isWindows
+                      ? r'C:\Users\you\Media\MediaBrah'
+                      : null,
+                  errorText: _error,
                 ),
-                onSubmitted: (value) => Navigator.of(context).pop(value),
+                enabled: !_checking,
+                onSubmitted: _submit,
               ),
               const SizedBox(height: CassetteSpace.sm),
               Wrap(
@@ -183,13 +232,13 @@ class _FolderDialogState extends State<_FolderDialog> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _browse,
+                    onPressed: _checking ? null : _browse,
                     icon: const Icon(Icons.folder_open_rounded, size: 18),
                     label: const Text('Browse folders'),
                   ),
                   if (Platform.isAndroid)
                     Text(
-                      'Android can write inside MediaBrah folders.',
+                      'A mounted SD card uses MediaBrah’s folder on the card.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                 ],
@@ -205,7 +254,7 @@ class _FolderDialogState extends State<_FolderDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(''),
+          onPressed: _checking ? null : () => _submit(''),
           child: const Text('Use default'),
         ),
         TextButton(
@@ -213,7 +262,7 @@ class _FolderDialogState extends State<_FolderDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          onPressed: _checking ? null : () => _submit(_controller.text),
           child: const Text('Use this folder'),
         ),
       ],
@@ -230,7 +279,7 @@ class _FolderBrowserDialog extends StatefulWidget {
   });
 
   final String initialPath;
-  final List<String> suggestions;
+  final Map<String, String> suggestions;
 
   @override
   State<_FolderBrowserDialog> createState() => _FolderBrowserDialogState();
@@ -340,10 +389,8 @@ class _FolderBrowserDialogState extends State<_FolderBrowserDialog> {
 
   Future<void> _selectFolder() async {
     final path = _path;
-    Directory? probe;
     try {
-      probe = await Directory(path).createTemp('.mediabrah-write-check-');
-      await probe.delete();
+      await DownloadPaths.checkWritableDirectory(path);
       if (mounted) Navigator.of(context).pop(path);
     } on FileSystemException {
       if (mounted) {
@@ -403,14 +450,11 @@ class _FolderBrowserDialogState extends State<_FolderBrowserDialog> {
                     label: const Text('Up'),
                     onPressed: () => _load(parent),
                   ),
-                for (final shortcut in widget.suggestions)
+                for (final MapEntry(key: shortcut, value: label)
+                    in widget.suggestions.entries)
                   ActionChip(
                     avatar: const Icon(Icons.bookmark_rounded, size: 16),
-                    label: Text(
-                      p.basename(shortcut).isEmpty
-                          ? shortcut
-                          : p.basename(shortcut),
-                    ),
+                    label: Text(label),
                     onPressed: () => _load(shortcut),
                   ),
                 if (Platform.isWindows)

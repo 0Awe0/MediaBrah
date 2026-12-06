@@ -1,6 +1,50 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/storage/json_library_repository.dart';
+import 'package:mediabrah/features/library/library_provider.dart';
+import 'package:path/path.dart' as p;
+
+class _LibraryWithoutStartupScan extends LibraryNotifier {
+  @override
+  Future<int> scanAndImportDownloads() async => 0;
+}
 
 void main() {
+  test('auto-clean keeps library entries on disconnected storage', () async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-autoclean-');
+    addTearDown(() => temp.delete(recursive: true));
+    final repo = JsonLibraryRepository(
+      file: File(p.join(temp.path, 'library.json')),
+    );
+    final online = File(p.join(temp.path, 'online.mp3'));
+    final offline = File(p.join(temp.path, 'unmounted', 'offline.mp3'));
+    await online.create();
+    await repo.saveAll([
+      for (final file in [online, offline])
+        MediaItem(
+          id: p.basename(file.path),
+          title: p.basename(file.path),
+          kind: MediaKind.audio,
+          format: 'mp3',
+          localPath: file.path,
+          createdAt: DateTime.now().subtract(const Duration(days: 30)),
+        ),
+    ]);
+    final container = ProviderContainer.test(
+      overrides: [
+        libraryRepositoryProvider.overrideWithValue(repo),
+        libraryProvider.overrideWith(_LibraryWithoutStartupScan.new),
+      ],
+    );
+    final library = container.read(libraryProvider.notifier);
+    expect(await library.autoClean(days: 7), 1);
+    expect(await online.exists(), isFalse);
+    expect((await repo.loadAll()).single.localPath, offline.path);
+  });
+
   group('LibraryNotifier helpers', () {
     test('_isMediaExt recognizes common media extensions', () {
       expect(_isMediaExt('mp3'), isTrue);

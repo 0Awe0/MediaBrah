@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mediabrah/core/engine/download_engine.dart';
 import 'package:mediabrah/core/engine/download_engine_provider.dart';
 import 'package:mediabrah/core/engine/download_job.dart';
+import 'package:mediabrah/core/engine/download_paths.dart';
 import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/settings/app_preferences.dart';
 import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/downloads/download_presets.dart';
 import 'package:mediabrah/features/downloads/download_queue.dart';
@@ -46,7 +48,54 @@ class _FakeLibraryRepo implements LibraryRepository {
   Future<void> markPlayed(String id) async {}
 }
 
+class _FolderPreferences extends AppPreferencesNotifier {
+  @override
+  AppPreferences build() => const AppPreferences();
+
+  @override
+  Future<void> setDownloadDirectory(String? path) async {
+    state = state.copyWith(
+      downloadDirectory: path,
+      clearDownloadDirectory: path == null,
+    );
+  }
+}
+
 void main() {
+  test('changing or resetting the folder preserves queued tapes', () async {
+    final container = ProviderContainer.test(
+      overrides: [appPreferencesProvider.overrideWith(_FolderPreferences.new)],
+    );
+    final queue = container.read(downloadQueueProvider.notifier);
+    queue.setWifiOnly(true);
+    queue.setOnWifi(false);
+    final id = queue.enqueue(
+      url: Uri.parse('https://example.com/tape.mp3'),
+      title: 'Waiting tape',
+      preset: DownloadPreset.audioMp3,
+    );
+    final preferences = container.read(appPreferencesProvider.notifier);
+
+    const cardPath =
+        '/storage/1234-ABCD/Android/data/com.mediabrah/files/MediaBrah';
+    await preferences.setDownloadDirectory(cardPath);
+    expect(container.read(downloadQueueProvider).downloadDirectory, cardPath);
+    expect(
+      container.read(downloadQueueProvider).taskById(id)?.isQueued,
+      isTrue,
+    );
+
+    await preferences.setDownloadDirectory(null);
+    expect(
+      container.read(downloadQueueProvider).downloadDirectory,
+      DownloadPaths.defaultDirectory,
+    );
+    expect(
+      container.read(downloadQueueProvider).taskById(id)?.isQueued,
+      isTrue,
+    );
+  });
+
   test(
     'unfinished downloads survive restart as paused with original options',
     () async {
