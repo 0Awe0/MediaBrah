@@ -400,7 +400,7 @@ class SettingsScreen extends ConsumerWidget {
               const _InfoRow(
                 icon: Icons.album_outlined,
                 title: 'MediaBrah',
-                value: 'v1.0.0 · Step 1',
+                value: 'v1.0.0',
               ),
               const Divider(height: 1),
               ListTile(
