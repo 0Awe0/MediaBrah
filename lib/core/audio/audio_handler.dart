@@ -51,6 +51,11 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
 
   AudioPlayer get player => _player;
   AndroidEqualizer? get equalizer => _equalizer;
+  model.MediaItem? get currentItem {
+    final track = _player.sequenceState.currentSource?.tag;
+    return track is _Track ? track.item : null;
+  }
+
   List<model.MediaItem> itemsIn(SequenceState state) => [
     for (final source in state.sequence)
       if (source.tag case final _Track track) track.item,

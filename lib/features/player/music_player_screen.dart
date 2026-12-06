@@ -30,7 +30,15 @@ class MusicPlayerScreen extends ConsumerStatefulWidget {
     required this.item,
     this.queue,
     this.startAt,
-  });
+  }) : _attachToSession = false;
+
+  /// Opens the existing playback session, including when it is paused.
+  const MusicPlayerScreen.nowPlaying({
+    super.key,
+    required this.item,
+    this.queue,
+  }) : startAt = null,
+       _attachToSession = true;
 
   final MediaItem item;
 
@@ -39,6 +47,7 @@ class MusicPlayerScreen extends ConsumerStatefulWidget {
 
   /// Desktop playback position to continue from when the deck hands off.
   final Duration? startAt;
+  final bool _attachToSession;
 
   @override
   ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -126,7 +135,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       });
     }
     _syncSkipHandlers();
-    _init();
+    _init(attachToSession: widget._attachToSession);
   }
 
   /// The Windows deck borrows this screen's queue for its media controls.
@@ -136,6 +145,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       onNext: canSkip ? _next : null,
       onPrevious: canSkip ? _previous : null,
       enabled: canSkip,
+      queue: _queue,
     );
   }
 
@@ -189,46 +199,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     await _playAt(next);
   }
 
-  Future<void> _init() async {
+  Future<void> _init({bool attachToSession = false}) async {
     try {
-      // The desktop path still loads one source at a time.
-      if (_handler == null) await _player.setLoopMode(LoopMode.off);
-      // Android 13+ hides the media notification unless notification access is
-      // granted. Ask when playback starts so the prompt appears in context.
-      if (Platform.isAndroid) {
-        try {
-          await FlutterForegroundTask.requestNotificationPermission();
-        } catch (_) {}
-      }
-      if (!mounted) return;
-      final item = _item;
-      final file = File(item.localPath);
-      final url = item.sourceUrl?.trim() ?? '';
-      if (_handler != null) {
-        await _handler.loadQueue(
-          _queue,
-          initial: item,
-          shuffle: _shuffle,
-          repeat: _repeat,
-          startAt: widget.startAt,
-        );
-      } else if (_deck != null) {
-        if (!_deck!.isLoaded(item)) {
-          await _deck!.load(item);
-        } else if (!_startApplied && widget.startAt != null) {
-          final total = _player.duration;
-          final target = total != null && widget.startAt! > total
-              ? total
-              : widget.startAt!;
-          await _player.seek(target);
+      if (attachToSession) {
+        if (_handler?.currentItem == null && _deck?.isLoaded(_item) != true) {
+          throw StateError('No tape is currently loaded.');
         }
-        _startApplied = true;
-      } else if (item.localPath.trim().isNotEmpty && file.existsSync()) {
-        await _player.setFilePath(file.path);
-      } else if (url.isNotEmpty) {
-        await _player.setUrl(url);
-      } else {
-        throw StateError('No source');
+      } else if (!await _loadSource()) {
+        return;
       }
       if (_eq != null) {
         try {
@@ -258,10 +236,55 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       } else if (_handler == null) {
         return;
       }
-      unawaited(_player.play().catchError(_showPlaybackError));
+      if (!attachToSession) {
+        unawaited(_player.play().catchError(_showPlaybackError));
+      }
     } catch (e) {
       _showPlaybackError(e);
     }
+  }
+
+  Future<bool> _loadSource() async {
+    // The desktop path still loads one source at a time.
+    if (_handler == null) await _player.setLoopMode(LoopMode.off);
+    if (Platform.isAndroid) {
+      try {
+        await FlutterForegroundTask.requestNotificationPermission();
+      } catch (_) {}
+    }
+    if (!mounted) return false;
+    final item = _item;
+    if (_handler != null) {
+      await _handler.loadQueue(
+        _queue,
+        initial: item,
+        shuffle: _shuffle,
+        repeat: _repeat,
+        startAt: widget.startAt,
+      );
+    } else if (_deck != null) {
+      if (!_deck!.isLoaded(item)) {
+        await _deck!.load(item);
+      } else if (!_startApplied && widget.startAt != null) {
+        final total = _player.duration;
+        final target = total != null && widget.startAt! > total
+            ? total
+            : widget.startAt!;
+        await _player.seek(target);
+      }
+      _startApplied = true;
+    } else {
+      final file = File(item.localPath);
+      final url = item.sourceUrl?.trim() ?? '';
+      if (item.localPath.trim().isNotEmpty && file.existsSync()) {
+        await _player.setFilePath(file.path);
+      } else if (url.isNotEmpty) {
+        await _player.setUrl(url);
+      } else {
+        throw StateError('No source');
+      }
+    }
+    return true;
   }
 
   Future<void> _playAt(int index) async {

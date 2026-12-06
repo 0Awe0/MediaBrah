@@ -32,6 +32,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   AudioPlayer? _player;
   List<StreamSubscription<dynamic>> _subscriptions = const [];
   MediaItem? _current;
+  List<MediaItem> _queue = const [];
   bool _loading = false;
   String? _error;
   bool _disposed = false;
@@ -77,7 +78,9 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
     Future<void> Function()? onNext,
     Future<void> Function()? onPrevious,
     required bool enabled,
+    List<MediaItem>? queue,
   }) {
+    if (queue != null) _queue = List.unmodifiable(queue);
     _onMediaNext = enabled ? onNext : null;
     _onMediaPrevious = enabled ? onPrevious : null;
     _pushMediaControls(force: true);
@@ -85,6 +88,9 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
 
   @override
   MediaItem? get current => _current;
+
+  /// The full player's last queue, retained while the deck stays active.
+  List<MediaItem> get queue => _queue;
 
   @override
   bool get playing =>
@@ -142,6 +148,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   @override
   Future<void> playItem(MediaItem item) async {
     try {
+      if (!isLoaded(item)) _queue = List.unmodifiable([item]);
       await load(item);
       if (player.processingState == ProcessingState.completed) {
         await player.seek(Duration.zero);
@@ -194,6 +201,7 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
       await active.seek(Duration.zero);
     }
     _current = null;
+    _queue = const [];
     _error = null;
     _notify();
     _pushMediaControls(force: true);
