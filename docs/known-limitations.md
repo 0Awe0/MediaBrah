@@ -193,3 +193,13 @@ Higher-resolution streams that require a separate audio merge and video
 container conversion are still unavailable on Android. Real-source selection
 and playback still need Android device verification.
 
+## Android background music
+
+The audio service keeps the playback queue when the player screen is closed.
+The player and Android media controls use the same shuffled order, and
+**Queue → Shuffle all** starts another tape immediately. Closing the vault
+removes queued private tapes; the tape already playing can continue.
+Screen-off transitions, notification and Bluetooth skips, and behavior after
+swiping the app away still need a real Android device check. The queue is in
+memory and is not restored after the app process is terminated.
+

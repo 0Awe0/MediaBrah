@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart'
+    show AudioServiceRepeatMode, AudioServiceShuffleMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:just_audio/just_audio.dart';
@@ -58,9 +60,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   int? _sleepMinutes;
   bool _miniPlayer = false;
   AndroidEqualizer? _equalizer;
-  late final List<MediaItem> _queue;
+  late List<MediaItem> _queue;
   int _index = 0;
   StreamSubscription<ProcessingState>? _stateSub;
+  StreamSubscription<SequenceState>? _queueSub;
+  StreamSubscription<PlayerException>? _errorSub;
   bool _advancing = false;
   late final PlayerPreferences _preferences;
 
@@ -103,28 +107,31 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       );
       _ownsPlayer = true;
     }
-    _stateSub = _player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed &&
-          mounted &&
-          _ready &&
-          !_advancing) {
-        _advancing = true;
-        _onCompleted().whenComplete(() => _advancing = false);
-      }
-    });
+    if (_handler != null) {
+      _queueSub = _player.sequenceStateStream.listen((state) {
+        if (mounted && _ready) setState(() => _syncNativeQueue(state));
+      });
+      _errorSub = _player.errorStream.listen((error) {
+        if (_ready) _showPlaybackError(error);
+      });
+    } else {
+      _stateSub = _player.processingStateStream.listen((state) {
+        if (state == ProcessingState.completed &&
+            mounted &&
+            _ready &&
+            !_advancing) {
+          _advancing = true;
+          _onCompleted().whenComplete(() => _advancing = false);
+        }
+      });
+    }
     _syncSkipHandlers();
     _init();
   }
 
-  /// Route lock-screen/notification/Bluetooth next & previous buttons to the
-  /// player's in-memory queue while this screen is alive.
+  /// The Windows deck borrows this screen's queue for its media controls.
   void _syncSkipHandlers() {
     final canSkip = _queue.length > 1;
-    _handler?.setSkipHandlers(
-      onNext: canSkip ? _next : null,
-      onPrevious: canSkip ? _previous : null,
-      enabled: canSkip,
-    );
     _deck?.setSkipHandlers(
       onNext: canSkip ? _next : null,
       onPrevious: canSkip ? _previous : null,
@@ -132,15 +139,19 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
   }
 
-  Uri? _artUriFor(MediaItem item) {
-    final path = item.thumbnailPath;
-    if (path != null && path.isNotEmpty) {
-      final thumbnail = File(path);
-      if (thumbnail.existsSync()) return thumbnail.uri;
-    }
-    final url = item.thumbnailUrl;
-    if (url != null && url.isNotEmpty) return Uri.tryParse(url);
-    return null;
+  void _syncNativeQueue(SequenceState state) {
+    _queue = _handler!.itemsIn(state);
+    _index = state.currentIndex ?? 0;
+    _shuffle = state.shuffleModeEnabled;
+    _repeat = state.loopMode;
+  }
+
+  void _showPlaybackError(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _error = true;
+      _errorMessage = error.toString();
+    });
   }
 
   Future<void> _onCompleted() async {
@@ -180,9 +191,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Future<void> _init() async {
     try {
-      // This screen owns the queue. Looping the player's single loaded source
-      // would prevent completion events from advancing repeat-all to the next tape.
-      await _player.setLoopMode(LoopMode.off);
+      // The desktop path still loads one source at a time.
+      if (_handler == null) await _player.setLoopMode(LoopMode.off);
       // Android 13+ hides the media notification unless notification access is
       // granted. Ask when playback starts so the prompt appears in context.
       if (Platform.isAndroid) {
@@ -190,35 +200,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           await FlutterForegroundTask.requestNotificationPermission();
         } catch (_) {}
       }
+      if (!mounted) return;
       final item = _item;
       final file = File(item.localPath);
       final url = item.sourceUrl?.trim() ?? '';
       if (_handler != null) {
-        if (file.existsSync()) {
-          if (_handler.mediaItem.value?.id != file.path) {
-            await _handler.loadFile(
-              file.path,
-              title: _item.title,
-              artist: _item.channel,
-              duration: _item.durationSeconds == null
-                  ? null
-                  : Duration(seconds: _item.durationSeconds!),
-              artUri: _artUriFor(_item),
-            );
-          }
-        } else if (url.isNotEmpty) {
-          final uri = Uri.parse(url);
-          if (_handler.mediaItem.value?.id != uri.toString()) {
-            await _handler.loadUri(
-              uri,
-              title: _item.title,
-              artist: _item.channel,
-              artUri: _artUriFor(_item),
-            );
-          }
-        } else {
-          throw StateError('No source');
-        }
+        await _handler.loadQueue(
+          _queue,
+          initial: item,
+          shuffle: _shuffle,
+          repeat: _repeat,
+          startAt: widget.startAt,
+        );
       } else if (_deck != null) {
         if (!_deck!.isLoaded(item)) {
           await _deck!.load(item);
@@ -257,29 +250,26 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       // `play()` only completes when playback pauses or ends, so never await
       // it before showing the player. Load errors above already reach the
       // error state; this catch covers errors raised after loading.
-      if (mounted) setState(() => _ready = true);
-      unawaited(
-        _player.play().catchError((Object e) {
-          if (mounted) {
-            setState(() {
-              _error = true;
-              _errorMessage = e.toString();
-            });
-          }
-        }),
-      );
-    } catch (e) {
       if (mounted) {
         setState(() {
-          _error = true;
-          _errorMessage = e.toString();
+          if (_handler != null) _syncNativeQueue(_player.sequenceState);
+          _ready = true;
         });
+      } else if (_handler == null) {
+        return;
       }
+      unawaited(_player.play().catchError(_showPlaybackError));
+    } catch (e) {
+      _showPlaybackError(e);
     }
   }
 
   Future<void> _playAt(int index) async {
     if (index < 0 || index >= _queue.length || index == _index) return;
+    if (_handler != null) {
+      await _handler.skipToQueueItem(index).catchError(_showPlaybackError);
+      return;
+    }
     setState(() {
       _index = index;
       _ready = false;
@@ -289,9 +279,48 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     await _init();
   }
 
-  void _toggleShuffle() {
+  Future<void> _toggleShuffle() async {
+    if (_handler != null) {
+      await _handler
+          .setShuffleMode(
+            _shuffle
+                ? AudioServiceShuffleMode.none
+                : AudioServiceShuffleMode.all,
+          )
+          .catchError(_showPlaybackError);
+      return;
+    }
     setState(() => _shuffle = !_shuffle);
     _preferences.saveMusic(shuffle: _shuffle);
+  }
+
+  Future<void> _shuffleAll() async {
+    if (_handler != null) {
+      await _handler.shuffleAll().catchError(_showPlaybackError);
+      return;
+    }
+    if (!_shuffle) await _toggleShuffle();
+    if (mounted) await _next();
+  }
+
+  Future<void> _cycleRepeat() async {
+    final next = switch (_repeat) {
+      LoopMode.off => LoopMode.all,
+      LoopMode.all => LoopMode.one,
+      LoopMode.one => LoopMode.off,
+    };
+    if (_handler != null) {
+      await _handler
+          .setRepeatMode(switch (next) {
+            LoopMode.off => AudioServiceRepeatMode.none,
+            LoopMode.all => AudioServiceRepeatMode.all,
+            LoopMode.one => AudioServiceRepeatMode.one,
+          })
+          .catchError(_showPlaybackError);
+      return;
+    }
+    setState(() => _repeat = next);
+    _preferences.saveMusic(repeat: next.name);
   }
 
   void _togglePlay() {
@@ -335,11 +364,26 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Future<void> _next() async {
     if (_queue.length < 2) return;
-    await _playAt((_index + 1) % _queue.length);
+    if (_handler != null) {
+      await _handler.skipToNext().catchError(_showPlaybackError);
+      return;
+    }
+    final action = PlaybackOrder.nextAction(
+      current: _index,
+      length: _queue.length,
+      shuffle: _shuffle,
+      repeatAll: true,
+      repeatOne: false,
+    );
+    if (action.next case final index?) await _playAt(index);
   }
 
   Future<void> _previous() async {
     if (_queue.length < 2) return;
+    if (_handler != null) {
+      await _handler.skipToPrevious().catchError(_showPlaybackError);
+      return;
+    }
     await _playAt((_index - 1 + _queue.length) % _queue.length);
   }
 
@@ -347,7 +391,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   void dispose() {
     _sleepTimer?.cancel();
     _stateSub?.cancel();
-    _handler?.setSkipHandlers(enabled: false);
+    _queueSub?.cancel();
+    _errorSub?.cancel();
     _deck?.setSkipHandlers(enabled: false);
     if (_miniPlayer) {
       MiniPlayerWindow.exit();
@@ -608,136 +653,169 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          maxChildSize: 0.9,
-          minChildSize: 0.3,
-          builder: (context, scrollController) {
-            return Column(
-              children: [
-                // Handle bar
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: c.outline,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                // Header
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Up next (${_queue.length})',
-                        style: Theme.of(context).textTheme.titleMedium,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => StreamBuilder<SequenceState>(
+          stream: _handler == null ? null : _player.sequenceStateStream,
+          builder: (context, snapshot) {
+            final sequence = snapshot.data;
+            final queue = sequence == null
+                ? _queue
+                : _handler!.itemsIn(sequence);
+            final current = sequence?.currentIndex ?? _index;
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.6,
+              maxChildSize: 0.9,
+              minChildSize: 0.3,
+              builder: (context, scrollController) {
+                return Column(
+                  children: [
+                    // Handle bar
+                    Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: c.outline,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      if (_queue.length > 1)
-                        TextButton.icon(
-                          icon: const Icon(Icons.shuffle_rounded, size: 18),
-                          label: const Text('Shuffle all'),
-                          onPressed: () {
-                            _toggleShuffle();
-                            Navigator.of(context).pop();
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                // Queue list
-                Expanded(
-                  child: ReorderableListView.builder(
-                    header: null,
-                    footer: null,
-                    padding: EdgeInsets.zero,
-                    proxyDecorator: (child, index, animation) {
-                      return Material(
-                        elevation: 8,
-                        color: c.surface,
-                        child: child,
-                      );
-                    },
-                    onReorderItem: _queue.length > 1
-                        ? (oldIndex, newIndex) {
-                            setState(() {
-                              final item = _queue.removeAt(oldIndex);
-                              _queue.insert(newIndex, item);
-                              // Adjust current index if needed
-                              if (oldIndex == _index) {
-                                _index = newIndex;
-                              } else if (oldIndex < _index &&
-                                  newIndex >= _index) {
-                                _index--;
-                              } else if (oldIndex > _index &&
-                                  newIndex <= _index) {
-                                _index++;
-                              }
-                            });
-                            _syncSkipHandlers();
-                          }
-                        : null,
-                    itemCount: _queue.length,
-                    itemBuilder: (context, index) {
-                      final item = _queue[index];
-                      final isCurrent = index == _index;
-                      return _QueueTile(
-                        key: ValueKey(item.id),
-                        item: item,
-                        isCurrent: isCurrent,
-                        onTap: () {
-                          if (index != _index) {
-                            setState(() => _playAt(index));
-                          }
-                          Navigator.of(context).pop();
+                    ),
+                    // Header
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Up next (${queue.length})',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          if (queue.length > 1)
+                            TextButton.icon(
+                              icon: const Icon(Icons.shuffle_rounded, size: 18),
+                              label: const Text('Shuffle all'),
+                              onPressed: () {
+                                unawaited(_shuffleAll());
+                                Navigator.of(context).pop();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    // Queue list
+                    Expanded(
+                      child: ReorderableListView.builder(
+                        header: null,
+                        footer: null,
+                        padding: EdgeInsets.zero,
+                        proxyDecorator: (child, index, animation) {
+                          return Material(
+                            elevation: 8,
+                            color: c.surface,
+                            child: child,
+                          );
                         },
-                        onRemove: _queue.length > 1
-                            ? () {
+                        onReorderItem: queue.length > 1
+                            ? (oldIndex, newIndex) {
+                                if (_handler != null) {
+                                  unawaited(
+                                    _handler
+                                        .moveTrack(oldIndex, newIndex)
+                                        .catchError(_showPlaybackError),
+                                  );
+                                  return;
+                                }
                                 setState(() {
-                                  _queue.removeAt(index);
-                                  if (index <= _index && _index > 0) {
+                                  final item = _queue.removeAt(oldIndex);
+                                  _queue.insert(newIndex, item);
+                                  // Adjust current index if needed
+                                  if (oldIndex == _index) {
+                                    _index = newIndex;
+                                  } else if (oldIndex < _index &&
+                                      newIndex >= _index) {
                                     _index--;
-                                  }
-                                  if (_queue.isEmpty) {
-                                    _index = 0;
+                                  } else if (oldIndex > _index &&
+                                      newIndex <= _index) {
+                                    _index++;
                                   }
                                 });
                                 _syncSkipHandlers();
+                                refresh(() {});
                               }
                             : null,
-                      );
-                    },
-                  ),
-                ),
-                // Clear queue button
-                if (_queue.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: FilledButton.tonalIcon(
-                      icon: const Icon(Icons.clear_all_rounded),
-                      label: const Text('Clear queue'),
-                      onPressed: () {
-                        setState(() {
-                          _queue
-                            ..clear()
-                            ..add(_item);
-                          _index = 0;
-                        });
-                        _syncSkipHandlers();
-                        Navigator.of(context).pop();
-                      },
+                        itemCount: queue.length,
+                        itemBuilder: (context, index) {
+                          final item = queue[index];
+                          final isCurrent = index == current;
+                          return _QueueTile(
+                            key: ValueKey(item.id),
+                            item: item,
+                            isCurrent: isCurrent,
+                            onTap: () {
+                              unawaited(_playAt(index));
+                              Navigator.of(context).pop();
+                            },
+                            onRemove: queue.length > 1
+                                ? () {
+                                    if (_handler != null) {
+                                      unawaited(
+                                        _handler
+                                            .removeTrack(item.id)
+                                            .catchError(_showPlaybackError),
+                                      );
+                                      return;
+                                    }
+                                    setState(() {
+                                      _queue.removeAt(index);
+                                      if (index <= _index && _index > 0) {
+                                        _index--;
+                                      }
+                                      if (_queue.isEmpty) {
+                                        _index = 0;
+                                      }
+                                    });
+                                    _syncSkipHandlers();
+                                    refresh(() {});
+                                  }
+                                : null,
+                          );
+                        },
+                      ),
                     ),
-                  ),
-              ],
+                    // Clear queue button
+                    if (queue.length > 1)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: FilledButton.tonalIcon(
+                          icon: const Icon(Icons.clear_all_rounded),
+                          label: const Text('Clear queue'),
+                          onPressed: () {
+                            if (_handler != null) {
+                              unawaited(
+                                _handler.clearUpcoming().catchError(
+                                  _showPlaybackError,
+                                ),
+                              );
+                            } else {
+                              final currentItem = _item;
+                              setState(() {
+                                _queue = [currentItem];
+                                _index = 0;
+                              });
+                              _syncSkipHandlers();
+                            }
+                            Navigator.of(context).pop();
+                          },
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -945,13 +1023,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                             Icons.shuffle_rounded,
                             color: _shuffle ? c.accent : c.inkMuted,
                           ),
-                          onPressed: _toggleShuffle,
+                          onPressed: _queue.length > 1 ? _toggleShuffle : null,
                         ),
                         IconButton(
                           tooltip: 'Previous tape',
                           iconSize: 40,
                           icon: const Icon(Icons.skip_previous_rounded),
-                          onPressed: _previous,
+                          onPressed: _queue.length > 1 ? _previous : null,
                         ),
                         StreamBuilder<PlayerState>(
                           stream: _player.playerStateStream,
@@ -974,7 +1052,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                           tooltip: 'Next tape',
                           iconSize: 40,
                           icon: const Icon(Icons.skip_next_rounded),
-                          onPressed: _next,
+                          onPressed: _queue.length > 1 ? _next : null,
                         ),
                         IconButton(
                           tooltip: 'Repeat: ${_repeat.name}',
@@ -988,16 +1066,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                 ? c.inkMuted
                                 : c.accent,
                           ),
-                          onPressed: () {
-                            setState(() {
-                              _repeat = _repeat == LoopMode.off
-                                  ? LoopMode.all
-                                  : _repeat == LoopMode.all
-                                  ? LoopMode.one
-                                  : LoopMode.off;
-                            });
-                            _preferences.saveMusic(repeat: _repeat.name);
-                          },
+                          onPressed: _cycleRepeat,
                         ),
                       ],
                     ),

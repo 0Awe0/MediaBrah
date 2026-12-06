@@ -1,94 +1,151 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
-/// Minimal background audio handler wrapping a single [AudioPlayer].
-///
-/// Wired up in `main()` via `AudioService.init`. Falls back gracefully when
-/// the platform does not support background audio.
+import '../models/media_item.dart' as model;
+import '../settings/player_preferences.dart';
+
+typedef _Track = ({model.MediaItem item, MediaItem media});
+
+/// Owns the Android playback queue for the lifetime of the audio service.
+/// just_audio advances the native playlist without a player screen callback.
 class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
-  MediaBrahAudioHandler() {
-    _player.playbackEventStream.listen((_) => _emitState(),
-        onError: (Object _) {});
-    _player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed) {
-        playbackState.add(
-          playbackState.value.copyWith(
-            processingState: AudioProcessingState.completed,
+  MediaBrahAudioHandler({AudioPlayer? player}) {
+    _player =
+        player ??
+        AudioPlayer(
+          audioPipeline: AudioPipeline(
+            androidAudioEffects: _equalizer == null ? const [] : [_equalizer],
           ),
+        );
+    _player.playbackEventStream.listen(
+      (_) => _emitState(),
+      onError: (Object _) {},
+    );
+    _player.sequenceStateStream.listen(_publishQueue);
+    _player.playerStateStream.listen((state) {
+      _emitState();
+      if (state.playing && state.processingState == ProcessingState.completed) {
+        unawaited(
+          _run(() async {
+            if (!_player.playing ||
+                _player.processingState != ProcessingState.completed) {
+              return;
+            }
+            await _player.pause();
+            await _player.seek(Duration.zero);
+          }).catchError((Object _) {}),
         );
       }
     });
   }
 
-  /// Callbacks provided by the player screen so lock-screen, notification,
-  /// Bluetooth and headset next/previous buttons can drive its queue.
-  Future<void> Function()? _onSkipNext;
-  Future<void> Function()? _onSkipPrevious;
-  bool _canSkip = false;
-
-  void setSkipHandlers({
-    Future<void> Function()? onNext,
-    Future<void> Function()? onPrevious,
-    required bool enabled,
-  }) {
-    _onSkipNext = onNext;
-    _onSkipPrevious = onPrevious;
-    _canSkip = enabled && (onNext != null || onPrevious != null);
-    _emitState();
-  }
-
-  /// Equalizer attached to the shared player when the platform supports it.
   final AndroidEqualizer? _equalizer = Platform.isAndroid
       ? AndroidEqualizer()
       : null;
-
-  late final AudioPlayer _player = AudioPlayer(
-    audioPipeline: AudioPipeline(
-      androidAudioEffects: _equalizer == null ? const [] : [_equalizer],
-    ),
-  );
+  late final AudioPlayer _player;
+  Future<void> _pending = Future<void>.value();
+  List<IndexedAudioSource>? _publishedSequence;
 
   AudioPlayer get player => _player;
   AndroidEqualizer? get equalizer => _equalizer;
+  List<model.MediaItem> itemsIn(SequenceState state) => [
+    for (final source in state.sequence)
+      if (source.tag case final _Track track) track.item,
+  ];
 
-  Future<void> loadUri(
-    Uri uri, {
-    String? title,
-    String? artist,
-    Uri? artUri,
-  }) async {
-    mediaItem.add(
-      MediaItem(
-        id: uri.toString(),
-        title: title ?? 'Unknown tape',
-        artist: artist,
-        artUri: artUri,
-        playable: true,
-      ),
-    );
-    await _player.setAudioSource(AudioSource.uri(uri));
+  Future<void> _run(Future<void> Function() operation) {
+    final result = _pending.then((_) => operation());
+    _pending = result.catchError((Object _) {});
+    return result;
   }
 
-  Future<void> loadFile(
-    String path, {
-    String? title,
-    String? artist,
-    Duration? duration,
-    Uri? artUri,
-  }) async {
-    mediaItem.add(
-      MediaItem(
-        id: path,
-        title: title ?? 'Unknown tape',
-        artist: artist,
-        duration: duration,
-        artUri: artUri,
-        playable: true,
+  Future<void> loadQueue(
+    List<model.MediaItem> items, {
+    required model.MediaItem initial,
+    required bool shuffle,
+    required LoopMode repeat,
+    Duration? startAt,
+  }) => _run(() async {
+    final sources = [for (final item in items) ?_sourceFor(item)];
+    final index = sources.indexWhere(
+      (source) => (source.tag as _Track).item.id == initial.id,
+    );
+    if (index < 0) throw StateError('No playable source for this tape.');
+
+    final current = _player.sequenceState.currentSource;
+    final requested = sources[index];
+    final sameTrack =
+        current is UriAudioSource &&
+        current.uri == requested.uri &&
+        (current.tag as _Track).item.id == initial.id;
+    final existing = _player.sequence;
+    final sameQueue =
+        existing.length == sources.length &&
+        sources.indexed.every((entry) {
+          final (i, source) = entry;
+          final previous = existing[i];
+          return previous is UriAudioSource &&
+              previous.uri == source.uri &&
+              (previous.tag as _Track).item.id ==
+                  (source.tag as _Track).item.id;
+        });
+    final reload =
+        !sameTrack ||
+        !sameQueue ||
+        _player.processingState == ProcessingState.idle;
+    if (reload) {
+      await _player.setAudioSources(
+        sources,
+        initialIndex: index,
+        initialPosition: sameTrack ? _player.position : startAt,
+      );
+    }
+    await _applyShuffle(shuffle, reshuffle: reload);
+    await _player.setLoopMode(repeat);
+    _emitState();
+  });
+
+  UriAudioSource? _sourceFor(model.MediaItem item) {
+    final file = File(item.localPath);
+    final uri = item.localPath.isNotEmpty && file.existsSync()
+        ? file.absolute.uri
+        : Uri.tryParse(item.sourceUrl?.trim() ?? '');
+    if (uri == null || !uri.hasScheme) return null;
+    final thumbnail = item.thumbnailPath;
+    final artwork = thumbnail != null && File(thumbnail).existsSync()
+        ? File(thumbnail).absolute.uri
+        : Uri.tryParse(item.thumbnailUrl ?? '');
+    return AudioSource.uri(
+      uri,
+      tag: (
+        item: item,
+        media: MediaItem(
+          id: item.id,
+          title: item.title,
+          artist: item.channel,
+          duration: item.durationSeconds == null
+              ? null
+              : Duration(seconds: item.durationSeconds!),
+          artUri: artwork?.hasScheme == true ? artwork : null,
+        ),
       ),
     );
-    await _player.setFilePath(path);
+  }
+
+  void _publishQueue(SequenceState state) {
+    if (!identical(state.sequence, _publishedSequence)) {
+      _publishedSequence = state.sequence;
+      final tracks = state.sequence
+          .map((source) => source.tag)
+          .whereType<_Track>();
+      queue.add(tracks.map((track) => track.media).toList(growable: false));
+    }
+    final track = state.currentSource?.tag;
+    mediaItem.add(track is _Track ? track.media : null);
+    _emitState();
   }
 
   @override
@@ -101,16 +158,101 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> seek(Duration position) => _player.seek(position);
 
   @override
-  Future<void> skipToNext() async {
-    final next = _onSkipNext;
-    if (next != null) await next();
+  Future<void> skipToNext() => _run(() => _skip(1));
+
+  @override
+  Future<void> skipToPrevious() => _run(() => _skip(-1));
+
+  @override
+  Future<void> skipToQueueItem(int index) => _run(() => _playAt(index));
+
+  Future<void> _skip(int offset) async {
+    final order = _player.effectiveIndices;
+    final index = order.indexOf(_player.currentIndex ?? -1);
+    if (order.length < 2 || index < 0) return;
+    // Explicit skips should still move to another tape in repeat-one mode.
+    await _playAt(order[(index + offset) % order.length]);
+  }
+
+  Future<void> _playAt(int index) async {
+    if (index < 0 || index >= _player.sequence.length) return;
+    await _player.seek(Duration.zero, index: index);
+    if (!_player.playing) unawaited(play().catchError((Object _) {}));
+  }
+
+  Future<void> _applyShuffle(bool enabled, {bool reshuffle = false}) async {
+    if (enabled && (reshuffle || !_player.shuffleModeEnabled)) {
+      await _player.shuffle();
+    }
+    await _player.setShuffleModeEnabled(enabled);
   }
 
   @override
-  Future<void> skipToPrevious() async {
-    final previous = _onSkipPrevious;
-    if (previous != null) await previous();
-  }
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) =>
+      _run(() async {
+        final enabled = shuffleMode != AudioServiceShuffleMode.none;
+        await _applyShuffle(enabled);
+        PlayerPreferences().saveMusic(shuffle: enabled);
+      });
+
+  Future<void> shuffleAll() => _run(() async {
+    if (_player.sequence.length < 2) return;
+    await _applyShuffle(true, reshuffle: true);
+    PlayerPreferences().saveMusic(shuffle: true);
+    await _skip(1);
+  });
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
+      _run(() async {
+        final repeat = switch (repeatMode) {
+          AudioServiceRepeatMode.none => LoopMode.off,
+          AudioServiceRepeatMode.one => LoopMode.one,
+          _ => LoopMode.all,
+        };
+        await _player.setLoopMode(repeat);
+        PlayerPreferences().saveMusic(repeat: repeat.name);
+        _emitState();
+      });
+
+  Future<void> moveTrack(int from, int to) => _run(() async {
+    final count = _player.sequence.length;
+    if (from >= 0 && from < count && to >= 0 && to < count) {
+      await _player.moveAudioSource(from, to);
+    }
+  });
+
+  Future<void> removeTrack(String id) => _run(() async {
+    final sequence = _player.sequence;
+    final index = sequence.indexWhere((source) {
+      final track = source.tag;
+      return track is _Track && track.item.id == id;
+    });
+    if (sequence.length > 1 && index >= 0) {
+      await _player.removeAudioSourceAt(index);
+    }
+  });
+
+  Future<void> hidePrivateTracks(Set<String> privateIds) => _run(() async {
+    for (var i = _player.sequence.length - 1; i >= 0; i--) {
+      final track = _player.sequence[i].tag;
+      if (i != _player.currentIndex &&
+          track is _Track &&
+          (track.item.isPrivate || privateIds.contains(track.item.id))) {
+        await _player.removeAudioSourceAt(i);
+      }
+    }
+  });
+
+  Future<void> clearUpcoming() => _run(() async {
+    final index = _player.currentIndex;
+    final count = _player.sequence.length;
+    if (index == null || index >= count) return;
+    if (index + 1 < count) {
+      await _player.removeAudioSourceRange(index + 1, count);
+    }
+    if (index > 0) await _player.removeAudioSourceRange(0, index);
+  });
 
   @override
   Future<void> fastForward() =>
@@ -121,54 +263,49 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
       _player.seek(_player.position - const Duration(seconds: 10));
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() => _run(() async {
     await _player.stop();
-    return super.stop();
-  }
+    await super.stop();
+  });
 
   void _emitState() {
     final playing = _player.playing;
+    final canSkip = _player.sequence.length > 1;
     playbackState.add(
       playbackState.value.copyWith(
         controls: [
-          if (_canSkip) MediaControl.skipToPrevious,
-          if (_canSkip) MediaControl.skipToNext,
-          MediaControl.rewind,
+          if (canSkip) MediaControl.skipToPrevious else MediaControl.rewind,
           if (playing) MediaControl.pause else MediaControl.play,
-          MediaControl.fastForward,
+          if (canSkip) MediaControl.skipToNext else MediaControl.fastForward,
           MediaControl.stop,
         ],
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
-          MediaAction.skipToNext,
-          MediaAction.skipToPrevious,
         },
-        androidCompactActionIndices: _canSkip
-            ? const [0, 3, 1]
-            : const [0, 1, 2],
-        processingState: _mapProcessingState(_player.processingState),
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: switch (_player.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
         playing: playing,
         updatePosition: _player.position,
         bufferedPosition: _player.bufferedPosition,
         speed: _player.speed,
+        queueIndex: _player.currentIndex,
+        shuffleMode: _player.shuffleModeEnabled
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
+        repeatMode: switch (_player.loopMode) {
+          LoopMode.off => AudioServiceRepeatMode.none,
+          LoopMode.one => AudioServiceRepeatMode.one,
+          LoopMode.all => AudioServiceRepeatMode.all,
+        },
       ),
     );
-  }
-
-  AudioProcessingState _mapProcessingState(ProcessingState state) {
-    switch (state) {
-      case ProcessingState.idle:
-        return AudioProcessingState.idle;
-      case ProcessingState.loading:
-        return AudioProcessingState.loading;
-      case ProcessingState.buffering:
-        return AudioProcessingState.buffering;
-      case ProcessingState.ready:
-        return AudioProcessingState.ready;
-      case ProcessingState.completed:
-        return AudioProcessingState.completed;
-    }
   }
 }
