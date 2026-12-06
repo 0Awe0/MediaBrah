@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/engine/download_extras.dart';
+import '../../core/engine/media_metadata.dart';
+
 /// Whether a tape is saved as video or audio.
 enum DownloadKind { video, audio }
 
@@ -138,7 +141,7 @@ class DownloadPreset {
     label: 'Smallest',
     subtitle: 'Lowest quality the source offers',
     kind: DownloadKind.video,
-    formatSelector: 'wv*+wa/w',
+    formatSelector: smallestVideoSelector,
     extraArguments: _videoExtras,
   );
 
@@ -269,6 +272,28 @@ class DownloadPreset {
     audioFlac,
     audioOriginal,
   ];
+
+  /// Fixed resolution choices must be available on every selected tape.
+  /// Unknown resolutions still allow Best and Smallest.
+  static List<DownloadPreset> videoPresetsFor(Iterable<MediaMetadata> sources) {
+    Set<int>? available;
+    for (final source in sources) {
+      final heights = <int>{
+        for (final format in source.formats)
+          if (format.height case final int height when format.hasVideo) height,
+      };
+      available = available?.intersection(heights) ?? heights;
+      if (available.isEmpty) break;
+    }
+    return [
+      for (final preset in videoPresets)
+        if (preset == videoBest ||
+            preset == videoSmallest ||
+            available?.contains(videoHeightLimit(preset.formatSelector)) ==
+                true)
+          preset,
+    ];
+  }
 
   /// Falls back to the best matching preset for unknown ids (stored jobs from
   /// older versions, for example).

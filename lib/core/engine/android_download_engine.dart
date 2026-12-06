@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
@@ -104,7 +105,6 @@ class AndroidDownloadEngine implements DownloadEngine {
             video.id.value,
           );
           final audioFormat = _bestAudioStream(manifest);
-          final videoFormat = _bestMuxedStream(manifest);
 
           entries.add(
             MediaMetadata(
@@ -125,13 +125,7 @@ class AndroidDownloadEngine implements DownloadEngine {
                     audioCodec: audioFormat.audioCodec,
                     audioBitrate: audioFormat.bitrate.bitsPerSecond.toDouble(),
                   ),
-                if (videoFormat != null)
-                  MediaFormat(
-                    formatId: 'video_${videoFormat.qualityLabel}p',
-                    ext: 'mp4',
-                    videoCodec: videoFormat.videoCodec,
-                    bitrate: videoFormat.bitrate.bitsPerSecond.toDouble(),
-                  ),
+                ..._muxedStreams(manifest).map(_muxedFormat),
               ],
               entries: const [],
             ),
@@ -174,14 +168,7 @@ class AndroidDownloadEngine implements DownloadEngine {
                 audioBitrate: f.bitrate.bitsPerSecond.toDouble(),
               ),
             ),
-            ...videoFormats.map(
-              (f) => MediaFormat(
-                formatId: 'video_${f.qualityLabel}p',
-                ext: 'mp4',
-                videoCodec: f.videoCodec,
-                bitrate: f.bitrate.bitsPerSecond.toDouble(),
-              ),
-            ),
+            ...videoFormats.map(_muxedFormat),
           ],
           entries: const [],
         );
@@ -266,15 +253,60 @@ List<AudioOnlyStreamInfo> _audioStreams(StreamManifest manifest) {
     );
 }
 
-/// Muxed streams are the only ones the audio-only FFmpeg build can play back
-/// without a separate video merge step.
-List<MuxedStreamInfo> _muxedStreams(StreamManifest manifest) {
-  return manifest.muxed
-      .where((stream) => stream.container == StreamContainer.mp4)
-      .toList()
-    ..sort(
-      (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-    );
+// Android downloads video as an MP4 stream that already contains audio.
+Iterable<MuxedStreamInfo> _muxedStreams(StreamManifest manifest) =>
+    manifest.muxed.where((stream) => stream.container == StreamContainer.mp4);
+
+int _resolution(MuxedStreamInfo stream) =>
+    math.min(stream.videoResolution.width, stream.videoResolution.height);
+
+MediaFormat _muxedFormat(MuxedStreamInfo stream) => MediaFormat(
+  formatId: 'video_${stream.tag}',
+  ext: 'mp4',
+  height: _resolution(stream),
+  fps: stream.framerate.framesPerSecond.toDouble(),
+  videoCodec: stream.videoCodec,
+  audioCodec: stream.audioCodec,
+  bitrate: stream.bitrate.bitsPerSecond / 1000,
+);
+
+/// Applies the existing preset selector to Android's downloadable MP4s.
+/// Resolution presets cap the result even if a refreshed manifest changes.
+MuxedStreamInfo? selectAndroidVideoStream(
+  StreamManifest manifest,
+  String selector,
+) {
+  final streams = _muxedStreams(manifest);
+  if (selector == smallestVideoSelector) return _smallestMuxedStream(streams);
+
+  final heightLimit = videoHeightLimit(selector);
+  final candidates =
+      streams.where((stream) {
+        final resolution = _resolution(stream);
+        return heightLimit == null ||
+            (resolution > 0 && resolution <= heightLimit);
+      }).toList()..sort((a, b) {
+        final resolution = _resolution(b).compareTo(_resolution(a));
+        return resolution != 0
+            ? resolution
+            : b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond);
+      });
+  return candidates.firstOrNull;
+}
+
+MuxedStreamInfo? _smallestMuxedStream(Iterable<MuxedStreamInfo> streams) {
+  final candidates = streams.toList()
+    ..sort((a, b) {
+      final aSize = a.size.totalBytes;
+      final bSize = b.size.totalBytes;
+      if (aSize <= 0 && bSize > 0) return 1;
+      if (bSize <= 0 && aSize > 0) return -1;
+      final size = aSize.compareTo(bSize);
+      return size != 0
+          ? size
+          : a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond);
+    });
+  return candidates.firstOrNull;
 }
 
 AudioOnlyStreamInfo? _bestAudioStream(
@@ -288,9 +320,6 @@ AudioOnlyStreamInfo? _bestAudioStream(
   }
   return streams.firstOrNull;
 }
-
-MuxedStreamInfo? _bestMuxedStream(StreamManifest manifest) =>
-    _muxedStreams(manifest).firstOrNull;
 
 /// Picks the caption tracks requested by `--sub-langs` and sorts the most
 /// useful one first (manual before auto-generated, English before others).
@@ -591,23 +620,19 @@ class _AndroidYouTubeSession implements DownloadSession {
     final isAudio = _isAudioJob(job);
     final requestedFormat = _requestedAudioFormat(job);
     final requestedBitrate = _requestedAudioBitrate(job);
-    final muxed = _muxedStreams(manifest)
-      ..sort((a, b) {
-        final aSize = a.size.totalBytes;
-        final bSize = b.size.totalBytes;
-        if (aSize <= 0 && bSize > 0) return 1;
-        if (bSize <= 0 && aSize > 0) return -1;
-        return aSize.compareTo(bSize);
-      });
     final StreamInfo? selected = muxedAudio
-        ? muxed.firstOrNull
+        ? _smallestMuxedStream(_muxedStreams(manifest))
         : isAudio
         ? _bestAudioStream(manifest, preferMp4: requestedFormat == 'm4a')
-        : _bestMuxedStream(manifest);
+        : selectAndroidVideoStream(manifest, job.formatSelector);
     if (selected == null) {
-      return const DownloadResult(
+      final heightLimit = videoHeightLimit(job.formatSelector);
+      return DownloadResult(
         exitCode: 1,
-        error: 'No suitable stream found',
+        error: !isAudio && heightLimit != null
+            ? 'No MP4 stream is available at ${heightLimit}p or lower. '
+                  'Inspect the link again and choose another quality.'
+            : 'No suitable stream found',
       );
     }
 
