@@ -201,6 +201,19 @@ void main() {
         find.descendant(of: bar, matching: find.text('Two')),
         findsOneWidget,
       );
+      final miniPause = find.byTooltip('Pause tape');
+      final miniIcon = find.descendant(
+        of: bar,
+        matching: find.byIcon(Icons.pause_circle_filled_rounded),
+      );
+      expect(tester.getCenter(miniIcon), tester.getCenter(miniPause));
+
+      final tile = tester.widget(open);
+      handler.playbackState.add(
+        handler.playbackState.value.copyWith(updatePosition: player.position),
+      );
+      await tester.pump();
+      expect(tester.widget(open), same(tile));
 
       await tester.tap(find.byIcon(Icons.download_outlined));
       await tester.pumpAndSettle();
@@ -216,6 +229,17 @@ void main() {
       expect(player.playing, isFalse);
       expect(player.loads, 1);
       expect(handler.queue.value, hasLength(3));
+
+      tester.view.physicalSize = const Size(320, 560);
+      await tester.pumpAndSettle();
+      final previous = tester.getCenter(find.byTooltip('Previous tape'));
+      final play = tester.getCenter(find.byTooltip('Play'));
+      final next = tester.getCenter(find.byTooltip('Next tape'));
+      expect(play.dx, closeTo(160, 0.01));
+      expect(previous.dy, play.dy);
+      expect(next.dy, play.dy);
+      expect(play.dx - previous.dx, closeTo(next.dx - play.dx, 0.01));
+      expect(tester.takeException(), isNull);
 
       await tester.pageBack();
       await tester.pumpAndSettle();

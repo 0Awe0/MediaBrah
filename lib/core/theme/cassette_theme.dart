@@ -6,19 +6,31 @@ import 'cassette_typography.dart';
 
 /// Builds the cassette-deck [ThemeData] for each display mode.
 abstract final class CassetteTheme {
-  static ThemeData light({Color accent = CassettePalette.coral}) {
-    return _build(CassetteColors.light.withAccent(accent));
+  static ThemeData light({
+    Color accent = CassettePalette.coral,
+    bool reduceMotion = false,
+  }) {
+    return _build(CassetteColors.light.withAccent(accent), reduceMotion);
   }
 
-  static ThemeData dark({Color accent = CassettePalette.coralBright}) {
-    return _build(CassetteColors.dark.withAccent(accent));
+  static ThemeData dark({
+    Color accent = CassettePalette.coralBright,
+    bool reduceMotion = false,
+  }) {
+    return _build(CassetteColors.dark.withAccent(accent), reduceMotion);
   }
 
-  static ThemeData amoled({Color accent = CassettePalette.coralBright}) {
-    return _build(CassetteColors.amoled.withAccent(accent));
+  static ThemeData amoled({
+    Color accent = CassettePalette.coralBright,
+    bool reduceMotion = false,
+  }) {
+    return _build(CassetteColors.amoled.withAccent(accent), reduceMotion);
   }
 
-  static ThemeData _build(CassetteColors c) {
+  static ThemeData _build(CassetteColors c, bool reduceMotion) {
+    final transition = reduceMotion
+        ? const _CassettePageTransition(Duration.zero)
+        : const _CassettePageTransition(CassetteMotion.fast);
     final textTheme = CassetteTypography.textTheme(
       ink: c.ink,
       inkMuted: c.inkMuted,
@@ -471,13 +483,36 @@ abstract final class CassetteTheme {
         dividerColor: c.outline.withValues(alpha: 0.25),
         splashFactory: InkRipple.splashFactory,
       ),
-      pageTransitionsTheme: const PageTransitionsTheme(
+      pageTransitionsTheme: PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.android: transition,
+          TargetPlatform.windows: transition,
         },
       ),
     );
+  }
+}
+
+/// Fades the incoming page without moving or snapshotting both screens.
+class _CassettePageTransition extends PageTransitionsBuilder {
+  const _CassettePageTransition(this.transitionDuration);
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (transitionDuration == Duration.zero ||
+        CassetteMotion.reduced(context)) {
+      return child;
+    }
+    return FadeTransition(opacity: animation, child: child);
   }
 }
 

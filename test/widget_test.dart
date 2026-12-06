@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/app.dart';
+import 'package:mediabrah/core/theme/cassette_tokens.dart';
 import 'package:mediabrah/core/theme/theme_settings.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/widgets/navigation/cassette_navigation.dart';
@@ -29,6 +30,12 @@ void main() {
             .themeAnimationDuration,
         Duration.zero,
       );
+      Duration pageDuration() =>
+          Theme.of(nav)
+              .pageTransitionsTheme
+              .builders[TargetPlatform.android]!
+              .transitionDuration;
+      expect(pageDuration(), Duration.zero);
       final restarted = ProviderContainer.test();
       expect(restarted.read(themeSettingsProvider).reduceMotion, isTrue);
 
@@ -44,6 +51,7 @@ void main() {
       tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
       await tester.pumpAndSettle();
       expect(MediaQuery.disableAnimationsOf(nav), isFalse);
+      expect(pageDuration(), CassetteMotion.fast);
     },
   );
 

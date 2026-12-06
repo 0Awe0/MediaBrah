@@ -25,17 +25,21 @@ class NowPlayingBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final audio = ref.watch(audioHandlerProvider);
     if (audio != null) {
-      return StreamBuilder<PlaybackState>(
-        stream: audio.playbackState,
-        initialData: audio.playbackState.value,
+      ({MediaItem? item, bool playing}) display(PlaybackState state) {
+        if (state.processingState == AudioProcessingState.idle ||
+            state.processingState == AudioProcessingState.error) {
+          return (item: null, playing: false);
+        }
+        return (item: audio.currentItem, playing: state.playing);
+      }
+
+      return StreamBuilder(
+        stream: audio.playbackState.map(display).distinct(),
+        initialData: display(audio.playbackState.value),
         builder: (context, snapshot) {
           final state = snapshot.requireData;
-          final item = audio.currentItem;
-          if (item == null ||
-              state.processingState == AudioProcessingState.idle ||
-              state.processingState == AudioProcessingState.error) {
-            return const SizedBox.shrink();
-          }
+          final item = state.item;
+          if (item == null) return const SizedBox.shrink();
           return _card(
             item: item,
             playing: state.playing,
@@ -178,6 +182,13 @@ class NowPlayingBar extends ConsumerWidget {
                   ),
                   IconButton(
                     tooltip: playing ? 'Pause tape' : 'Play tape',
+                    alignment: Alignment.center,
+                    padding: EdgeInsets.zero,
+                    iconSize: 28,
+                    constraints: const BoxConstraints.tightFor(
+                      width: CassetteSizes.touchTarget,
+                      height: CassetteSizes.touchTarget,
+                    ),
                     onPressed: () async {
                       try {
                         await onToggle();
@@ -191,7 +202,9 @@ class NowPlayingBar extends ConsumerWidget {
                       }
                     },
                     icon: Icon(
-                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      playing
+                          ? Icons.pause_circle_filled_rounded
+                          : Icons.play_circle_filled_rounded,
                     ),
                   ),
                 ],
