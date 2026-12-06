@@ -5,10 +5,9 @@ Build success does not imply native runtime verification.
 
 ## Implemented in this batch
 
-- Music player keyboard controls: Space toggles playback, Left/Right seek ten
-  seconds, and N/P change tracks. Shortcuts are disabled during loading/errors.
-- Windows has a keyboard-help dialog. Focused controls and modal dialogs retain
-  normal keyboard behavior; previous/play/next buttons have explicit labels.
+- Windows portable packaging builds Release output, checks required runtime and
+  engine files, and produces a ZIP with a file manifest and archive checksum.
+- Fixed a Release-only C++ warning in the Windows media-controls bridge.
 
 ## Missing or partial
 
@@ -29,7 +28,7 @@ Build success does not imply native runtime verification.
 | Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
 | Accessibility | Video player focus is stable across rebuilds, controls have labels, and seeking uses a keyboard/screen-reader slider. Player shortcuts apply when the player surface itself has focus. A complete native keyboard, screen-reader, contrast and text-scaling review remains. |
-| Release | Debug APK/EXE build; signing/AAB and Windows MSIX/installer remain. |
+| Release | Debug APK/EXE and Windows Release portable ZIP build. ZIP includes runtime hashes and build provenance; extracted app launch verified. Signing/AAB, MSIX/installer and engine redistribution materials remain. |
 
 ## Runtime verification pending
 

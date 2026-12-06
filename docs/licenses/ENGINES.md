@@ -23,6 +23,8 @@ FFmpeg.
 
 ## Android
 
-The Android engine uses the `youtubedl-android` library (yt-dlp + FFmpeg
-wrapped for Android), so no external binaries are bundled in the APK. Its
-licence is recorded when the dependency is added in Step 2.
+The Android engine uses `youtube_explode_dart` for YouTube extraction and
+`ffmpeg_kit_flutter_new_audio` for local audio conversion and stream-copy
+trimming. FFmpeg Kit includes native libraries in the APK. Consult the exact
+resolved package versions in `pubspec.lock` and their upstream notices when
+preparing an Android distribution.

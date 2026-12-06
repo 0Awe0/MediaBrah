@@ -59,3 +59,12 @@ Bundled engines (yt-dlp, FFmpeg) are fetched into
 `windows/runner/resources/engine/` by `tool/fetch_engine.ps1`, copied next to
 the executable at build time and never committed. See
 [`docs/licenses/ENGINES.md`](docs/licenses/ENGINES.md) for their licences.
+
+## Windows portable package
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1
+```
+
+Builds a Release ZIP, runtime manifest and SHA-256 checksum in `dist/`.
+See [portable Windows instructions](docs/portable-windows.md).
