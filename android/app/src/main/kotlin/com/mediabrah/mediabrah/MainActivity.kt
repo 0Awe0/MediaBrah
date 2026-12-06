@@ -4,6 +4,7 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.util.Rational
 import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
@@ -66,6 +67,14 @@ class MainActivity : AudioServiceFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "removableStorageDirectories" -> {
+                        val directories = getExternalFilesDirs(null).filterNotNull().filter {
+                            Environment.isExternalStorageRemovable(it) &&
+                                Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED
+                        }
+                        result.success(directories.map { it.absolutePath })
+                    }
+
                     "enterPip" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             try {

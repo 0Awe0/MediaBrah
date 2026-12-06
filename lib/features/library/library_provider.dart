@@ -319,23 +319,30 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (candidates.isEmpty) return 0;
 
     final repo = ref.read(libraryRepositoryProvider);
+    var removed = 0;
     for (final item in candidates) {
-      _deleteIfPresent(item.localPath);
+      // Missing or read-only volumes must not erase the index entry.
+      if (!_deleteIfPresent(item.localPath)) continue;
       if (item.thumbnailPath != null) {
         _deleteIfPresent(item.thumbnailPath!);
       }
       await repo.delete(item.id);
+      removed++;
     }
     await _load();
-    return candidates.length;
+    return removed;
   }
 
-  void _deleteIfPresent(String path) {
-    if (path.isEmpty) return;
+  bool _deleteIfPresent(String path) {
+    if (path.isEmpty) return false;
     try {
       final file = File(path);
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+      if (!file.existsSync()) return false;
+      file.deleteSync();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   void setQuery(String q) => state = state.copyWith(query: q);
@@ -408,7 +415,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final dirsToScan = <String>{};
     final defaultDir = DownloadPaths.defaultDirectory;
     if (defaultDir != null && defaultDir.isNotEmpty) dirsToScan.add(defaultDir);
-    dirsToScan.addAll(DownloadPaths.androidScanDirectories);
+    dirsToScan.addAll(await DownloadPaths.androidScanDirectories());
     final prefDir = prefs.downloadDirectory;
     if (prefDir != null && prefDir.isNotEmpty) dirsToScan.add(prefDir);
 

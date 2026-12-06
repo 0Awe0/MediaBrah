@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -26,9 +27,41 @@ abstract final class DownloadPaths {
 
   static String? _androidDefaultDir;
   static List<String> _androidScanDirs = const <String>[];
+  static const _androidChannel = MethodChannel('mediabrah/native');
 
-  /// Every Android folder that may contain MediaBrah downloads.
-  static List<String> get androidScanDirectories => _androidScanDirs;
+  /// Writable app-specific directories on currently mounted removable volumes.
+  static Future<List<String>> androidRemovableDirectories() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final roots = await _androidChannel.invokeListMethod<String>(
+        'removableStorageDirectories',
+      );
+      return [
+        for (final root in roots ?? const <String>[])
+          p.join(root, appFolderName),
+      ];
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  /// The Android default/legacy directories and currently mounted SD cards.
+  static Future<Set<String>> androidScanDirectories() async {
+    if (!Platform.isAndroid) return const {};
+    final paths = {..._androidScanDirs, ...await androidRemovableDirectories()};
+    try {
+      // Older versions suggested app-specific Music folders on every volume.
+      final music = await getExternalStorageDirectories(
+        type: StorageDirectory.music,
+      );
+      paths.addAll(music?.map((directory) => directory.path) ?? const []);
+    } catch (_) {
+      // Keep the regular app folders available if external storage fails.
+    }
+    return paths;
+  }
 
   /// Initializes the Android default directory (must be called after Flutter
   /// init and before the download queue provider is first read).
@@ -77,5 +110,13 @@ abstract final class DownloadPaths {
       await directory.create(recursive: true);
     }
     return directory;
+  }
+
+  /// Verify that new files can be created before saving a folder preference
+  /// or starting a download to storage that may have been disconnected.
+  static Future<void> checkWritableDirectory(String path) async {
+    final directory = await ensureDirectory(path);
+    final probe = await directory.createTemp('.mediabrah-write-check-');
+    await probe.delete();
   }
 }

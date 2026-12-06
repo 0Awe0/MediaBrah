@@ -121,12 +121,22 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     });
 
     final saved = UiPreferences().read('downloads');
+    final directory = appPreferencesProvider.select(
+      (preferences) => preferences.downloadDirectory,
+    );
+    ref.listen(directory, (_, path) {
+      final effectivePath = path ?? DownloadPaths.defaultDirectory;
+      _set(
+        state.copyWith(
+          downloadDirectory: effectivePath,
+          clearDownloadDirectory: effectivePath == null,
+        ),
+      );
+    });
     return DownloadQueueState(
       maxConcurrent: (saved['maxConcurrent'] as int? ?? 2).clamp(1, 5),
       wifiOnly: saved['wifiOnly'] as bool? ?? true,
-      downloadDirectory:
-          AppPreferencesStore.read().downloadDirectory ??
-          DownloadPaths.defaultDirectory,
+      downloadDirectory: ref.read(directory) ?? DownloadPaths.defaultDirectory,
       tasks: _loadHistory(),
     );
   }
@@ -348,22 +358,6 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     if (value == state.isOnWifi) return;
     _set(state.copyWith(isOnWifi: value));
     _pump();
-  }
-
-  void setDownloadDirectory(String? path) {
-    final trimmed = path?.trim();
-    final prefs = AppPreferencesStore.read();
-    if (trimmed == null || trimmed.isEmpty) {
-      _set(state.copyWith(clearDownloadDirectory: true));
-      unawaited(
-        AppPreferencesStore.write(prefs.copyWith(clearDownloadDirectory: true)),
-      );
-      return;
-    }
-    _set(state.copyWith(downloadDirectory: trimmed));
-    unawaited(
-      AppPreferencesStore.write(prefs.copyWith(downloadDirectory: trimmed)),
-    );
   }
 
   Future<MediaItem?> _importToLibrary(

@@ -163,3 +163,17 @@ the players' full-screen layouts still need interactive verification. Large-text
 layout is only guaranteed for the audited surfaces; uncommon combinations such
 as long titles with 2x text remain untested.
 
+## Android removable storage
+
+Open **Settings → Download folder** with a writable SD card mounted, then
+choose **SD card / removable storage**. Downloads and local imports go into
+MediaBrah's app-specific folder on the card. Reinsert a disconnected card
+before playing its tapes or retrying downloads, or choose a different folder
+for new downloads. Changing folders does not move existing tapes. The library
+scan can rediscover tapes in MediaBrah folders on mounted cards.
+
+Android may remove app-specific files when MediaBrah is uninstalled. Shared
+folders selected through Android's Storage Access Framework are still
+unsupported. Native install, download, playback, and card removal/reinsertion
+all need verification on a device with a physical SD card.
+

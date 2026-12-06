@@ -7,6 +7,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'download_engine.dart';
 import 'download_extras.dart';
 import 'download_job.dart';
+import 'download_paths.dart';
 import 'media_metadata.dart';
 import 'mobile_ffmpeg.dart';
 import '../subtitles/subtitle_parser.dart';
@@ -48,6 +49,16 @@ class AndroidDownloadEngine implements DownloadEngine {
   Future<DownloadSession> startDownload(DownloadJob job) async {
     // Reject malformed restored jobs before opening a network connection.
     clipRangeFrom(job.extraArguments);
+    try {
+      await DownloadPaths.checkWritableDirectory(
+        _baseDirectory(job.outputTemplate),
+      );
+    } on FileSystemException {
+      throw const EngineException(
+        'The download folder is unavailable. Reinsert the SD card or choose '
+        'another download folder in Settings, then retry.',
+      );
+    }
     if (_isYouTube(job.url)) {
       // Each session owns its client so pause/cancel can close the sockets
       // without affecting other queued downloads.
