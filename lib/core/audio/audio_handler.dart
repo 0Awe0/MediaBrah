@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/media_item.dart' as model;
+import '../player/playback_order.dart';
 import '../settings/player_preferences.dart';
 
 typedef _Track = ({model.MediaItem item, MediaItem media});
@@ -210,17 +211,22 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   });
 
   @override
-  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
-      _run(() async {
-        final repeat = switch (repeatMode) {
-          AudioServiceRepeatMode.none => LoopMode.off,
-          AudioServiceRepeatMode.one => LoopMode.one,
-          _ => LoopMode.all,
-        };
-        await _player.setLoopMode(repeat);
-        PlayerPreferences().saveMusic(repeat: repeat.name);
-        _emitState();
-      });
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) => _run(
+    () => _setRepeat(switch (repeatMode) {
+      AudioServiceRepeatMode.none => LoopMode.off,
+      AudioServiceRepeatMode.one => LoopMode.one,
+      _ => LoopMode.all,
+    }),
+  );
+
+  Future<void> cycleRepeatMode() =>
+      _run(() => _setRepeat(_player.loopMode.nextMusicMode));
+
+  Future<void> _setRepeat(LoopMode repeat) async {
+    await _player.setLoopMode(repeat);
+    PlayerPreferences().saveMusic(repeat: repeat.name);
+    _emitState();
+  }
 
   Future<void> moveTrack(int from, int to) => _run(() async {
     final count = _player.sequence.length;

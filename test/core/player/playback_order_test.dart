@@ -1,56 +1,115 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:mediabrah/core/player/playback_order.dart';
 
 void main() {
-  PlaybackAction advance({
-    int current = 0,
-    int length = 3,
-    bool shuffle = false,
-    bool repeatAll = false,
-    bool repeatOne = false,
-    int? randomValue,
-  }) {
-    return PlaybackOrder.nextAction(
-      current: current,
-      length: length,
-      shuffle: shuffle,
-      repeatAll: repeatAll,
-      repeatOne: repeatOne,
-      randomValue: randomValue,
+  const queue = ['a', 'b', 'c', 'd'];
+
+  test('repeat off advances in order and stops at the end', () {
+    expect(
+      PlaybackOrder.nextAction(
+        order: queue,
+        current: 'a',
+        repeat: LoopMode.off,
+      ),
+      (restart: false, next: 'b'),
     );
-  }
-
-  test('plays the next track in order', () {
-    expect(advance(current: 0).next, 1);
-    expect(advance(current: 1).next, 2);
+    expect(
+      PlaybackOrder.nextAction(
+        order: queue,
+        current: 'd',
+        repeat: LoopMode.off,
+      ),
+      (restart: false, next: null),
+    );
   });
 
-  test('stops at the end unless repeat-all is on', () {
-    expect(advance(current: 2).next, isNull);
-    expect(advance(current: 2, repeatAll: true).next, 0);
+  test('repeat all wraps the queue; repeat one restarts its current track', () {
+    expect(
+      PlaybackOrder.nextAction(
+        order: queue,
+        current: 'd',
+        repeat: LoopMode.all,
+      ),
+      (restart: false, next: 'a'),
+    );
+    expect(
+      PlaybackOrder.nextAction(
+        order: queue,
+        current: 'b',
+        repeat: LoopMode.one,
+      ),
+      (restart: true, next: null),
+    );
   });
 
-  test('repeat-one restarts the same track', () {
-    final action = advance(current: 1, repeatOne: true);
-    expect(action.restart, isTrue);
-    expect(action.next, isNull);
-  });
-
-  test('a single track stops instead of looping', () {
-    final action = advance(length: 1);
-    expect(action.restart, isFalse);
-    expect(action.next, isNull);
-  });
-
-  test('shuffle never picks the current track', () {
-    for (var seed = 0; seed < 20; seed++) {
-      final action = advance(current: 1, shuffle: true, randomValue: seed);
-      expect(action.next, isNot(1));
-      expect(action.next, inInclusiveRange(0, 2));
+  test('repeat all and repeat one restart a single-track queue', () {
+    for (final mode in LoopMode.values) {
+      expect(
+        PlaybackOrder.nextAction(order: ['a'], current: 'a', repeat: mode),
+        (restart: mode != LoopMode.off, next: null),
+      );
     }
   });
 
-  test('shuffle still respects repeat-one', () {
-    expect(advance(shuffle: true, repeatOne: true).restart, isTrue);
+  test('one shuffled pass visits every track once and honors repeat modes', () {
+    final order = PlaybackOrder.shuffled(queue, 'c', random: Random(17));
+    expect(order, unorderedEquals(queue));
+    expect(order.first, 'c');
+
+    final heard = <String>[];
+    String? current = order.first;
+    while (current != null) {
+      expect(heard, isNot(contains(current)));
+      heard.add(current);
+      current = PlaybackOrder.nextAction(
+        order: order,
+        current: current,
+        repeat: LoopMode.off,
+      ).next;
+    }
+    expect(heard, order);
+    expect(
+      PlaybackOrder.nextAction(
+        order: order,
+        current: order.last,
+        repeat: LoopMode.all,
+      ).next,
+      order.first,
+    );
+    expect(
+      PlaybackOrder.nextAction(
+        order: order,
+        current: order[1],
+        repeat: LoopMode.one,
+      ).restart,
+      isTrue,
+    );
+    expect(
+      PlaybackOrder.adjacent(
+        order: order,
+        current: order[1],
+        offset: -1,
+        wrap: true,
+      ),
+      order.first,
+    );
+  });
+
+  test('an empty or missing current track does not restart', () {
+    expect(
+      PlaybackOrder.nextAction(order: [], current: 'a', repeat: LoopMode.all),
+      (restart: false, next: null),
+    );
+    expect(
+      PlaybackOrder.nextAction(
+        order: queue,
+        current: 'x',
+        repeat: LoopMode.one,
+      ),
+      (restart: false, next: null),
+    );
   });
 }
