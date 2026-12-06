@@ -20,6 +20,7 @@ import 'eq_band_slider.dart';
 import '../../widgets/waveform_seek_bar.dart';
 import '../../core/settings/equalizer_preferences.dart';
 import '../../core/settings/player_preferences.dart';
+import 'music_keyboard_controls.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
   const MusicPlayerScreen({
@@ -291,6 +292,45 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   void _toggleShuffle() {
     setState(() => _shuffle = !_shuffle);
     _preferences.saveMusic(shuffle: _shuffle);
+  }
+
+  void _togglePlay() {
+    if (_player.playing) {
+      _player.pause();
+    } else {
+      _player.play();
+    }
+  }
+
+  void _seekBy(Duration offset) {
+    final total = _player.duration;
+    var target = _player.position + offset;
+    if (target < Duration.zero) target = Duration.zero;
+    if (total != null && target > total) target = total;
+    _player.seek(target);
+  }
+
+  void _showKeyboardHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Music keyboard controls'),
+        content: const Text(
+          'Space: play / pause\n'
+          'Left / Right: seek 10 seconds\n'
+          'N / P: next / previous tape\n\n'
+          'Shortcuts work when the player surface has focus. '
+          'Tab moves between controls; focused buttons and sliders keep '
+          'their normal keyboard behavior.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _next() async {
@@ -717,242 +757,254 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
-    return Scaffold(
-      backgroundColor: c.background,
-      appBar: AppBar(
-        title: const Text('Now playing'),
-        backgroundColor: Colors.transparent,
-        actions: [
-          if (Platform.isWindows)
-            IconButton(
-              tooltip: _miniPlayer ? 'Exit mini player' : 'Mini player',
-              icon: Icon(
-                _miniPlayer
-                    ? Icons.fullscreen_rounded
-                    : Icons.picture_in_picture_alt_rounded,
+    return MusicKeyboardControls(
+      enabled: _ready && !_error && !_advancing,
+      onTogglePlay: _togglePlay,
+      onSeek: _seekBy,
+      onNext: _queue.length > 1 ? _next : null,
+      onPrevious: _queue.length > 1 ? _previous : null,
+      child: Scaffold(
+        backgroundColor: c.background,
+        appBar: AppBar(
+          title: const Text('Now playing'),
+          backgroundColor: Colors.transparent,
+          actions: [
+            if (Platform.isWindows)
+              IconButton(
+                tooltip: 'Keyboard controls',
+                icon: const Icon(Icons.keyboard_rounded),
+                onPressed: _showKeyboardHelp,
               ),
-              onPressed: _toggleMiniPlayer,
-            ),
-          IconButton(
-            tooltip: 'Lyrics',
-            icon: const Icon(Icons.lyrics_outlined),
-            onPressed: _showLyrics,
-          ),
-          if (_equalizer != null)
+            if (Platform.isWindows)
+              IconButton(
+                tooltip: _miniPlayer ? 'Exit mini player' : 'Mini player',
+                icon: Icon(
+                  _miniPlayer
+                      ? Icons.fullscreen_rounded
+                      : Icons.picture_in_picture_alt_rounded,
+                ),
+                onPressed: _toggleMiniPlayer,
+              ),
             IconButton(
-              tooltip: 'Equalizer',
-              icon: const Icon(Icons.equalizer_rounded),
-              onPressed: _showEq,
+              tooltip: 'Lyrics',
+              icon: const Icon(Icons.lyrics_outlined),
+              onPressed: _showLyrics,
             ),
-          if (_queue.length > 1)
-            IconButton(
-              tooltip: 'Queue',
-              icon: const Icon(Icons.queue_music_rounded),
-              onPressed: _showQueue,
-            ),
-        ],
-      ),
-      body: _error
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.error_outline_rounded,
-                      color: c.danger,
-                      size: 48,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Could not play this tape',
-                      style: TextStyle(color: c.ink),
-                      textAlign: TextAlign.center,
-                    ),
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: 8),
+            if (_equalizer != null)
+              IconButton(
+                tooltip: 'Equalizer',
+                icon: const Icon(Icons.equalizer_rounded),
+                onPressed: _showEq,
+              ),
+            if (_queue.length > 1)
+              IconButton(
+                tooltip: 'Queue',
+                icon: const Icon(Icons.queue_music_rounded),
+                onPressed: _showQueue,
+              ),
+          ],
+        ),
+        body: _error
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        color: c.danger,
+                        size: 48,
+                      ),
+                      const SizedBox(height: 12),
                       Text(
-                        _errorMessage!,
-                        style: CassetteTypography.monoStyle(
-                          size: 10,
-                          color: c.inkMuted,
-                        ),
+                        'Could not play this tape',
+                        style: TextStyle(color: c.ink),
                         textAlign: TextAlign.center,
                       ),
+                      if (_errorMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _errorMessage!,
+                          style: CassetteTypography.monoStyle(
+                            size: 10,
+                            color: c.inkMuted,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Go back'),
+                      ),
                     ],
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Go back'),
+                  ),
+                ),
+              )
+            : !_ready
+            ? const Center(child: CircularProgressIndicator())
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 240,
+                      height: 240,
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: c.outline, width: 2),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: _item.thumbnailPath != null
+                          ? Image.file(
+                              File(_item.thumbnailPath!),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  _albumArtFallback(context),
+                            )
+                          : _item.thumbnailUrl != null
+                          ? Image.network(
+                              _item.thumbnailUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  _albumArtFallback(context),
+                            )
+                          : _albumArtFallback(context),
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      _item.title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (_item.channel != null)
+                      Text(
+                        _item.channel!,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    const SizedBox(height: 24),
+                    StreamBuilder<Duration>(
+                      stream: _player.positionStream,
+                      builder: (context, snap) {
+                        final pos = snap.data ?? Duration.zero;
+                        final dur = _player.duration ?? Duration.zero;
+                        return Column(
+                          children: [
+                            WaveformSeekBar(
+                              position: pos,
+                              duration: dur,
+                              onSeek: _player.seek,
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _fmt(pos),
+                                  style: CassetteTypography.monoStyle(
+                                    size: 11,
+                                    color: c.inkMuted,
+                                  ),
+                                ),
+                                Text(
+                                  _fmt(dur),
+                                  style: CassetteTypography.monoStyle(
+                                    size: 11,
+                                    color: c.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: 'Sleep timer',
+                          icon: Icon(
+                            Icons.bedtime_outlined,
+                            color: _sleepMinutes == null
+                                ? c.inkMuted
+                                : c.accent,
+                          ),
+                          onPressed: _showSleepTimer,
+                        ),
+                        IconButton(
+                          tooltip: _shuffle
+                              ? 'Disable shuffle'
+                              : 'Enable shuffle',
+                          icon: Icon(
+                            Icons.shuffle_rounded,
+                            color: _shuffle ? c.accent : c.inkMuted,
+                          ),
+                          onPressed: _toggleShuffle,
+                        ),
+                        IconButton(
+                          tooltip: 'Previous tape',
+                          iconSize: 40,
+                          icon: const Icon(Icons.skip_previous_rounded),
+                          onPressed: _previous,
+                        ),
+                        StreamBuilder<PlayerState>(
+                          stream: _player.playerStateStream,
+                          builder: (context, snap) {
+                            final playing = snap.data?.playing ?? false;
+                            return IconButton(
+                              tooltip: playing ? 'Pause' : 'Play',
+                              iconSize: 64,
+                              icon: Icon(
+                                playing
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                color: c.accent,
+                              ),
+                              onPressed: _togglePlay,
+                            );
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Next tape',
+                          iconSize: 40,
+                          icon: const Icon(Icons.skip_next_rounded),
+                          onPressed: _next,
+                        ),
+                        IconButton(
+                          tooltip: 'Repeat: ${_repeat.name}',
+                          icon: Icon(
+                            _repeat == LoopMode.off
+                                ? Icons.repeat_rounded
+                                : _repeat == LoopMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            color: _repeat == LoopMode.off
+                                ? c.inkMuted
+                                : c.accent,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _repeat = _repeat == LoopMode.off
+                                  ? LoopMode.all
+                                  : _repeat == LoopMode.all
+                                  ? LoopMode.one
+                                  : LoopMode.off;
+                            });
+                            _preferences.saveMusic(repeat: _repeat.name);
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-            )
-          : !_ready
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 240,
-                    height: 240,
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.outline, width: 2),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: _item.thumbnailPath != null
-                        ? Image.file(
-                            File(_item.thumbnailPath!),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                _albumArtFallback(context),
-                          )
-                        : _item.thumbnailUrl != null
-                        ? Image.network(
-                            _item.thumbnailUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                _albumArtFallback(context),
-                          )
-                        : _albumArtFallback(context),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    _item.title,
-                    style: Theme.of(context).textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (_item.channel != null)
-                    Text(
-                      _item.channel!,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  const SizedBox(height: 24),
-                  StreamBuilder<Duration>(
-                    stream: _player.positionStream,
-                    builder: (context, snap) {
-                      final pos = snap.data ?? Duration.zero;
-                      final dur = _player.duration ?? Duration.zero;
-                      return Column(
-                        children: [
-                          WaveformSeekBar(
-                            position: pos,
-                            duration: dur,
-                            onSeek: _player.seek,
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _fmt(pos),
-                                style: CassetteTypography.monoStyle(
-                                  size: 11,
-                                  color: c.inkMuted,
-                                ),
-                              ),
-                              Text(
-                                _fmt(dur),
-                                style: CassetteTypography.monoStyle(
-                                  size: 11,
-                                  color: c.inkMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: 'Sleep timer',
-                        icon: Icon(
-                          Icons.bedtime_outlined,
-                          color: _sleepMinutes == null ? c.inkMuted : c.accent,
-                        ),
-                        onPressed: _showSleepTimer,
-                      ),
-                      IconButton(
-                        tooltip: _shuffle
-                            ? 'Disable shuffle'
-                            : 'Enable shuffle',
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          color: _shuffle ? c.accent : c.inkMuted,
-                        ),
-                        onPressed: _toggleShuffle,
-                      ),
-                      IconButton(
-                        iconSize: 40,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: _previous,
-                      ),
-                      StreamBuilder<PlayerState>(
-                        stream: _player.playerStateStream,
-                        builder: (context, snap) {
-                          final playing = snap.data?.playing ?? false;
-                          return IconButton(
-                            iconSize: 64,
-                            icon: Icon(
-                              playing
-                                  ? Icons.pause_circle_filled_rounded
-                                  : Icons.play_circle_filled_rounded,
-                              color: c.accent,
-                            ),
-                            onPressed: () {
-                              if (playing) {
-                                _player.pause();
-                              } else {
-                                _player.play();
-                              }
-                            },
-                          );
-                        },
-                      ),
-                      IconButton(
-                        iconSize: 40,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: _next,
-                      ),
-                      IconButton(
-                        tooltip: 'Repeat: ${_repeat.name}',
-                        icon: Icon(
-                          _repeat == LoopMode.off
-                              ? Icons.repeat_rounded
-                              : _repeat == LoopMode.one
-                              ? Icons.repeat_one_rounded
-                              : Icons.repeat_rounded,
-                          color: _repeat == LoopMode.off
-                              ? c.inkMuted
-                              : c.accent,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _repeat = _repeat == LoopMode.off
-                                ? LoopMode.all
-                                : _repeat == LoopMode.all
-                                ? LoopMode.one
-                                : LoopMode.off;
-                          });
-                          _preferences.saveMusic(repeat: _repeat.name);
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+      ),
     );
   }
 }
