@@ -9,6 +9,11 @@ Build success does not imply native runtime verification.
   launcher (legacy and adaptive), Windows executable and Windows tray.
 - Brand assets are generated from the design SVG with
   `tool/generate_brand_icons.py`; the original design stays untouched.
+- Accessibility pass: every primary surface now has automated guards for
+  control labels, 48 dp tap targets and WCAG AA text contrast in light, dark
+  and AMOLED themes, including 2x text scaling. Accent fills choose a readable
+  ink colour and quietly deepen only when needed; the muted brown used for
+  small labels was darkened to clear 4.5:1 on the beige canvas.
 
 ## Missing or partial
 
@@ -28,7 +33,7 @@ Build success does not imply native runtime verification.
 | Local import | Library supports native multi-file selection on Android/Windows and copies external media into the configured download folder. Original files are retained. Native picker integration still needs interactive testing. |
 | Local conversion | Android audio uses FFmpeg Kit; Windows uses bundled FFmpeg. Both offer MP3/M4A/AAC/OPUS/WAV/FLAC. Android video conversion remains unavailable. Outputs are staged and use fresh filenames; native conversion still needs runtime verification. |
 | Engine updates | Windows yt-dlp updates work; Android uses the bundled Dart YouTube library. |
-| Accessibility | Video player focus is stable across rebuilds, controls have labels, and seeking uses a keyboard/screen-reader slider. Player shortcuts apply when the player surface itself has focus. A complete native keyboard, screen-reader, contrast and text-scaling review remains. |
+| Accessibility | Automated widget checks cover labelled tap targets, 48 dp Android targets and WCAG AA text contrast on all five tabs in light/dark/AMOLED, at 2x text, plus the library (grid/list), mixtape shelf/detail and accent presets. Player focus is stable and seeking uses a keyboard/screen-reader slider. Native TalkBack/Narrator announcements and OS-level text scaling still need interactive verification. |
 | Release | Debug APK/EXE and Windows Release portable ZIP build. ZIP includes runtime hashes and build provenance; extracted app launch verified. Signing/AAB, MSIX/installer and engine redistribution materials remain. |
 
 ## Runtime verification pending
@@ -36,6 +41,8 @@ Build success does not imply native runtime verification.
 - Android: real share intents, lock-screen/Bluetooth audio, conversion formats,
   subtitle fetching, trimming, notification lifecycle and transport changes. No
   device is connected; the available emulator cannot boot in this environment.
+- Android/Windows: TalkBack/Narrator announcements and OS text-size overrides
+  on real devices. Automated widget checks cover the in-app guidelines only.
 - Windows: live clipboard/focus behavior, downloader integration and player
   flows remain pending. The media-control channel was verified against a real
   SMTC session (metadata, timeline, pause/play and seek); physical media keys

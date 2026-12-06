@@ -10,7 +10,9 @@ abstract final class CassettePalette {
   static const cream = Color(0xFFF6EBD0);
   static const brown = Color(0xFF4A2F1B);
   static const brownDeep = Color(0xFF2A1D12);
-  static const brownSoft = Color(0xFF7A5A3E);
+  // Slightly darker than the design's muted brown so 11px labels clear WCAG AA
+  // (4.63:1 on the beige canvas).
+  static const brownSoft = Color(0xFF78573B);
   static const coral = Color(0xFFD9482B);
   static const coralBright = Color(0xFFFF6B4A);
   static const mustard = Color(0xFFE3A92B);
@@ -146,12 +148,60 @@ class CassetteColors extends ThemeExtension<CassetteColors> {
     shadow: Color(0x99000000),
   );
 
-  /// Returns a copy with a user-picked accent. [accentBright] follows the
-  /// accent so hovers and highlights stay in the same family.
+  /// Minimum contrast for small text under WCAG AA.
+  static const double _minTextContrast = 4.5;
+
+  static double _contrast(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final lighter = la > lb ? la : lb;
+    final darker = la > lb ? lb : la;
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  static Color _bestOnAccent(Color background) {
+    final cream = _contrast(background, CassettePalette.creamWhite);
+    final brown = _contrast(background, CassettePalette.brownDeep);
+    return cream >= brown
+        ? CassettePalette.creamWhite
+        : CassettePalette.brownDeep;
+  }
+
+  /// The readable ink colour to place on a filled [background] swatch.
+  static Color inkOn(Color background) => _bestOnAccent(background);
+
+  /// Nudges an accent until one of the two ink colours reaches AA contrast.
+  /// Coral needs only a small deepening; mustard and teal keep their hue and
+  /// switch to dark ink instead.
+  static Color _accessibleAccent(Color color) {
+    if (_contrast(color, CassettePalette.creamWhite) >= _minTextContrast ||
+        _contrast(color, CassettePalette.brownDeep) >= _minTextContrast) {
+      return color;
+    }
+    final preferLightInk =
+        _contrast(color, CassettePalette.creamWhite) >=
+        _contrast(color, CassettePalette.brownDeep);
+    final target = preferLightInk ? Colors.black : Colors.white;
+    var adjusted = color;
+    for (var i = 0; i < 40; i++) {
+      adjusted = Color.lerp(adjusted, target, 0.08)!;
+      if (_contrast(adjusted, CassettePalette.creamWhite) >= _minTextContrast ||
+          _contrast(adjusted, CassettePalette.brownDeep) >= _minTextContrast) {
+        break;
+      }
+    }
+    return adjusted;
+  }
+
+  /// Returns a copy with a user-picked accent. The accent is adjusted only as
+  /// far as needed to keep filled controls readable, and [onAccent] picks the
+  /// ink that contrasts best. [accentBright] follows the same family.
   CassetteColors withAccent(Color color) {
+    final accent = _accessibleAccent(color);
     return copyWith(
-      accent: color,
-      accentBright: Color.lerp(color, CassettePalette.creamWhite, 0.22)!,
+      accent: accent,
+      accentBright: Color.lerp(accent, CassettePalette.creamWhite, 0.22)!,
+      onAccent: _bestOnAccent(accent),
     );
   }
 

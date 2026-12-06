@@ -141,3 +141,20 @@ re-encode compatible AAC rather than silently copying it. Failed conversions
 retain the source and report failure instead of claiming format conversion
 succeeded. These native FFmpeg paths still need device testing.
 
+## Accessibility pass
+
+Automated accessibility tests exercise the five app tabs in light, dark and
+AMOLED themes, at normal and 2x text, plus the populated library (grid and
+list), smart mixtapes, the mixtape shelf and detail screens, the create-mixtape
+dialog and every accent preset. They enforce labelled tap targets, Android's
+48 dp minimum and WCAG AA text contrast. The muted brown label colour was
+darkened to 4.63:1 on beige, accent fills now pick cream or deep brown ink by
+contrast, and the coral accent is deepened only as far as needed to keep pills
+readable. Several icon buttons and popup menus gained labels.
+
+These checks run on Flutter's semantics tree in a widget test, not on a device.
+TalkBack/Narrator phrasing and focus order, OS-level text-size overrides, and
+the players' full-screen layouts still need interactive verification. Large-text
+layout is only guaranteed for the audited surfaces; uncommon combinations such
+as long titles with 2x text remain untested.
+
