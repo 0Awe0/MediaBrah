@@ -1,0 +1,308 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart'
+    show AudioServiceRepeatMode, AudioServiceShuffleMode, MediaControl;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mediabrah/core/audio/audio_handler.dart';
+import 'package:mediabrah/core/audio/audio_provider.dart';
+import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/settings/player_preferences.dart';
+import 'package:mediabrah/features/player/music_player_screen.dart';
+
+class _NativePlayer extends Fake implements AudioPlayer {
+  final _sequenceEvents = StreamController<SequenceState>.broadcast(sync: true);
+  final _stateEvents = StreamController<PlayerState>.broadcast(sync: true);
+  int loads = 0;
+  List<IndexedAudioSource> _sources = [];
+  List<int> _shuffleIndices = [];
+
+  @override
+  bool playing = false;
+  @override
+  int? currentIndex;
+  @override
+  ProcessingState processingState = ProcessingState.idle;
+  @override
+  LoopMode loopMode = LoopMode.off;
+  @override
+  bool shuffleModeEnabled = false;
+  @override
+  Duration position = Duration.zero;
+  @override
+  Duration get bufferedPosition => position;
+  @override
+  Duration get duration => const Duration(minutes: 1);
+  @override
+  Stream<Duration> get positionStream => const Stream.empty();
+  @override
+  Stream<PlayerException> get errorStream => const Stream.empty();
+  @override
+  double get speed => 1;
+  @override
+  List<IndexedAudioSource> get sequence => _sources;
+  @override
+  List<int> get effectiveIndices => shuffleModeEnabled
+      ? _shuffleIndices
+      : _sources.indexed.map((e) => e.$1).toList();
+  @override
+  SequenceState get sequenceState => SequenceState(
+    sequence: _sources,
+    currentIndex: currentIndex,
+    shuffleIndices: _shuffleIndices,
+    shuffleModeEnabled: shuffleModeEnabled,
+    loopMode: loopMode,
+  );
+  @override
+  Stream<SequenceState> get sequenceStateStream => _sequenceEvents.stream;
+  @override
+  Stream<PlaybackEvent> get playbackEventStream => const Stream.empty();
+  @override
+  Stream<PlayerState> get playerStateStream => _stateEvents.stream;
+
+  void _publishState() =>
+      _stateEvents.add(PlayerState(playing, processingState));
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) async {
+    loads++;
+    _sources = audioSources.cast<IndexedAudioSource>();
+    currentIndex = initialIndex ?? 0;
+    position = initialPosition ?? Duration.zero;
+    processingState = ProcessingState.ready;
+    _sequenceEvents.add(sequenceState);
+    return const Duration(minutes: 1);
+  }
+
+  @override
+  Future<void> setLoopMode(LoopMode mode) async {
+    loopMode = mode;
+    _sequenceEvents.add(sequenceState);
+  }
+
+  @override
+  Future<void> setShuffleModeEnabled(bool enabled) async {
+    shuffleModeEnabled = enabled;
+    _sequenceEvents.add(sequenceState);
+  }
+
+  @override
+  Future<void> removeAudioSourceAt(int index) async {
+    _sources = [..._sources]..removeAt(index);
+    if (index < currentIndex!) currentIndex = currentIndex! - 1;
+    _sequenceEvents.add(sequenceState);
+  }
+
+  @override
+  Future<void> shuffle() async {
+    _shuffleIndices = [
+      currentIndex!,
+      for (var i = _sources.length - 1; i >= 0; i--)
+        if (i != currentIndex) i,
+    ];
+    _sequenceEvents.add(sequenceState);
+  }
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    this.position = position ?? Duration.zero;
+    currentIndex = index ?? currentIndex;
+    processingState = ProcessingState.ready;
+    _sequenceEvents.add(sequenceState);
+  }
+
+  @override
+  Future<void> play() async {
+    playing = true;
+    _publishState();
+  }
+
+  @override
+  Future<void> pause() async {
+    playing = false;
+    _publishState();
+  }
+
+  void advanceOnPlatform(int index) {
+    currentIndex = index;
+    _sequenceEvents.add(sequenceState);
+  }
+
+  void finishOnPlatform() {
+    processingState = ProcessingState.completed;
+    _publishState();
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _sequenceEvents.close();
+    await _stateEvents.close();
+  }
+}
+
+void main() {
+  final tapes = [
+    for (final name in ['One', 'Two', 'Three'])
+      MediaItem(
+        id: name,
+        title: name,
+        localPath: '',
+        sourceUrl: 'https://example.com/$name.mp3',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+      ),
+  ];
+
+  testWidgets(
+    'Shuffle all changes the song and closing the screen leaves the queue',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [audioHandlerProvider.overrideWithValue(handler)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  return TextButton(
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            MusicPlayerScreen(item: tapes.first, queue: tapes),
+                      ),
+                    ),
+                    child: const Text('Open player'),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+      expect(find.text('One'), findsOneWidget);
+      await tester.tap(find.byTooltip('Queue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Shuffle all'));
+      await tester.pumpAndSettle();
+      expect(find.text('Three'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicPlayerScreen), findsNothing);
+
+      unawaited(handler.skipToNext());
+      await tester.pump();
+      expect(handler.mediaItem.value?.title, 'Two');
+    },
+  );
+
+  test(
+    'the background handler loads the whole queue and follows native advances',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        tapes,
+        initial: tapes.first,
+        shuffle: false,
+        repeat: LoopMode.off,
+      );
+      await handler.play();
+      expect(player.sequence, hasLength(3));
+      expect(handler.queue.value.map((item) => item.title), [
+        'One',
+        'Two',
+        'Three',
+      ]);
+      expect(handler.mediaItem.value?.title, 'One');
+      expect(
+        handler.playbackState.value.controls,
+        contains(MediaControl.skipToNext),
+      );
+
+      player.advanceOnPlatform(1);
+      expect(handler.mediaItem.value?.title, 'Two');
+      expect(handler.playbackState.value.queueIndex, 1);
+      expect(player.playing, isTrue);
+      expect(player.loads, 1);
+
+      await handler.skipToNext();
+      expect(handler.mediaItem.value?.title, 'Three');
+      player.position = const Duration(minutes: 1);
+      player.finishOnPlatform();
+      await Future<void>.delayed(Duration.zero);
+      expect(player.playing, isFalse);
+      expect(player.position, Duration.zero);
+    },
+  );
+
+  test(
+    'shuffle all starts another song and media skips follow the shuffled order',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        tapes,
+        initial: tapes.first,
+        shuffle: false,
+        repeat: LoopMode.off,
+      );
+      await handler.shuffleAll();
+      expect(player.shuffleModeEnabled, isTrue);
+      expect(handler.mediaItem.value?.title, 'Three');
+      expect(
+        handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.all,
+      );
+      expect(PlayerPreferences().shuffle, isTrue);
+
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+      expect(player.loopMode, LoopMode.one);
+      await handler.skipToNext();
+      expect(handler.mediaItem.value?.title, 'Two');
+      await handler.skipToPrevious();
+      expect(handler.mediaItem.value?.title, 'Three');
+
+      await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await handler.skipToPrevious();
+      expect(handler.mediaItem.value?.title, 'Two');
+      expect(PlayerPreferences().shuffle, isFalse);
+    },
+  );
+
+  test(
+    'vault relock takes private upcoming tracks out of the native queue',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        tapes,
+        initial: tapes[1],
+        shuffle: false,
+        repeat: LoopMode.off,
+      );
+      await handler.hidePrivateTracks({'One', 'Two', 'Three'});
+      expect(handler.queue.value.single.title, 'Two');
+      expect(handler.mediaItem.value?.title, 'Two');
+      expect(handler.playbackState.value.queueIndex, 0);
+    },
+  );
+}

@@ -330,7 +330,9 @@ class _RecentlyPlayedSection extends ConsumerWidget {
               onTap: () {
                 SoundService.instance.click();
                 ref.read(libraryProvider.notifier).markPlayed(recent[i].id);
-                final queue = recent
+                final queue = ref
+                    .read(libraryProvider)
+                    .revealed
                     .where((entry) => entry.kind == MediaKind.audio)
                     .toList(growable: false);
                 Navigator.of(context, rootNavigator: true).push(

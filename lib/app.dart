@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/audio/audio_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/services/sound_service.dart';
 import 'core/theme/cassette_colors.dart';
@@ -44,6 +47,23 @@ class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
 
   @override
   Widget build(BuildContext context) {
+    final audio = ref.watch(audioHandlerProvider);
+    if (audio != null) {
+      ref.listen(libraryProvider.select((state) => state.vaultUnlocked), (
+        previous,
+        unlocked,
+      ) {
+        if (previous == true && !unlocked) {
+          final privateIds = {
+            for (final item in ref.read(libraryProvider).items)
+              if (item.isPrivate) item.id,
+          };
+          unawaited(
+            audio.hidePrivateTracks(privateIds).catchError((Object _) {}),
+          );
+        }
+      });
+    }
     final settings = ref.watch(themeSettingsProvider);
     SoundService.instance.setEnabled(settings.soundsEnabled);
     final router = ref.watch(appRouterProvider);
