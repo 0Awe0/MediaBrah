@@ -80,6 +80,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   InspectedLink get _inspected => widget.inspected;
+  bool get _isAndroidDirectVideo =>
+      Platform.isAndroid &&
+      _kind == DownloadKind.video &&
+      !_playlist &&
+      _inspected.link.source == MediaSource.direct;
 
   @override
   void dispose() {
@@ -91,14 +96,15 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   @override
   void initState() {
     super.initState();
+    _playlist = _inspected.startsAsPlaylist;
+    _entries = _inspected.metadata.entries;
+    final sources = _playlist ? _entries : [_inspected.metadata];
     final audioFirst =
         _inspected.link.isAudioSource ||
-        _inspected.metadata.videoFormats.isEmpty;
+        !sources.any((entry) => entry.formats.any((format) => format.hasVideo));
     _kind = audioFirst ? DownloadKind.audio : DownloadKind.video;
     _preset = audioFirst ? DownloadPreset.audioMp3 : DownloadPreset.videoBest;
     _bitrate = _preset.defaultBitrate;
-    _playlist = _inspected.startsAsPlaylist;
-    _entries = _inspected.metadata.entries;
     if (_entries.isNotEmpty) {
       _selectedEntries.addAll(
         List<int>.generate(_entries.length, (index) => index),
@@ -145,9 +151,19 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     if (value && _entries.isEmpty) _loadPlaylist();
   }
 
-  List<DownloadPreset> get _presets => _kind == DownloadKind.video
-      ? DownloadPreset.videoPresets
-      : DownloadPreset.audioPresets;
+  List<DownloadPreset> get _presets {
+    if (_kind == DownloadKind.audio) return DownloadPreset.audioPresets;
+    if (!Platform.isAndroid) return DownloadPreset.videoPresets;
+    if (_isAndroidDirectVideo) return const [DownloadPreset.videoBest];
+    return DownloadPreset.videoPresetsFor(
+      _playlist
+          ? _selectedEntries.map((index) => _entries[index])
+          : [_inspected.metadata],
+    );
+  }
+
+  DownloadPreset _availablePreset(List<DownloadPreset> presets) =>
+      presets.contains(_preset) ? _preset : presets.first;
 
   List<_SubtitleMode> get _subtitleModes => Platform.isAndroid
       ? const [_SubtitleMode.off, _SubtitleMode.srtEnglish, _SubtitleMode.all]
@@ -212,7 +228,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         ]);
       }
     }
-    if (_kind == DownloadKind.video) {
+    if (_kind == DownloadKind.video && !Platform.isAndroid) {
       extras.addAll([
         '--merge-output-format',
         _container.extension,
@@ -229,6 +245,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   void _queue() {
+    final preset = _availablePreset(_presets);
     final extras = _buildExtras();
     if (_trimEnabled) {
       final start = _trimStartController.text.trim();
@@ -278,7 +295,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
           queue.enqueue(
             url: urls[i],
             title: entry.title,
-            preset: _preset,
+            preset: preset,
             thumbnailUrl:
                 entry.thumbnailUrl ?? _inspected.metadata.thumbnailUrl,
             channel: entry.channelLabel,
@@ -303,7 +320,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     queue.enqueue(
       url: link.uri,
       title: _inspected.metadata.title,
-      preset: _preset,
+      preset: preset,
       thumbnailUrl: _inspected.metadata.thumbnailUrl,
       channel: _inspected.metadata.channelLabel,
       duration: _inspected.metadata.duration,
@@ -317,6 +334,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   Widget build(BuildContext context) {
     final c = context.cassette;
     final metadata = _inspected.metadata;
+    final presets = _presets;
+    final selectedPreset = _availablePreset(presets);
+    final qualityDescription = _isAndroidDirectVideo
+        ? 'Downloads the source file at its original quality.'
+        : selectedPreset.subtitle;
     final link = _inspected.link;
 
     return Align(
@@ -397,36 +419,42 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   spacing: CassetteSpace.sm,
                   runSpacing: CassetteSpace.sm,
                   children: [
-                    for (final preset in _presets)
+                    for (final preset in presets)
                       ChoiceChip(
-                        label: Text(preset.label),
-                        selected: _preset.id == preset.id,
+                        label: Text(
+                          _isAndroidDirectVideo ? 'Original' : preset.label,
+                        ),
+                        selected: preset == selectedPreset,
                         onSelected: (_) => _selectPreset(preset),
-                        tooltip: preset.subtitle,
+                        tooltip: _isAndroidDirectVideo
+                            ? qualityDescription
+                            : preset.subtitle,
                       ),
                   ],
                 ),
                 const SizedBox(height: CassetteSpace.sm),
                 Text(
-                  _preset.subtitle,
+                  qualityDescription,
                   style: CassetteTypography.monoStyle(
                     size: 10.5,
                     color: c.inkMuted,
                   ),
                 ),
-                if (Platform.isAndroid && _kind == DownloadKind.video)
+                if (Platform.isAndroid &&
+                    _kind == DownloadKind.video &&
+                    !_isAndroidDirectVideo)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      'Android saves the best muxed MP4 the source offers '
-                      '(usually ~360p).',
+                      'Android saves MP4 streams with audio included. '
+                      'Resolution choices are upper limits.',
                       style: CassetteTypography.monoStyle(
                         size: 9.5,
                         color: c.inkMuted,
                       ),
                     ),
                   ),
-                if (_kind == DownloadKind.video) ...[
+                if (_kind == DownloadKind.video && !Platform.isAndroid) ...[
                   const SizedBox(height: CassetteSpace.md),
                   Text(
                     'CONTAINER',

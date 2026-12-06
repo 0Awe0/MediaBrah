@@ -177,3 +177,14 @@ folders selected through Android's Storage Access Framework are still
 unsupported. Native install, download, playback, and card removal/reinsertion
 all need verification on a device with a physical SD card.
 
+## Android video quality
+
+For YouTube, Android offers preset resolutions available in MP4 streams with
+audio included, usually up to 360p. A selected resolution is an upper limit:
+if the source changes, the engine can use a lower resolution or fail if no
+eligible MP4 remains. Best prioritizes resolution; Smallest prioritizes file
+size when known. Direct video links keep the original file and quality.
+Higher-resolution streams that require a separate audio merge and video
+container conversion are still unavailable on Android. Real-source selection
+and playback still need Android device verification.
+

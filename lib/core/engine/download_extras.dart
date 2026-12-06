@@ -85,3 +85,12 @@ Duration? _parseTime(String raw) {
 }
 
 bool _isBlank(String value) => value.trim().isEmpty;
+
+/// The selector used by the Smallest video preset.
+const smallestVideoSelector = 'wv*+wa/w';
+
+final _videoHeightLimit = RegExp(r'\[height<=(\d+)\]');
+
+/// Reads the height cap from the selectors stored in download presets.
+int? videoHeightLimit(String selector) =>
+    int.tryParse(_videoHeightLimit.firstMatch(selector)?.group(1) ?? '');

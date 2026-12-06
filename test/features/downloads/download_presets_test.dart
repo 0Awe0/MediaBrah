@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:mediabrah/features/downloads/download_presets.dart';
 
 void main() {
@@ -16,6 +17,52 @@ void main() {
     expect(labels, containsAll(['144p', '360p', '480p', '720p', '1080p']));
     expect(labels, containsAll(['1440p', '4K', 'Smallest']));
     expect(DownloadPreset.videoPresets.every((p) => !p.isAudio), isTrue);
+  });
+
+  test('video choices offer resolutions shared by the selected entries', () {
+    MediaMetadata source(List<int> heights) => MediaMetadata(
+      id: 'source',
+      title: 'Tape',
+      formats: [
+        for (final height in heights)
+          MediaFormat(
+            formatId: '$height',
+            ext: 'mp4',
+            videoCodec: 'avc1',
+            height: height,
+          ),
+      ],
+    );
+
+    expect(
+      DownloadPreset.videoPresetsFor([
+        source([144, 360, 360]),
+      ]),
+      [
+        DownloadPreset.videoBest,
+        DownloadPreset.video360,
+        DownloadPreset.video144,
+        DownloadPreset.videoSmallest,
+      ],
+    );
+    expect(
+      DownloadPreset.videoPresetsFor([
+        source([144, 360]),
+        source([360, 480]),
+      ]),
+      [
+        DownloadPreset.videoBest,
+        DownloadPreset.video360,
+        DownloadPreset.videoSmallest,
+      ],
+    );
+    expect(
+      DownloadPreset.videoPresetsFor([
+        source([360]),
+        source([]),
+      ]),
+      [DownloadPreset.videoBest, DownloadPreset.videoSmallest],
+    );
   });
 
   test('audio presets cover the requested formats and bitrates', () {

@@ -19,7 +19,7 @@ Build success does not imply native runtime verification.
 
 | Area | Status and follow-up |
 | --- | --- |
-| Download qualities | Presets exist; choices are not fully source-aware. Android video remains muxed MP4, usually around 360p. |
+| Download qualities | Android YouTube downloads offer the preset resolutions found in downloadable MP4 streams with audio, and honor Best, Smallest and resolution limits. Playlist resolution choices reflect the selected entries. Android still cannot merge separate video and audio streams for higher qualities. Windows presets are not yet source-aware. |
 | Playlists from links | Playlist-only and video-plus-playlist links support entry selection and individual tasks. Empty/failed lookups expose retry; entries without usable links are rejected instead of silently queuing a whole playlist. |
 | Audio downloads | Android fallback downloads video then extracts audio, using extra data. Native conversion still needs device testing. |
 | Subtitles and trim | Windows supports embedding/SRT sidecars; Android fetches YouTube SRT sidecars and trims downloaded files with FFmpeg Kit. Android embedding is not implemented. Stream-copy cuts are keyframe-limited; subtitle timing may be approximate. Native fetching/trimming still needs device testing. |
