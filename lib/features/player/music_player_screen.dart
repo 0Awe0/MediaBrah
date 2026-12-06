@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
+import '../../core/lyrics/track_lyrics.dart';
 import '../../core/player/deck_playback.dart';
 import '../../core/player/playback_order.dart';
 import '../../core/services/mini_player_window.dart';
@@ -509,52 +510,106 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   void _showLyrics() {
-    final path = LrcParser.companionPath(_item.localPath);
-    List<LrcLine> lines = const <LrcLine>[];
-    if (path != null) {
-      final file = File(path);
-      if (file.existsSync()) {
-        lines = LrcParser.parse(file.readAsStringSync());
-      }
-    }
+    final item = _item;
+    var lyrics = TrackLyrics.read(item);
+    var searched = false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (context) {
-        final c = context.cassette;
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => FutureBuilder<String?>(
+          future: lyrics,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    heightFactor: 1,
+                    child: CircularProgressIndicator(),
+                  ),
+                ),
+              );
+            }
+            final text = snapshot.data;
+            if (text != null) return _lyricsView(text, item.id);
+            final canSearch = TrackLyrics.lookupUri(item) != null;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(switch ((snapshot.hasError, searched, canSearch)) {
+                      (true, _, _) => 'Could not reach LRCLIB. Try again.',
+                      (_, true, _) =>
+                        'LRCLIB has no matching lyrics for this track.',
+                      (_, _, false) => 'No lyrics saved. Add a matching .lrc file beside the audio, or use a track with a title and artist.',
+                      _ => 'No lyrics saved for this track.',
+                    }),
+                    if (canSearch)
+                      TextButton(
+                        onPressed: () => refresh(() {
+                          searched = true;
+                          lyrics = _findLyrics(item);
+                        }),
+                        child: const Text('Find on LRCLIB'),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _findLyrics(MediaItem item) async {
+    final text = await TrackLyrics.find(item);
+    if (text != null) {
+      try {
+        await TrackLyrics.save(item, text);
+      } on FileSystemException {
+        // Lyrics can still be displayed for a read-only media folder.
+      }
+    }
+    return text;
+  }
+
+  Widget _lyricsView(String text, String itemId) {
+    final lines = LrcParser.parse(text);
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      builder: (context, controller) {
         if (lines.isEmpty) {
-          return Padding(
+          return ListView(
+            controller: controller,
             padding: const EdgeInsets.all(24),
-            child: Text(
-              'No lyrics found. Drop a .lrc file next to the audio.',
-              style: TextStyle(color: c.inkMuted),
-            ),
+            children: [SelectableText(text)],
           );
         }
+        final c = context.cassette;
         return StreamBuilder<Duration>(
           stream: _player.positionStream,
-          builder: (context, snap) {
-            final pos = snap.data ?? Duration.zero;
-            var currentIndex = 0;
-            for (var i = 0; i < lines.length; i++) {
-              if (lines[i].time <= pos) currentIndex = i;
-            }
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.6,
-              builder: (context, controller) => ListView.builder(
-                controller: controller,
-                itemCount: lines.length,
-                itemBuilder: (context, i) => ListTile(
-                  title: Text(
-                    lines[i].text,
-                    style: TextStyle(
-                      fontWeight: i == currentIndex
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      color: i == currentIndex ? c.accent : c.ink,
-                    ),
-                  ),
+          initialData: _player.position,
+          builder: (context, snapshot) {
+            final current = _item.id == itemId
+                ? lines.lastIndexWhere(
+                    (line) => line.time <= snapshot.requireData,
+                  )
+                : -1;
+            return ListView.builder(
+              controller: controller,
+              itemCount: lines.length,
+              itemBuilder: (context, i) => ListTile(
+                title: Text(
+                  lines[i].text,
+                  style: i == current
+                      ? TextStyle(fontWeight: FontWeight.bold, color: c.accent)
+                      : null,
                 ),
               ),
             );

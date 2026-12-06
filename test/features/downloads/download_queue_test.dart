@@ -119,6 +119,7 @@ void main() {
         title: 'Running tape',
         preset: DownloadPreset.audioOpus,
         extraArguments: ['--audio-quality', '128K'],
+        fetchLyrics: true,
       );
       await settle();
       queue.enqueue(
@@ -141,6 +142,7 @@ void main() {
       expect(nextEngine.jobs, isEmpty);
       expect(restored.first.preset, DownloadPreset.audioOpus);
       expect(restored.first.extraArguments, ['--audio-quality', '128K']);
+      expect(restored.first.fetchLyrics, isTrue);
       second.read(downloadQueueProvider.notifier).resume(restored.first.id);
       await settle();
       expect(nextEngine.jobs, hasLength(1));

@@ -82,6 +82,15 @@ class DownloadPreset {
     extraArguments: _videoExtras,
   );
 
+  static const DownloadPreset video4320 = DownloadPreset(
+    id: 'video.4320',
+    label: '8K',
+    subtitle: '4320p, very large file',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=4320]+ba/b[height<=4320]',
+    extraArguments: _videoExtras,
+  );
+
   static const DownloadPreset video1440 = DownloadPreset(
     id: 'video.1440',
     label: '1440p',
@@ -133,6 +142,15 @@ class DownloadPreset {
     subtitle: 'Tiny file for slow links',
     kind: DownloadKind.video,
     formatSelector: 'bv*[height<=144]+ba/b[height<=144]',
+    extraArguments: _videoExtras,
+  );
+
+  static const DownloadPreset video240 = DownloadPreset(
+    id: 'video.240',
+    label: '240p',
+    subtitle: 'Low resolution, saves data',
+    kind: DownloadKind.video,
+    formatSelector: 'bv*[height<=240]+ba/b[height<=240]',
     extraArguments: _videoExtras,
   );
 
@@ -232,33 +250,18 @@ class DownloadPreset {
     extraArguments: ['--embed-metadata', '--embed-thumbnail'],
   );
 
-  static const List<DownloadPreset> all = [
-    videoBest,
-    video2160,
-    video1440,
-    video1080,
-    video720,
-    video480,
-    video360,
-    video144,
-    videoSmallest,
-    audioMp3,
-    audioM4a,
-    audioAac,
-    audioOpus,
-    audioWav,
-    audioFlac,
-    audioOriginal,
-  ];
+  static const List<DownloadPreset> all = [...videoPresets, ...audioPresets];
 
   static const List<DownloadPreset> videoPresets = [
     videoBest,
+    video4320,
     video2160,
     video1440,
     video1080,
     video720,
     video480,
     video360,
+    video240,
     video144,
     videoSmallest,
   ];

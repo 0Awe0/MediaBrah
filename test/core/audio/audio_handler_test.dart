@@ -186,6 +186,7 @@ void main() {
                 artist: 'Track Artist',
                 album: 'The Album',
                 year: 2024,
+                lyrics: '[00:05.00]First line\n[00:20.00]Second line',
               )
             : null,
         localPath: '',
@@ -387,6 +388,14 @@ void main() {
       expect(find.text('Album: The Album', findRichText: true), findsOneWidget);
       expect(find.text('Year: 2024', findRichText: true), findsOneWidget);
       await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Lyrics'));
+      await tester.pumpAndSettle();
+      expect(find.text('First line'), findsOneWidget);
+      final sungLine = tester.widget<Text>(find.text('Second line'));
+      expect(sungLine.style?.fontWeight, FontWeight.bold);
+      Navigator.of(tester.element(find.text('Second line'))).pop();
       await tester.pumpAndSettle();
 
       tester.view.physicalSize = const Size(320, 560);

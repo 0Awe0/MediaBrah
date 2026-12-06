@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+
 /// Parses a simple .lrc file into timestamped lines.
 class LrcLine {
   const LrcLine({required this.time, required this.text});
@@ -37,8 +39,8 @@ class LrcParser {
 
   /// Finds the .lrc file next to an audio file, if present.
   static String? companionPath(String audioPath) {
-    final dot = audioPath.lastIndexOf('.');
-    if (dot < 0) return null;
-    return '${audioPath.substring(0, dot)}.lrc';
+    final extension = p.extension(audioPath);
+    if (extension.isEmpty || extension.toLowerCase() == '.lrc') return null;
+    return '${p.withoutExtension(audioPath)}.lrc';
   }
 }

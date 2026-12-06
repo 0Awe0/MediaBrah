@@ -125,7 +125,7 @@ class AndroidDownloadEngine implements DownloadEngine {
                     audioCodec: audioFormat.audioCodec,
                     audioBitrate: audioFormat.bitrate.bitsPerSecond.toDouble(),
                   ),
-                ..._muxedStreams(manifest).map(_muxedFormat),
+                ..._videoChoices(manifest).map(_videoFormat),
               ],
               entries: const [],
             ),
@@ -147,7 +147,7 @@ class AndroidDownloadEngine implements DownloadEngine {
         final video = await _yt.videos.get(videoId);
         final manifest = await _yt.videos.streamsClient.getManifest(videoId);
         final audioFormats = _audioStreams(manifest);
-        final videoFormats = _muxedStreams(manifest);
+        final videoFormats = _videoChoices(manifest);
 
         return MediaMetadata(
           id: videoId,
@@ -168,7 +168,7 @@ class AndroidDownloadEngine implements DownloadEngine {
                 audioBitrate: f.bitrate.bitsPerSecond.toDouble(),
               ),
             ),
-            ...videoFormats.map(_muxedFormat),
+            ...videoFormats.map(_videoFormat),
           ],
           entries: const [],
         );
@@ -253,43 +253,102 @@ List<AudioOnlyStreamInfo> _audioStreams(StreamManifest manifest) {
     );
 }
 
-// Android downloads video as an MP4 stream that already contains audio.
 Iterable<MuxedStreamInfo> _muxedStreams(StreamManifest manifest) =>
     manifest.muxed.where((stream) => stream.container == StreamContainer.mp4);
 
-int _resolution(MuxedStreamInfo stream) =>
+int _resolution(VideoStreamInfo stream) =>
     math.min(stream.videoResolution.width, stream.videoResolution.height);
 
-MediaFormat _muxedFormat(MuxedStreamInfo stream) => MediaFormat(
-  formatId: 'video_${stream.tag}',
-  ext: 'mp4',
-  height: _resolution(stream),
-  fps: stream.framerate.framesPerSecond.toDouble(),
-  videoCodec: stream.videoCodec,
-  audioCodec: stream.audioCodec,
-  bitrate: stream.bitrate.bitsPerSecond / 1000,
-);
+typedef AndroidVideoChoice = ({
+  VideoStreamInfo video,
+  AudioOnlyStreamInfo? audio,
+});
+
+Iterable<AndroidVideoChoice> _videoChoices(StreamManifest manifest) sync* {
+  for (final video in _muxedStreams(manifest)) {
+    yield (video: video, audio: null);
+  }
+  final audioChoices = _audioStreams(manifest)
+      .where(
+        (stream) =>
+            stream.container == StreamContainer.mp4 &&
+            (stream.audioCodec == 'aac' ||
+                stream.audioCodec.toLowerCase().startsWith('mp4a')),
+      )
+      .toList();
+  final audio =
+      audioChoices
+          .where((stream) => stream.audioTrack?.audioIsDefault == true)
+          .firstOrNull ??
+      audioChoices.firstOrNull;
+  if (audio == null) return;
+  for (final video in manifest.videoOnly) {
+    if (video.container == StreamContainer.mp4) {
+      yield (video: video, audio: audio);
+    }
+  }
+}
+
+MediaFormat _videoFormat(AndroidVideoChoice choice) {
+  final stream = choice.video;
+  return MediaFormat(
+    formatId: 'video_${stream.tag}',
+    ext: 'mp4',
+    height: _resolution(stream),
+    fps: stream.framerate.framesPerSecond.toDouble(),
+    videoCodec: stream.videoCodec,
+    audioCodec:
+        choice.audio?.audioCodec ??
+        (stream is MuxedStreamInfo ? stream.audioCodec : null),
+    bitrate: stream.bitrate.bitsPerSecond / 1000,
+  );
+}
+
+int _choiceSize(AndroidVideoChoice choice) {
+  final video = choice.video.size.totalBytes;
+  final audio = choice.audio?.size.totalBytes;
+  return video <= 0 || (audio != null && audio <= 0) ? 0 : video + (audio ?? 0);
+}
+
+int _choiceBitrate(AndroidVideoChoice choice) =>
+    choice.video.bitrate.bitsPerSecond +
+    (choice.audio?.bitrate.bitsPerSecond ?? 0);
 
 /// Applies the existing preset selector to Android's downloadable MP4s.
 /// Resolution presets cap the result even if a refreshed manifest changes.
-MuxedStreamInfo? selectAndroidVideoStream(
+AndroidVideoChoice? selectAndroidVideoStream(
   StreamManifest manifest,
   String selector,
 ) {
-  final streams = _muxedStreams(manifest);
-  if (selector == smallestVideoSelector) return _smallestMuxedStream(streams);
-
+  final smallest = selector == smallestVideoSelector;
   final heightLimit = videoHeightLimit(selector);
   final candidates =
-      streams.where((stream) {
-        final resolution = _resolution(stream);
+      _videoChoices(manifest).where((choice) {
+        final resolution = _resolution(choice.video);
         return heightLimit == null ||
             (resolution > 0 && resolution <= heightLimit);
       }).toList()..sort((a, b) {
-        final resolution = _resolution(b).compareTo(_resolution(a));
-        return resolution != 0
-            ? resolution
-            : b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond);
+        if (smallest) {
+          final aSize = _choiceSize(a);
+          final bSize = _choiceSize(b);
+          if (aSize == 0 && bSize > 0) return 1;
+          if (bSize == 0 && aSize > 0) return -1;
+          return aSize != bSize
+              ? aSize.compareTo(bSize)
+              : _choiceBitrate(a).compareTo(_choiceBitrate(b));
+        }
+        final resolution = _resolution(b.video).compareTo(_resolution(a.video));
+        if (resolution != 0) return resolution;
+        // Prefer AVC for device compatibility when the same resolution exists.
+        final avcA = a.video.videoCodec.startsWith('avc');
+        final avcB = b.video.videoCodec.startsWith('avc');
+        if (avcA != avcB) return avcA ? -1 : 1;
+        if ((a.audio == null) != (b.audio == null)) {
+          return a.audio == null ? -1 : 1;
+        }
+        return b.video.bitrate.bitsPerSecond.compareTo(
+          a.video.bitrate.bitsPerSecond,
+        );
       });
   return candidates.firstOrNull;
 }
@@ -469,6 +528,7 @@ Future<String> _finalizeAudio({
 
 /// YouTube download session using youtube_explode_dart.
 class _AndroidYouTubeSession implements DownloadSession {
+  static final _publishingPaths = <String>{};
   _AndroidYouTubeSession(this.job, this.yt) {
     _controller = StreamController<DownloadProgress>.broadcast();
     _done = _download();
@@ -620,19 +680,32 @@ class _AndroidYouTubeSession implements DownloadSession {
     final isAudio = _isAudioJob(job);
     final requestedFormat = _requestedAudioFormat(job);
     final requestedBitrate = _requestedAudioBitrate(job);
+    final videoChoice = isAudio
+        ? null
+        : selectAndroidVideoStream(manifest, job.formatSelector);
     final StreamInfo? selected = muxedAudio
         ? _smallestMuxedStream(_muxedStreams(manifest))
         : isAudio
         ? _bestAudioStream(manifest, preferMp4: requestedFormat == 'm4a')
-        : selectAndroidVideoStream(manifest, job.formatSelector);
+        : videoChoice?.video;
     if (selected == null) {
       final heightLimit = videoHeightLimit(job.formatSelector);
       return DownloadResult(
         exitCode: 1,
         error: !isAudio && heightLimit != null
-            ? 'No MP4 stream is available at ${heightLimit}p or lower. '
+            ? 'No video with sound is available at ${heightLimit}p or lower. '
                   'Inspect the link again and choose another quality.'
             : 'No suitable stream found',
+      );
+    }
+
+    final separateAudio = videoChoice?.audio;
+    if (separateAudio != null) {
+      return _downloadAdaptiveVideo(
+        videoId,
+        video.title,
+        selected,
+        separateAudio,
       );
     }
 
@@ -653,15 +726,6 @@ class _AndroidYouTubeSession implements DownloadSession {
           );
     await Directory(p.dirname(filePath)).create(recursive: true);
 
-    // Use the library's stream client: it adds YouTube's required headers,
-    // sends Range requests, and refreshes an expired manifest on 403. Raw
-    // HttpClient requests were rejected by YouTube.
-    final totalBytes = selected.size.totalBytes > 0
-        ? selected.size.totalBytes
-        : null;
-    final file = File(filePath);
-    final sink = file.openWrite();
-    var downloadedBytes = 0;
     _emit(
       DownloadProgress(
         stage: DownloadStage.starting,
@@ -672,62 +736,15 @@ class _AndroidYouTubeSession implements DownloadSession {
       ),
     );
 
-    try {
-      await for (final chunk
-          in yt.videos.streamsClient
-              .get(selected)
-              .timeout(
-                const Duration(seconds: 30),
-                onTimeout: (sink) {
-                  // The library can refresh a rejected URL indefinitely. Closing its
-                  // sockets stops that loop before retrying with another API client.
-                  yt.close();
-                  sink.addError(
-                    TimeoutException(
-                      'YouTube stopped sending audio/video data.',
-                    ),
-                  );
-                  sink.close();
-                },
-              )) {
-        if (_stopped) break;
-        downloadedBytes += chunk.length;
-        sink.add(chunk);
-        _emit(
-          DownloadProgress(
-            stage: DownloadStage.downloading,
-            message: muxedAudio ? 'Audio fallback · extra data' : null,
-            fraction: totalBytes == null
-                ? null
-                : (downloadedBytes / totalBytes).clamp(0, 1),
-            downloadedBytes: downloadedBytes,
-            totalBytes: totalBytes,
-            filePath: filePath,
-          ),
-        );
-      }
-    } catch (_) {
-      await sink.close();
-      if (await file.exists()) await file.delete();
-      rethrow;
-    } finally {
-      await sink.close();
-    }
-
-    if (_stopped) {
-      try {
-        await file.delete();
-      } catch (_) {}
-      return const DownloadResult(exitCode: 0, stopped: true);
-    }
-
-    if (downloadedBytes == 0 ||
-        (totalBytes != null && downloadedBytes < totalBytes)) {
-      await file.delete();
-      throw const HttpException(
-        'YouTube ended the stream before the download finished.',
-      );
-    }
+    final totalBytes = selected.size.totalBytes;
+    final downloadedBytes = await _downloadStream(
+      selected,
+      filePath,
+      totalBytes: totalBytes,
+      progressPath: filePath,
+      message: muxedAudio ? 'Audio fallback · extra data' : null,
+    );
+    if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
 
     var finalPath = filePath;
     if (isAudio) {
@@ -737,7 +754,7 @@ class _AndroidYouTubeSession implements DownloadSession {
           message: muxedAudio ? 'Extracting audio from fallback video…' : null,
           fraction: 1,
           downloadedBytes: downloadedBytes,
-          totalBytes: totalBytes ?? downloadedBytes,
+          totalBytes: totalBytes > 0 ? totalBytes : downloadedBytes,
           filePath: filePath,
         ),
       );
@@ -752,33 +769,11 @@ class _AndroidYouTubeSession implements DownloadSession {
           onSession: (id) => _extractionSessionId = id,
         );
         if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
-        final directory = _baseDirectory(job.outputTemplate);
-        await Directory(directory).create(recursive: true);
-        final name = _safeFileName(
-          video.title,
-          p.extension(extracted).substring(1),
-        );
-        var target = p.join(directory, name);
-        var suffix = 1;
-        while (await File(target).exists()) {
-          target = p.join(
-            directory,
-            '${p.basenameWithoutExtension(name)} (${suffix++})${p.extension(name)}',
-          );
+        final published = await _publishDownload(extracted, video.title);
+        if (published == null) {
+          return const DownloadResult(exitCode: 0, stopped: true);
         }
-        final staging = File(
-          '$target.${DateTime.now().microsecondsSinceEpoch}.part',
-        );
-        try {
-          await File(extracted).copy(staging.path);
-          if (_stopped) {
-            return const DownloadResult(exitCode: 0, stopped: true);
-          }
-          await staging.rename(target);
-        } finally {
-          if (await staging.exists()) await staging.delete();
-        }
-        finalPath = target;
+        finalPath = published;
       } else {
         finalPath = await _finalizeAudio(
           filePath: filePath,
@@ -801,8 +796,161 @@ class _AndroidYouTubeSession implements DownloadSession {
         error: 'Trimming failed. The tape was not saved.',
       );
     }
-    finalPath = trimmed;
+    return _finish(videoId, trimmed);
+  }
 
+  Future<DownloadResult> _downloadAdaptiveVideo(
+    String videoId,
+    String title,
+    StreamInfo video,
+    StreamInfo audio,
+  ) async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-video-');
+    try {
+      final videoPath = p.join(temp.path, 'video.mp4');
+      final audioPath = p.join(temp.path, 'audio.m4a');
+      final output = p.join(temp.path, 'combined.mp4');
+      final videoSize = video.size.totalBytes;
+      final audioSize = audio.size.totalBytes;
+      final total = videoSize > 0 && audioSize > 0 ? videoSize + audioSize : 0;
+      final received = await _downloadStream(
+        video,
+        videoPath,
+        totalBytes: total,
+        message: 'Downloading video…',
+      );
+      if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+      await _downloadStream(
+        audio,
+        audioPath,
+        totalBytes: total,
+        offset: received,
+        message: 'Downloading sound…',
+      );
+      if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+      _emit(
+        const DownloadProgress(
+          stage: DownloadStage.processing,
+          fraction: 1,
+          message: 'Combining video and sound…',
+        ),
+      );
+      await MobileFfmpeg.mergeVideo(
+        videoPath,
+        audioPath,
+        output,
+        isStopped: () => _stopped,
+        onSession: (id) => _extractionSessionId = id,
+      );
+      if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+      await File(videoPath).delete();
+      await File(audioPath).delete();
+      final trimmed = await _applyClip(output);
+      if (trimmed == null) {
+        return const DownloadResult(
+          exitCode: 1,
+          error: 'Trimming failed. The tape was not saved.',
+        );
+      }
+      final path = await _publishDownload(trimmed, title);
+      if (path == null) return const DownloadResult(exitCode: 0, stopped: true);
+      return await _finish(videoId, path);
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }
+
+  Future<String?> _publishDownload(String source, String title) async {
+    final directory = _baseDirectory(job.outputTemplate);
+    final destination = await Directory(directory).create(recursive: true);
+    final name = _safeFileName(title, p.extension(source).substring(1));
+    final temp = await destination.createTemp('.mediabrah-publish-');
+    try {
+      final staging = await File(source).copy(p.join(temp.path, 'media.part'));
+      if (_stopped) return null;
+      var target = p.join(directory, name);
+      var suffix = 1;
+      while (_publishingPaths.contains(target) || File(target).existsSync()) {
+        target = p.join(
+          directory,
+          '${p.basenameWithoutExtension(name)} (${suffix++})${p.extension(name)}',
+        );
+      }
+      _publishingPaths.add(target);
+      try {
+        await staging.rename(target);
+        return target;
+      } finally {
+        _publishingPaths.remove(target);
+      }
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }
+
+  Future<int> _downloadStream(
+    StreamInfo stream,
+    String path, {
+    required int totalBytes,
+    int offset = 0,
+    String? progressPath,
+    String? message,
+  }) async {
+    final file = File(path);
+    final sink = file.openWrite();
+    var received = 0;
+    var complete = false;
+    try {
+      // The stream client supplies the required headers and range requests.
+      final data = yt.videos.streamsClient
+          .get(stream)
+          .timeout(
+            const Duration(seconds: 30),
+            onTimeout: (sink) {
+              yt.close();
+              sink.addError(
+                TimeoutException('YouTube stopped sending audio/video data.'),
+              );
+              sink.close();
+            },
+          );
+      await sink.addStream(
+        data.takeWhile((_) => !_stopped).map((chunk) {
+          received += chunk.length;
+          final bytes = offset + received;
+          _emit(
+            DownloadProgress(
+              stage: DownloadStage.downloading,
+              message: message,
+              fraction: totalBytes > 0
+                  ? (bytes / totalBytes).clamp(0, 1)
+                  : null,
+              downloadedBytes: bytes,
+              totalBytes: totalBytes > 0 ? totalBytes : null,
+              filePath: progressPath,
+            ),
+          );
+          return chunk;
+        }),
+      );
+      await sink.flush();
+      if (!_stopped && (received == 0 || received < stream.size.totalBytes)) {
+        throw const HttpException(
+          'YouTube ended the stream before the download finished.',
+        );
+      }
+      complete = !_stopped;
+      return received;
+    } finally {
+      try {
+        await sink.close();
+      } finally {
+        if (!complete && await file.exists()) await file.delete();
+      }
+    }
+  }
+
+  Future<DownloadResult> _finish(String videoId, String finalPath) async {
     if (_stopped) {
       return const DownloadResult(exitCode: 0, stopped: true);
     }

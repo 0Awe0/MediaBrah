@@ -45,18 +45,76 @@ void main() {
     );
     final manifest = StreamManifest([small, large, portrait, webm]);
 
-    expect(selectAndroidVideoStream(manifest, 'bv*+ba/b'), same(portrait));
     expect(
-      selectAndroidVideoStream(manifest, smallestVideoSelector),
+      selectAndroidVideoStream(manifest, 'bv*+ba/b')?.video,
+      same(portrait),
+    );
+    expect(
+      selectAndroidVideoStream(manifest, smallestVideoSelector)?.video,
       same(small),
     );
     expect(
-      selectAndroidVideoStream(manifest, 'b[height<=360]/b'),
+      selectAndroidVideoStream(manifest, 'b[height<=360]/b')?.video,
       same(portrait),
     );
-    expect(selectAndroidVideoStream(manifest, 'b[height<=240]/b'), same(small));
+    expect(
+      selectAndroidVideoStream(manifest, 'b[height<=240]/b')?.video,
+      same(small),
+    );
     expect(selectAndroidVideoStream(manifest, 'b[height<=144]/b'), isNull);
     expect(selectAndroidVideoStream(StreamManifest([webm]), 'b'), isNull);
+  });
+
+  test('HD and 4K are eligible only when Android can also save sound', () {
+    VideoOnlyStreamInfo videoOnly(int height, int width) =>
+        VideoOnlyStreamInfo.fromJson({
+          'videoId': {'value': 'abcdefghijk'},
+          'tag': height,
+          'url': 'https://example.com/video',
+          'container': {'name': 'mp4'},
+          'size': {'totalBytes': height},
+          'bitrate': {'bitsPerSecond': 2000},
+          'videoCodec': 'avc1',
+          'qualityLabel': '${height}p',
+          'videoQuality': 'unknown',
+          'videoResolution': {'width': width, 'height': height},
+          'framerate': {'framesPerSecond': 30},
+          'codec': 'video/mp4',
+          'fragments': [],
+        });
+    final hd = videoOnly(1080, 1920);
+    final uhd = videoOnly(2160, 3840);
+    final muxed = _stream(width: 640, height: 360, bytes: 1150, bitrate: 1000);
+    final aac = AudioOnlyStreamInfo.fromJson({
+      'videoId': {'value': 'abcdefghijk'},
+      'tag': 140,
+      'url': 'https://example.com/audio',
+      'container': {'name': 'mp4'},
+      'size': {'totalBytes': 200},
+      'bitrate': {'bitsPerSecond': 128},
+      'audioCodec': 'mp4a.40.2',
+      'qualityLabel': 'medium',
+      'codec': 'audio/mp4',
+      'fragments': [],
+    });
+    final manifest = StreamManifest([muxed, hd, uhd, aac]);
+    expect(selectAndroidVideoStream(manifest, 'bv*+ba/b'), (
+      video: uhd,
+      audio: aac,
+    ));
+    expect(selectAndroidVideoStream(manifest, 'b[height<=1080]'), (
+      video: hd,
+      audio: aac,
+    ));
+    expect(
+      selectAndroidVideoStream(manifest, smallestVideoSelector)?.video,
+      same(muxed),
+    );
+    expect(
+      selectAndroidVideoStream(StreamManifest([muxed, hd]), 'b')?.video,
+      same(muxed),
+    );
+    expect(selectAndroidVideoStream(StreamManifest([hd, uhd]), 'b'), isNull);
   });
 
   test(

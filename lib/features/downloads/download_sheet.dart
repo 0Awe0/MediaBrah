@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/links/media_link.dart';
 import '../../core/engine/download_extras.dart';
 import '../../core/engine/media_metadata.dart';
+import '../../core/settings/ui_preferences.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
@@ -65,6 +66,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   late bool _playlist;
   _SubtitleMode _subtitleMode = _SubtitleMode.off;
   bool _trimEnabled = false;
+  late bool _fetchLyrics;
   _VideoContainer _container = _VideoContainer.mp4;
   int? _bitrate;
   final Set<int> _selectedEntries = <int>{};
@@ -96,6 +98,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   @override
   void initState() {
     super.initState();
+    _fetchLyrics = UiPreferences().read('downloadLyrics')['enabled'] == true;
     _playlist = _inspected.startsAsPlaylist;
     _entries = _inspected.metadata.entries;
     final sources = _playlist ? _entries : [_inspected.metadata];
@@ -166,7 +169,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
 
   String _videoQualityHint(List<DownloadPreset> presets) {
     if (Platform.isAndroid) {
-      return 'Android saves MP4 streams with audio included. '
+      return 'Android saves MP4 and combines separate video and audio when needed. '
           'Resolution choices are upper limits.';
     }
     if (presets.length > 2) return 'Resolution choices are upper limits.';
@@ -311,6 +314,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
             channel: entry.channelLabel,
             duration: entry.duration,
             extraArguments: extras,
+            fetchLyrics:
+                _kind == DownloadKind.audio && _fetchLyrics && !_trimEnabled,
           );
         }
         Navigator.of(context).pop(true);
@@ -336,6 +341,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       duration: _inspected.metadata.duration,
       playlist: _playlist,
       extraArguments: extras,
+      fetchLyrics: _kind == DownloadKind.audio && _fetchLyrics && !_trimEnabled,
     );
     Navigator.of(context).pop(true);
   }
@@ -518,6 +524,23 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   ),
                 ),
                 const SizedBox(height: CassetteSpace.sm),
+                if (_kind == DownloadKind.audio)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _fetchLyrics && !_trimEnabled,
+                    onChanged: _trimEnabled
+                        ? null
+                        : (value) {
+                            setState(() => _fetchLyrics = value);
+                            UiPreferences().write('downloadLyrics', {
+                              'enabled': value,
+                            });
+                          },
+                    title: const Text('Find song lyrics'),
+                    subtitle: Text(
+                      _trimEnabled ? 'Available for full tracks only.' : 'Send song details to LRCLIB and save matching lyrics for offline use.',
+                    ),
+                  ),
                 Text(
                   'Subtitles',
                   style: Theme.of(context).textTheme.titleSmall,

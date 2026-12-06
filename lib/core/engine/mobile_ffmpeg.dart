@@ -13,6 +13,61 @@ import 'package:path/path.dart' as p;
 /// the Android downloader produce real MP3 files (and embed tags) instead of
 /// only saving the raw M4A/WebM stream.
 abstract final class MobileFfmpeg {
+  static Future<void> mergeVideo(
+    String video,
+    String audio,
+    String output, {
+    required bool Function() isStopped,
+    required void Function(int?) onSession,
+  }) async {
+    if (isStopped()) return;
+    final completed = Completer<bool>();
+    final session = await FFmpegKit.executeWithArgumentsAsync(
+      mergeArguments(video, audio, output),
+      (session) async {
+        completed.complete(ReturnCode.isSuccess(await session.getReturnCode()));
+      },
+    );
+    final id = session.getSessionId();
+    onSession(id);
+    try {
+      if (isStopped() && id != null) await FFmpegKit.cancel(id);
+      final success = await completed.future;
+      if (isStopped()) return;
+      if (!success) throw StateError('Could not combine the video and audio.');
+      final info = (await FFprobeKit.getMediaInformation(output))
+          .getMediaInformation();
+      final streams = info?.getStreams() ?? [];
+      if (!streams.any((s) => s.getType() == 'video') ||
+          !streams.any((s) => s.getType() == 'audio')) {
+        throw StateError('The combined video is missing video or sound.');
+      }
+    } finally {
+      onSession(null);
+    }
+  }
+
+  static List<String> mergeArguments(
+    String video,
+    String audio,
+    String output,
+  ) => [
+    '-y',
+    '-i',
+    video,
+    '-i',
+    audio,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-c',
+    'copy',
+    '-movflags',
+    '+faststart',
+    output,
+  ];
+
   /// Extracts audio from a temporary muxed download. The caller owns cleanup
   /// and publishes the validated result only after this method succeeds.
   static Future<String> extractAudio(

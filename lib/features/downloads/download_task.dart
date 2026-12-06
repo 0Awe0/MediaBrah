@@ -24,6 +24,7 @@ class DownloadTask {
     this.filePath,
     this.error,
     this.extraArguments = const <String>[],
+    this.fetchLyrics = false,
   });
 
   final String id;
@@ -42,6 +43,7 @@ class DownloadTask {
 
   /// Trimming, subtitles and other per-job flags added later in Step 2.
   final List<String> extraArguments;
+  final bool fetchLyrics;
 
   DownloadKind get kind => preset.kind;
   bool get isAudio => preset.isAudio;
@@ -89,6 +91,7 @@ class DownloadTask {
       filePath: clearFilePath ? null : (filePath ?? this.filePath),
       error: clearError ? null : (error ?? this.error),
       extraArguments: extraArguments ?? this.extraArguments,
+      fetchLyrics: fetchLyrics,
     );
   }
 
@@ -107,6 +110,7 @@ class DownloadTask {
     'filePath': filePath,
     'error': error,
     'extraArguments': extraArguments,
+    'fetchLyrics': fetchLyrics,
   };
 
   /// Restores a history entry. Unreadable or unknown entries are skipped by the
@@ -159,6 +163,7 @@ class DownloadTask {
       extraArguments:
           (json['extraArguments'] as List?)?.whereType<String>().toList() ??
           const <String>[],
+      fetchLyrics: json['fetchLyrics'] == true,
     );
   }
 

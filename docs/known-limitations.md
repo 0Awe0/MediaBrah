@@ -184,14 +184,14 @@ They are upper limits; if yt-dlp can no longer find a matching format, it
 will fail instead of downloading above the limit. Playlist listings often
 omit stream details, so those entries may only offer Best and Smallest.
 
-For YouTube, Android offers preset resolutions available in MP4 streams with
-audio included, usually up to 360p. A selected resolution is an upper limit:
-if the source changes, the engine can use a lower resolution or fail if no
-eligible MP4 remains. Best prioritizes resolution; Smallest prioritizes file
-size when known. Direct video links keep the original file and quality.
-Higher-resolution streams that require a separate audio merge and video
-container conversion are still unavailable on Android. Real-source selection
-and playback still need Android device verification.
+For YouTube, Android can combine separate MP4 video and AAC audio streams
+without re-encoding. The resolution list depends on streams the source
+reports and may include HD, 4K, or 8K. 240p is also available where reported.
+A fixed choice caps the download; Best prioritizes resolution and Smallest
+considers both streams' sizes. High resolutions can require extra temporary
+space and a device that can decode the source codec. Direct video links keep
+the original quality. Android video container conversion is still unavailable,
+and merged playback still needs device verification.
 
 ## Android background music
 
@@ -222,4 +222,14 @@ playlist membership and play history are retained.
 Missing tags fall back to the original library title and artwork. The reader
 does not rewrite MP3 tags. Android cover extraction still needs verification
 on a physical device.
+
+## Song lyrics
+
+The music player reads `.lrc` sidecars and supported embedded MP3 lyrics.
+Choose **Find song lyrics** when queuing a full audio download to look up
+matching lyrics on LRCLIB and save them beside the file for offline use. For a
+song already in the library, open **Lyrics → Find on LRCLIB**. The lookup sends
+track name, artist, and any available album and duration; it does not send the
+audio or the file path. Not every recording has a match. Video captions are a
+separate download option.
 
