@@ -26,19 +26,38 @@ class AccentPicker extends StatelessWidget {
         for (final accent in CassettePalette.accentPresets)
           _AccentDot(
             color: accent,
+            name: _accentName(accent),
             selected: accent.toARGB32() == selected.toARGB32(),
             outline: c.outline,
-            check: c.creamWhite,
+            check: CassetteColors.inkOn(accent),
             onTap: () => onSelected(accent),
           ),
       ],
     );
   }
+
+  static String _accentName(Color color) {
+    return switch (color.toARGB32()) {
+      _coral => 'Coral',
+      _mustard => 'Mustard',
+      _teal => 'Teal',
+      _purple => 'Purple',
+      _blue => 'Blue',
+      _ => 'Accent',
+    };
+  }
+
+  static const int _coral = 0xFFD9482B;
+  static const int _mustard = 0xFFE3A92B;
+  static const int _teal = 0xFF22C7A9;
+  static const int _purple = 0xFF7C5CD6;
+  static const int _blue = 0xFF3D8BD4;
 }
 
 class _AccentDot extends StatelessWidget {
   const _AccentDot({
     required this.color,
+    required this.name,
     required this.selected,
     required this.outline,
     required this.check,
@@ -46,6 +65,7 @@ class _AccentDot extends StatelessWidget {
   });
 
   final Color color;
+  final String name;
   final bool selected;
   final Color outline;
   final Color check;
@@ -56,15 +76,15 @@ class _AccentDot extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: 'Accent colour',
+      label: '$name accent',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: Container(
-          width: 42,
-          height: 42,
-          padding: const EdgeInsets.all(3),
+          width: 48,
+          height: 48,
+          padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(

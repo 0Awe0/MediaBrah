@@ -834,6 +834,9 @@ class _MediaListTile extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
+              tooltip: item.isFavorite
+                  ? 'Remove from favorites'
+                  : 'Add to favorites',
               icon: Icon(
                 item.isFavorite
                     ? Icons.favorite_rounded

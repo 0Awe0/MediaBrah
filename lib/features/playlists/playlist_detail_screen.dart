@@ -44,10 +44,16 @@ class PlaylistDetailScreen extends ConsumerWidget {
         title: Row(
           children: [
             if (current.coverPath != null) ...[
-              MediaThumbnail(filePath: current.coverPath, width: 36, height: 36),
+              MediaThumbnail(
+                filePath: current.coverPath,
+                width: 36,
+                height: 36,
+              ),
               const SizedBox(width: CassetteSpace.sm),
             ],
-            Expanded(child: Text(current.name, overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Text(current.name, overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
         actions: [
@@ -62,6 +68,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
             onPressed: () => _addItems(context, ref, current, library.revealed),
           ),
           PopupMenuButton<String>(
+            tooltip: 'Mixtape options',
             onSelected: (value) => value == 'reset_cover'
                 ? choosePlaylistCover(context, ref, current.id, reset: true)
                 : _export(context, current, items, value),

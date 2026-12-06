@@ -336,6 +336,7 @@ class _PlaylistTile extends StatelessWidget {
           style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
         ),
         trailing: PopupMenuButton<String>(
+          tooltip: 'Mixtape actions',
           onSelected: (v) {
             if (v == 'rename') onRename();
             if (v == 'delete') onDelete();
