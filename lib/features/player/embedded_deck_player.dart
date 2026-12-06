@@ -106,7 +106,7 @@ class EmbeddedDeckPlayer extends StatelessWidget {
                         Text(
                           [
                             item.format.toUpperCase(),
-                            if (item.channel != null) item.channel!,
+                            ?item.artistLabel,
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

@@ -9,6 +9,14 @@ class JsonLibraryRepository implements LibraryRepository {
   JsonLibraryRepository({File? file}) : _fileOverride = file;
 
   final File? _fileOverride;
+  // Instances may share the same library (for example, a scan and playback).
+  static Future<void> _pendingWrite = Future<void>.value();
+
+  Future<T> _serializeWrite<T>(Future<T> Function() action) {
+    final result = _pendingWrite.then((_) => action());
+    _pendingWrite = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
   Future<File> get _file async =>
       _fileOverride ?? await StoragePaths.libraryFile();
@@ -32,10 +40,17 @@ class JsonLibraryRepository implements LibraryRepository {
 
   Future<void> _write(List<MediaItem> items) async {
     final file = await _file;
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ')
-          .convert(items.map((e) => e.toJson()).toList()),
-    );
+    final stage = await file.parent.createTemp('.library-');
+    try {
+      final staged = File('${stage.path}${Platform.pathSeparator}library.json');
+      await staged.writeAsString(
+        const JsonEncoder.withIndent('  ')
+            .convert(items.map((e) => e.toJson()).toList()),
+      );
+      await staged.rename(file.path);
+    } finally {
+      await stage.delete(recursive: true);
+    }
   }
 
   @override
@@ -66,7 +81,8 @@ class JsonLibraryRepository implements LibraryRepository {
   }
 
   @override
-  Future<void> saveAll(List<MediaItem> items) => _write(items);
+  Future<void> saveAll(List<MediaItem> items) =>
+      _serializeWrite(() => _write(items));
 
   @override
   Future<MediaItem?> findById(String id) async {
@@ -78,7 +94,7 @@ class JsonLibraryRepository implements LibraryRepository {
   }
 
   @override
-  Future<void> upsert(MediaItem item) async {
+  Future<void> upsert(MediaItem item) => _serializeWrite(() async {
     final items = await _read();
     final index = items.indexWhere((e) => e.id == item.id);
     if (index >= 0) {
@@ -87,55 +103,52 @@ class JsonLibraryRepository implements LibraryRepository {
       items.add(item);
     }
     await _write(items);
-  }
+  });
 
   @override
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => _serializeWrite(() async {
     final items = await _read();
     items.removeWhere((e) => e.id == id);
     await _write(items);
-  }
+  });
+
+  @override
+  Future<bool> update(String id, MediaItem Function(MediaItem) transform) =>
+      _serializeWrite(() async {
+        final items = await _read();
+        final index = items.indexWhere((e) => e.id == id);
+        if (index < 0) return false;
+        final previous = items[index];
+        final next = transform(previous);
+        if (identical(previous, next)) return false;
+        items[index] = next;
+        await _write(items);
+        return true;
+      });
 
   @override
   Future<void> setFavorite(String id, bool value) async {
-    final items = await _read();
-    final index = items.indexWhere((e) => e.id == id);
-    if (index >= 0) {
-      items[index] = items[index].copyWith(isFavorite: value);
-      await _write(items);
-    }
+    await update(id, (item) => item.copyWith(isFavorite: value));
   }
 
   @override
   Future<void> setPrivate(String id, bool value) async {
-    final items = await _read();
-    final index = items.indexWhere((e) => e.id == id);
-    if (index >= 0) {
-      items[index] = items[index].copyWith(isPrivate: value);
-      await _write(items);
-    }
+    await update(id, (item) => item.copyWith(isPrivate: value));
   }
 
   @override
   Future<void> updateProgress(String id, int positionSeconds) async {
-    final items = await _read();
-    final index = items.indexWhere((e) => e.id == id);
-    if (index >= 0) {
-      items[index] = items[index].copyWith(positionSeconds: positionSeconds);
-      await _write(items);
-    }
+    await update(id, (item) => item.copyWith(positionSeconds: positionSeconds));
   }
 
   @override
   Future<void> markPlayed(String id) async {
-    final items = await _read();
-    final index = items.indexWhere((e) => e.id == id);
-    if (index >= 0) {
-      items[index] = items[index].copyWith(
+    await update(
+      id,
+      (item) => item.copyWith(
         lastPlayedAt: DateTime.now(),
-        playCount: items[index].playCount + 1,
-      );
-      await _write(items);
-    }
+        playCount: item.playCount + 1,
+      ),
+    );
   }
 }

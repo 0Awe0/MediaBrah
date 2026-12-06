@@ -8,12 +8,12 @@ import '../../core/engine/download_engine.dart';
 import '../../core/engine/download_engine_provider.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
+import '../../core/engine/local_media_info.dart';
 import '../../core/services/foreground_download_service.dart';
 import '../../core/services/sound_service.dart';
 import '../../core/settings/app_preferences.dart';
 import '../../core/settings/ui_preferences.dart';
 import '../../core/models/media_item.dart';
-import '../../core/storage/json_library_repository.dart';
 import '../library/library_provider.dart';
 import 'download_presets.dart';
 import 'download_task.dart';
@@ -360,13 +360,10 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     _pump();
   }
 
-  Future<MediaItem?> _importToLibrary(
-    DownloadTask task,
-    String? filePath,
-  ) async {
-    if (filePath == null || filePath.isEmpty) return null;
+  Future<void> _importToLibrary(DownloadTask task, String? filePath) async {
+    if (filePath == null || filePath.isEmpty) return;
     try {
-      final repo = JsonLibraryRepository();
+      final repo = ref.read(libraryRepositoryProvider);
       final file = File(filePath);
       final ext = filePath.split('.').last.toLowerCase();
       final format = ext.isEmpty ? task.preset.id : ext;
@@ -383,11 +380,11 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         sizeBytes: file.existsSync() ? file.lengthSync() : null,
         thumbnailUrl: task.thumbnailUrl,
       );
-      await repo.upsert(item);
-      return item;
+      final info = item.isMp3 ? await extractLocalMediaInfo(filePath) : null;
+      await repo.upsert(info?.applyTo(item) ?? item);
+      if (ref.mounted) await ref.read(libraryProvider.notifier).refresh();
     } catch (_) {
       // Best-effort; ignore storage failures.
-      return null;
     }
   }
 
@@ -518,12 +515,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         // Best-effort: drop the finished tape into the library and refresh
         // the library screen so the new tape shows up immediately. Guard on
         // [Ref.mounted] because this runs after async gaps.
-        unawaited(
-          _importToLibrary(task, finishedPath).then((item) async {
-            if (item == null || !ref.mounted) return;
-            await ref.read(libraryProvider.notifier).add(item);
-          }),
-        );
+        unawaited(_importToLibrary(task, finishedPath));
         unawaited(SoundService.instance.complete());
       } else {
         _fail(task.id, result.error ?? 'The tape stopped before it finished.');

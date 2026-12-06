@@ -855,6 +855,58 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
   }
 
+  void _showTrackDetails() {
+    final item = _item;
+    final tags = item.audioTags;
+    final fields = <(String, String?)>[
+      ('Title', item.title),
+      ('Contributing artist', tags?.artist ?? item.channel),
+      ('Album', tags?.album),
+      ('Album artist', tags?.albumArtist),
+      ('Year', tags?.year?.toString()),
+      ('Genre', tags?.genre),
+      ('Track', tags?.track),
+      ('Disc', tags?.disc),
+      ('Composer', tags?.composer),
+      ('Format', item.format.toUpperCase()),
+    ];
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Track details'),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (label, value) in fields)
+              if (value != null && value.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '$label: ',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        TextSpan(text: value),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _playbackControls(BuildContext context) {
     final c = context.cassette;
     return Column(
@@ -967,6 +1019,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               icon: const Icon(Icons.lyrics_outlined),
               onPressed: _showLyrics,
             ),
+            if (_ready && _item.isMp3)
+              IconButton(
+                tooltip: 'Track details',
+                icon: const Icon(Icons.info_outline_rounded),
+                onPressed: _showTrackDetails,
+              ),
             if (_equalizer != null)
               IconButton(
                 tooltip: 'Equalizer',
@@ -1063,9 +1121,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (_item.channel != null)
+                          if (_item.artistLabel case final artist?)
                             Text(
-                              _item.channel!,
+                              artist,
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          if (_item.audioTags?.album case final album?)
+                            Text(
+                              [
+                                album,
+                                if (_item.audioTags?.year case final year?)
+                                  '$year',
+                              ].join(' · '),
+                              textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           const SizedBox(height: 24),
@@ -1196,9 +1265,9 @@ class _QueueTile extends StatelessWidget {
             color: isCurrent ? c.accent : c.ink,
           ),
         ),
-        subtitle: item.channel != null
+        subtitle: item.artistLabel != null
             ? Text(
-                item.channel!,
+                item.artistLabel!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: c.inkMuted),

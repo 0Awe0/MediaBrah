@@ -2,6 +2,7 @@ package com.mediabrah.mediabrah
 
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -67,6 +68,26 @@ class MainActivity : AudioServiceFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "readMp3Cover" -> {
+                        val path = call.arguments as? String
+                        if (path.isNullOrBlank()) {
+                            result.success(null)
+                        } else {
+                            Thread {
+                                val picture = runCatching {
+                                    val retriever = MediaMetadataRetriever()
+                                    try {
+                                        retriever.setDataSource(path)
+                                        retriever.embeddedPicture?.takeIf { it.size <= 8 * 1024 * 1024 }
+                                    } finally {
+                                        retriever.release()
+                                    }
+                                }.getOrNull()
+                                runOnUiThread { result.success(picture) }
+                            }.start()
+                        }
+                    }
+
                     "removableStorageDirectories" -> {
                         val directories = getExternalFilesDirs(null).filterNotNull().filter {
                             Environment.isExternalStorageRemovable(it) &&

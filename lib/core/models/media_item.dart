@@ -1,3 +1,5 @@
+import 'audio_tags.dart';
+
 /// A single piece of media stored in the MediaBrah library.
 ///
 /// Pure-Dart model (no DB dependency) so it can be serialised to JSON and
@@ -5,7 +7,7 @@
 class MediaItem {
   const MediaItem({
     required this.id,
-    required this.title,
+    required this._title,
     required this.localPath,
     required this.kind,
     required this.format,
@@ -16,6 +18,7 @@ class MediaItem {
     this.thumbnailPath,
     this.thumbnailUrl,
     this.channel,
+    this.audioTags,
     this.lastPlayedAt,
     this.positionSeconds = 0,
     this.playCount = 0,
@@ -24,7 +27,8 @@ class MediaItem {
   });
 
   final String id;
-  final String title;
+  final String _title;
+  String get title => audioTags?.title ?? _title;
   final String localPath;
   final MediaKind kind;
   final String format;
@@ -35,6 +39,11 @@ class MediaItem {
   final String? thumbnailPath;
   final String? thumbnailUrl;
   final String? channel;
+  final AudioTags? audioTags;
+
+  bool get isMp3 => kind == MediaKind.audio && format.toLowerCase() == 'mp3';
+  String? get artistLabel =>
+      audioTags?.artist ?? audioTags?.albumArtist ?? channel;
   final DateTime? lastPlayedAt;
   final int positionSeconds;
   final int playCount;
@@ -55,6 +64,8 @@ class MediaItem {
     String? thumbnailPath,
     String? thumbnailUrl,
     String? channel,
+    AudioTags? audioTags,
+    bool clearAudioTags = false,
     DateTime? lastPlayedAt,
     int? positionSeconds,
     int? playCount,
@@ -63,7 +74,7 @@ class MediaItem {
   }) {
     return MediaItem(
       id: id,
-      title: title ?? this.title,
+      title: title ?? _title,
       localPath: localPath ?? this.localPath,
       kind: kind ?? this.kind,
       format: format ?? this.format,
@@ -74,6 +85,7 @@ class MediaItem {
       thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       channel: channel ?? this.channel,
+      audioTags: clearAudioTags ? null : (audioTags ?? this.audioTags),
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
       positionSeconds: positionSeconds ?? this.positionSeconds,
       playCount: playCount ?? this.playCount,
@@ -84,7 +96,7 @@ class MediaItem {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
-    'title': title,
+    'title': _title,
     'localPath': localPath,
     'kind': kind.name,
     'format': format,
@@ -95,6 +107,7 @@ class MediaItem {
     'thumbnailPath': thumbnailPath,
     'thumbnailUrl': thumbnailUrl,
     'channel': channel,
+    if (audioTags != null) 'audioTags': audioTags!.toJson(),
     'lastPlayedAt': lastPlayedAt?.toIso8601String(),
     'positionSeconds': positionSeconds,
     'playCount': playCount,
@@ -121,6 +134,10 @@ class MediaItem {
       thumbnailPath: json['thumbnailPath'] as String?,
       thumbnailUrl: json['thumbnailUrl'] as String?,
       channel: json['channel'] as String?,
+      audioTags: switch (json['audioTags']) {
+        final Map<Object?, Object?> tags => AudioTags.fromMap(tags),
+        _ => null,
+      },
       lastPlayedAt: DateTime.tryParse(json['lastPlayedAt'] as String? ?? ''),
       positionSeconds: (json['positionSeconds'] as num?)?.toInt() ?? 0,
       playCount: (json['playCount'] as num?)?.toInt() ?? 0,

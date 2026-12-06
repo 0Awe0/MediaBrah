@@ -105,9 +105,15 @@ class LibraryState {
   int get vaultCount => items.where((item) => item.isPrivate).length;
 
   List<MediaItem> get visible {
+    // A saved artist can disappear after retagging or relocking the vault.
+    final selectedChannel = channel != null && channels.contains(channel)
+        ? channel
+        : null;
     var result = items.where((item) {
       if (!isRevealed(item)) return false;
-      if (channel != null && channel!.isNotEmpty && item.channel != channel) {
+      if (selectedChannel != null &&
+          item.channel != selectedChannel &&
+          item.artistLabel != selectedChannel) {
         return false;
       }
       if (format != null &&
@@ -123,9 +129,16 @@ class LibraryState {
       }
       if (query.trim().isEmpty) return true;
       final q = query.toLowerCase();
-      return item.title.toLowerCase().contains(q) ||
-          (item.channel?.toLowerCase().contains(q) ?? false) ||
-          item.format.toLowerCase().contains(q);
+      return [
+        item.title,
+        item.channel,
+        item.artistLabel,
+        item.audioTags?.albumArtist,
+        item.audioTags?.album,
+        item.audioTags?.genre,
+        item.audioTags?.year?.toString(),
+        item.format,
+      ].whereType<String>().any((value) => value.toLowerCase().contains(q));
     }).toList();
 
     result.sort((a, b) {
@@ -153,9 +166,9 @@ class LibraryState {
           .take(20)
           .toList();
 
-  List<String> get channels =>
-      (revealed.map((e) => e.channel).whereType<String>().toSet().toList()
-        ..sort());
+  List<String> get channels => ({
+    for (final item in revealed) ...[?item.channel, ?item.artistLabel],
+  }.toList()..sort());
 
   /// Distinct file formats in the library, e.g. `mp4`, `mp3`, `mkv`.
   List<String> get formats =>
@@ -173,6 +186,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   LibraryNotifier() : super();
 
   bool _autoScanScheduled = false;
+  Future<int>? _activeScan;
 
   @override
   LibraryState build() {
@@ -396,12 +410,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
     _saveView();
   }
 
-  /// Scans the downloads folder for media files not yet in the library and
-  /// imports them. Returns the number of new tapes added.
+  /// Scans download folders. Returns the number of tapes added or updated.
   ///
-  /// Also repairs existing entries that are missing metadata (duration or
-  /// thumbnail) so the library renders complete cards.
-  Future<int> scanAndImportDownloads() async {
+  /// Also refreshes known MP3 tags, even for tapes in an older download folder.
+  Future<int> scanAndImportDownloads() =>
+      _activeScan ??= _scanDownloads().whenComplete(() => _activeScan = null);
+
+  Future<int> _scanDownloads() async {
     final repo = ref.read(libraryRepositoryProvider);
     final prefs = AppPreferencesStore.read();
     final existingByPath = {
@@ -419,7 +434,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final prefDir = prefs.downloadDirectory;
     if (prefDir != null && prefDir.isNotEmpty) dirsToScan.add(prefDir);
 
-    var added = 0;
+    var changed = 0;
+    final scannedPaths = <String>{};
     for (final downloadDir in dirsToScan) {
       final dir = Directory(downloadDir);
       if (!dir.existsSync()) continue;
@@ -431,9 +447,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
               .toLowerCase()
               .replaceFirst('.', '');
           if (!_isMediaExt(ext)) continue;
+          if (!scannedPaths.add(entity.path)) continue;
           try {
-            final changed = await _importOrRepair(entity, existingByPath, repo);
-            if (changed) added++;
+            if (await _importOrRepair(entity, existingByPath, repo)) changed++;
           } catch (_) {
             // A single unreadable file must not abort the whole scan.
           }
@@ -442,8 +458,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
         // Skip folders we cannot read.
       }
     }
-    if (added > 0) await _load();
-    return added;
+    for (final item in existingByPath.values) {
+      if (!item.isMp3 || !scannedPaths.add(item.localPath)) continue;
+      try {
+        if (await _importOrRepair(File(item.localPath), existingByPath, repo)) {
+          changed++;
+        }
+      } catch (_) {
+        // Previously indexed tapes may be missing or on a disconnected card.
+      }
+    }
+    if (changed > 0 && ref.mounted) await _load();
+    return changed;
   }
 
   /// Imports files chosen from outside the app. Files are copied into the
@@ -506,23 +532,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final existing = existingByPath[file.path];
 
     if (existing != null) {
-      var next = existing;
-      var changed = false;
-      final duration = info?.durationSeconds;
-      final thumbnail = info?.thumbnailPath;
-      if (next.durationSeconds == null && duration != null) {
-        next = next.copyWith(durationSeconds: duration);
-        changed = true;
-      }
-      if (next.thumbnailPath == null && thumbnail != null) {
-        next = next.copyWith(thumbnailPath: thumbnail);
-        changed = true;
-      }
-      if (changed) {
-        await repo.upsert(next);
-        existingByPath[file.path] = next;
-      }
-      return changed;
+      if (info == null) return false;
+      return repo.update(existing.id, (current) {
+        return p.equals(current.localPath, file.path)
+            ? info.applyTo(current)
+            : current;
+      });
     }
 
     final item = _itemForFile(file, ext, info);
@@ -532,7 +547,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   MediaItem _itemForFile(File file, String ext, LocalMediaInfo? info) {
-    return MediaItem(
+    final item = MediaItem(
       id: Uuid().v4(),
       title: _prettyTitle(file.path),
       localPath: file.path,
@@ -542,9 +557,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
         file.lastModifiedSync().millisecondsSinceEpoch,
       ),
       sizeBytes: file.lengthSync(),
-      durationSeconds: info?.durationSeconds,
-      thumbnailPath: info?.thumbnailPath,
     );
+    return info?.applyTo(item) ?? item;
   }
 
   String _uniqueFileName(String directory, String fileName) {

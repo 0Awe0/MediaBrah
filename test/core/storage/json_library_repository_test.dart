@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediabrah/core/engine/local_media_info.dart';
+import 'package:mediabrah/core/models/audio_tags.dart';
 import 'package:mediabrah/core/models/media_item.dart';
 import 'package:mediabrah/core/storage/json_library_repository.dart';
 
@@ -88,6 +90,67 @@ void main() {
     expect(loaded.playCount, 1);
     expect(loaded.lastPlayedAt, isNotNull);
   });
+
+  test(
+    'refreshing MP3 tags preserves identity, favorite and play history',
+    () async {
+      final repo = JsonLibraryRepository(file: file);
+      final playback = JsonLibraryRepository(file: file);
+      final item = MediaItem(
+        id: 'song',
+        title: '01-filename',
+        localPath: '/tmp/01-filename.mp3',
+        sourceUrl: 'https://example.com/song',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        channel: 'Original channel',
+        createdAt: DateTime(2026, 1, 2),
+      );
+      await repo.upsert(item);
+      final tags = AudioTags.fromMap({
+        'TITLE': 'Song Title',
+        'ARTIST': 'Lead\u0000Guest',
+        'Album Artist': 'Various Artists',
+        'album': 'Compilation',
+        'date': '2024-10-23',
+        'genre': 'Soul',
+        'track': '04/12',
+        'disc': '2/3',
+        'composer': 'Composer',
+      });
+      final info = LocalMediaInfo(
+        audioTags: tags,
+        thumbnailPath: '/tmp/cover.jpg',
+        duration: 42,
+      );
+      await Future.wait([
+        playback.markPlayed(item.id),
+        repo.update(item.id, info.applyTo),
+        playback.setFavorite(item.id, true),
+      ]);
+
+      final actual = (await repo.findById(item.id))!;
+      expect(actual.title, 'Song Title');
+      expect(actual.artistLabel, 'Lead; Guest');
+      expect(actual.channel, 'Original channel');
+      expect(actual.sourceUrl, item.sourceUrl);
+      expect(actual.localPath, item.localPath);
+      expect(actual.audioTags?.year, 2024);
+      expect(actual.audioTags?.track, '04/12');
+      expect(actual.audioTags, tags);
+      expect(actual.thumbnailPath, info.thumbnailPath);
+      expect(actual.durationSeconds, 42);
+      expect(actual.isFavorite, isTrue);
+      expect(actual.playCount, 1);
+      expect(await repo.update(item.id, info.applyTo), isFalse);
+
+      await repo.update(item.id, const LocalMediaInfo().applyTo);
+      final untagged = (await repo.findById(item.id))!;
+      expect(untagged.title, '01-filename');
+      expect(untagged.audioTags, isNull);
+      expect(untagged.isFavorite, isTrue);
+    },
+  );
 
   test('delete removes item', () async {
     final repo = JsonLibraryRepository(file: file);

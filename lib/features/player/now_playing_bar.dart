@@ -161,7 +161,12 @@ class NowPlayingBar extends ConsumerWidget {
                                         style: text.titleSmall,
                                       ),
                                       Text(
-                                        playing ? 'Now playing' : 'Paused',
+                                        [
+                                          ?item.artistLabel,
+                                          playing ? 'Now playing' : 'Paused',
+                                        ].join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: text.bodySmall?.copyWith(
                                           color: c.inkMuted,
                                         ),

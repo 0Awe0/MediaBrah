@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/models/audio_tags.dart';
 import 'package:mediabrah/core/player/deck_playback.dart';
 import 'package:mediabrah/core/theme/cassette_theme.dart';
 import 'package:mediabrah/core/storage/library_repository.dart';
@@ -69,6 +70,20 @@ class _FakeRepo implements LibraryRepository {
   Future<void> upsert(MediaItem item) async {}
 
   @override
+  Future<bool> update(
+    String id,
+    MediaItem Function(MediaItem) transform,
+  ) async {
+    final index = items.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    final previous = items[index];
+    final next = transform(previous);
+    if (identical(next, previous)) return false;
+    items[index] = next;
+    return true;
+  }
+
+  @override
   Future<void> delete(String id) async {}
 
   @override
@@ -101,7 +116,12 @@ void main() {
       ),
       MediaItem(
         id: 'a1',
-        title: 'Cool Song',
+        title: 'raw-filename',
+        audioTags: const AudioTags(
+          title: 'Cool Song',
+          artist: 'Song Artist',
+          album: 'Album Metadata',
+        ),
         localPath: r'C:\media\Cool Song.mp3',
         kind: MediaKind.audio,
         format: 'mp3',
@@ -127,6 +147,11 @@ void main() {
 
     // Switch to the Music tab and confirm saved audio items render too.
     await tester.tap(find.text('MUSIC'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cool Song'), findsOneWidget);
+    expect(find.textContaining('Song Artist · MP3'), findsOneWidget);
+    expect(find.text('raw-filename'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Album Metadata');
     await tester.pumpAndSettle();
     expect(find.text('Cool Song'), findsOneWidget);
   });

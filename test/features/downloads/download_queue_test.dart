@@ -33,6 +33,12 @@ class _FakeLibraryRepo implements LibraryRepository {
   Future<void> upsert(MediaItem item) async {}
 
   @override
+  Future<bool> update(
+    String id,
+    MediaItem Function(MediaItem) transform,
+  ) async => false;
+
+  @override
   Future<void> delete(String id) async {}
 
   @override

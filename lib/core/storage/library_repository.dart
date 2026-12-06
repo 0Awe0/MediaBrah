@@ -9,6 +9,7 @@ abstract class LibraryRepository {
 
   Future<MediaItem?> findById(String id);
   Future<void> upsert(MediaItem item);
+  Future<bool> update(String id, MediaItem Function(MediaItem) transform);
   Future<void> delete(String id);
 
   Future<void> setFavorite(String id, bool value);
