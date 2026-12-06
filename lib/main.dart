@@ -125,7 +125,7 @@ Future<void> main() async {
 
   if (Platform.isWindows) {
     try {
-      await trayManager.setIcon('assets/icons/tray_icon.png');
+      await trayManager.setIcon('assets/icons/tray_icon.ico');
     } catch (_) {}
     await trayManager.setContextMenu(
       Menu(

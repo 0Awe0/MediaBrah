@@ -57,7 +57,12 @@ class HomeScreen extends ConsumerWidget {
         PageHeader(
           title: 'MediaBrah',
           subtitle: 'Grab it. Watch it. Jam to it.',
-          trailing: MascotBadge(size: 52, mood: mood),
+          trailing: Image.asset(
+            'assets/icons/mediabrah.png',
+            width: 52,
+            height: 52,
+            semanticLabel: 'MediaBrah logo',
+          ),
         ),
         const SizedBox(height: CassetteSpace.lg),
         SpeechBubble(message: greeting, mood: mood),
