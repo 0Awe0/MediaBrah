@@ -153,7 +153,6 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
 
   List<DownloadPreset> get _presets {
     if (_kind == DownloadKind.audio) return DownloadPreset.audioPresets;
-    if (!Platform.isAndroid) return DownloadPreset.videoPresets;
     if (_isAndroidDirectVideo) return const [DownloadPreset.videoBest];
     return DownloadPreset.videoPresetsFor(
       _playlist
@@ -164,6 +163,17 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
 
   DownloadPreset _availablePreset(List<DownloadPreset> presets) =>
       presets.contains(_preset) ? _preset : presets.first;
+
+  String _videoQualityHint(List<DownloadPreset> presets) {
+    if (Platform.isAndroid) {
+      return 'Android saves MP4 streams with audio included. '
+          'Resolution choices are upper limits.';
+    }
+    if (presets.length > 2) return 'Resolution choices are upper limits.';
+    return _playlist
+        ? 'No preset resolution was reported for all selected tapes.'
+        : 'The source did not report a supported preset resolution.';
+  }
 
   List<_SubtitleMode> get _subtitleModes => Platform.isAndroid
       ? const [_SubtitleMode.off, _SubtitleMode.srtEnglish, _SubtitleMode.all]
@@ -440,14 +450,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     color: c.inkMuted,
                   ),
                 ),
-                if (Platform.isAndroid &&
-                    _kind == DownloadKind.video &&
-                    !_isAndroidDirectVideo)
+                if (_kind == DownloadKind.video && !_isAndroidDirectVideo)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      'Android saves MP4 streams with audio included. '
-                      'Resolution choices are upper limits.',
+                      _videoQualityHint(presets),
                       style: CassetteTypography.monoStyle(
                         size: 9.5,
                         color: c.inkMuted,

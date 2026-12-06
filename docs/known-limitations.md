@@ -177,7 +177,12 @@ folders selected through Android's Storage Access Framework are still
 unsupported. Native install, download, playback, and card removal/reinsertion
 all need verification on a device with a physical SD card.
 
-## Android video quality
+## Video quality
+
+On Windows, resolution choices use the video heights reported by yt-dlp.
+They are upper limits; if yt-dlp can no longer find a matching format, it
+will fail instead of downloading above the limit. Playlist listings often
+omit stream details, so those entries may only offer Best and Smallest.
 
 For YouTube, Android offers preset resolutions available in MP4 streams with
 audio included, usually up to 360p. A selected resolution is an upper limit:

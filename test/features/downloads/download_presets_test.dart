@@ -20,19 +20,26 @@ void main() {
   });
 
   test('video choices offer resolutions shared by the selected entries', () {
-    MediaMetadata source(List<int> heights) => MediaMetadata(
-      id: 'source',
-      title: 'Tape',
-      formats: [
-        for (final height in heights)
-          MediaFormat(
-            formatId: '$height',
-            ext: 'mp4',
-            videoCodec: 'avc1',
-            height: height,
-          ),
-      ],
-    );
+    MediaMetadata source(List<int> heights, {bool hasAudio = true}) =>
+        MediaMetadata(
+          id: 'source',
+          title: 'Tape',
+          formats: [
+            for (final height in heights)
+              MediaFormat(
+                formatId: '$height',
+                ext: 'mp4',
+                videoCodec: 'avc1',
+                height: height,
+              ),
+            if (hasAudio)
+              const MediaFormat(
+                formatId: 'audio',
+                ext: 'm4a',
+                audioCodec: 'aac',
+              ),
+          ],
+        );
 
     expect(
       DownloadPreset.videoPresetsFor([
@@ -60,6 +67,12 @@ void main() {
       DownloadPreset.videoPresetsFor([
         source([360]),
         source([]),
+      ]),
+      [DownloadPreset.videoBest, DownloadPreset.videoSmallest],
+    );
+    expect(
+      DownloadPreset.videoPresetsFor([
+        source([360], hasAudio: false),
       ]),
       [DownloadPreset.videoBest, DownloadPreset.videoSmallest],
     );

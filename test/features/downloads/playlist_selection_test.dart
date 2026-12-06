@@ -5,6 +5,7 @@ import 'package:mediabrah/core/engine/download_engine.dart';
 import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:mediabrah/core/links/media_link.dart';
 import 'package:mediabrah/core/theme/cassette_theme.dart';
+import 'package:mediabrah/features/downloads/download_presets.dart';
 import 'package:mediabrah/features/downloads/download_queue.dart';
 import 'package:mediabrah/features/downloads/download_service.dart';
 import 'package:mediabrah/features/downloads/download_sheet.dart';
@@ -32,7 +33,11 @@ class _Engine extends UnavailableEngine {
 }
 
 void main() {
-  Future<ProviderContainer> open(WidgetTester tester, _Engine engine) async {
+  Future<ProviderContainer> open(
+    WidgetTester tester,
+    _Engine engine, {
+    bool selectPlaylist = true,
+  }) async {
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -51,6 +56,11 @@ void main() {
       metadata: MediaMetadata.fromJson({
         'id': 'abcdefghijk',
         'title': 'First tape',
+        'formats': [
+          {'format_id': '18', 'height': 360, 'vcodec': 'avc1', 'acodec': 'aac'},
+          {'format_id': '137', 'height': 1080, 'vcodec': 'avc1'},
+          {'format_id': '140', 'acodec': 'aac'},
+        ],
       }),
     );
     await tester.pumpWidget(
@@ -71,11 +81,30 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Whole playlist'));
-    await tester.tap(find.text('Whole playlist'));
-    await tester.pumpAndSettle();
+    if (selectPlaylist) {
+      await tester.ensureVisible(find.text('Whole playlist'));
+      await tester.tap(find.text('Whole playlist'));
+      await tester.pumpAndSettle();
+    }
     return container;
   }
+
+  testWidgets('only reported video resolutions are shown and queued', (
+    tester,
+  ) async {
+    final container = await open(tester, _Engine(), selectPlaylist: false);
+    expect(find.widgetWithText(ChoiceChip, '360p'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '1080p'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '720p'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '1080p'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start recording'));
+    await tester.tap(find.text('Start recording'));
+    await tester.pumpAndSettle();
+
+    final task = container.read(downloadQueueProvider).tasks.single;
+    expect(task.preset, DownloadPreset.video1080);
+  });
 
   testWidgets('video-plus-playlist queues only chosen individual entries', (
     tester,
@@ -87,6 +116,8 @@ void main() {
       'https://www.youtube.com/playlist?list=PLtest',
     );
     expect(find.text('Second tape'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '1080p'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Best'), findsOneWidget);
     await tester.tap(find.widgetWithText(CheckboxListTile, 'First tape'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Record 1 tape'));
