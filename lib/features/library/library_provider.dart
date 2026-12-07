@@ -105,6 +105,8 @@ class LibraryState {
   int get vaultCount => items.where((item) => item.isPrivate).length;
 
   List<MediaItem> get visible {
+    final search = query.trim().isEmpty ? '' : query.toLowerCase();
+    final selectedFormat = format?.toLowerCase() ?? '';
     // A saved artist can disappear after retagging or relocking the vault.
     final selectedChannel = channel != null && channels.contains(channel)
         ? channel
@@ -116,9 +118,8 @@ class LibraryState {
           item.artistLabel != selectedChannel) {
         return false;
       }
-      if (format != null &&
-          format!.isNotEmpty &&
-          item.format.toLowerCase() != format!.toLowerCase()) {
+      if (selectedFormat.isNotEmpty &&
+          item.format.toLowerCase() != selectedFormat) {
         return false;
       }
       if (filter == LibraryFilter.video && item.kind != MediaKind.video) {
@@ -127,8 +128,7 @@ class LibraryState {
       if (filter == LibraryFilter.audio && item.kind != MediaKind.audio) {
         return false;
       }
-      if (query.trim().isEmpty) return true;
-      final q = query.toLowerCase();
+      if (search.isEmpty) return true;
       return [
         item.title,
         item.channel,
@@ -138,7 +138,9 @@ class LibraryState {
         item.audioTags?.genre,
         item.audioTags?.year?.toString(),
         item.format,
-      ].whereType<String>().any((value) => value.toLowerCase().contains(q));
+      ].whereType<String>().any(
+        (value) => value.toLowerCase().contains(search),
+      );
     }).toList();
 
     result.sort((a, b) {
