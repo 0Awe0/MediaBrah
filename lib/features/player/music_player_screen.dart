@@ -59,6 +59,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   late final MediaBrahAudioHandler? _handler;
   late final AndroidEqualizer? _eq;
   late final AudioPlayer _player;
+  late final Stream<Duration> _timeline = _player.positionStream.distinct(
+    (previous, current) =>
+        previous.inMilliseconds ~/ 100 == current.inMilliseconds ~/ 100,
+  );
   DeckPlayback? _deck;
   bool _ownsPlayer = false;
   bool _startApplied = false;
@@ -641,7 +645,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         }
         final c = context.cassette;
         return StreamBuilder<Duration>(
-          stream: _player.positionStream,
+          stream: _timeline,
           initialData: _player.position,
           builder: (context, snapshot) {
             final current = _item.id == itemId
@@ -1316,7 +1320,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                             ),
                           const SizedBox(height: 24),
                           StreamBuilder<Duration>(
-                            stream: _player.positionStream,
+                            stream: _timeline,
+                            initialData: _player.position,
                             builder: (context, snap) {
                               final pos = snap.data ?? Duration.zero;
                               final dur = _player.duration ?? Duration.zero;

@@ -68,6 +68,39 @@ class _FolderPreferences extends AppPreferencesNotifier {
 }
 
 void main() {
+  test(
+    'download chunks are coalesced without delaying processing status',
+    () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [downloadEngineProvider.overrideWithValue(engine)],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+      final id = queue.enqueue(
+        url: Uri.parse('https://example.com/large.mp3'),
+        title: 'Large tape',
+        preset: DownloadPreset.audioMp3,
+      );
+      await settle();
+      var updates = 0;
+      container.listen(
+        downloadQueueProvider.select((state) => state.taskById(id)?.progress),
+        (_, _) => updates++,
+      );
+      final session = engine.sessions.single;
+      for (var i = 0; i < 100; i++) {
+        session.emit(DownloadProgress(downloadedBytes: i, totalBytes: 100));
+      }
+      session.emit(const DownloadProgress(stage: DownloadStage.processing));
+      await settle();
+      expect(updates, inInclusiveRange(2, 10));
+      expect(
+        container.read(downloadQueueProvider).taskById(id)?.progress.stage,
+        DownloadStage.processing,
+      );
+    },
+  );
+
   testWidgets('YouTube jobs wait after a 429 while direct downloads continue', (
     tester,
   ) async {

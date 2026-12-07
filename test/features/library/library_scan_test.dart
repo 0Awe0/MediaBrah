@@ -9,7 +9,8 @@ import 'package:path/path.dart' as p;
 
 class _LibraryWithoutStartupScan extends LibraryNotifier {
   @override
-  Future<int> scanAndImportDownloads() async => 0;
+  Future<int> scanAndImportDownloads({bool refreshKnownFiles = true}) async =>
+      0;
 }
 
 void main() {

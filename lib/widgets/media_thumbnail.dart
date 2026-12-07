@@ -40,25 +40,33 @@ class MediaThumbnail extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: c.outline, width: CassetteStroke.regular),
       ),
-      child: _buildImage(c),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.devicePixelRatioOf(context);
+          final pixelWidth = (constraints.maxWidth * scale)
+              .clamp(1, 2048)
+              .ceil();
+          final pixelHeight = (constraints.maxHeight * scale)
+              .clamp(1, 2048)
+              .ceil();
+          return _buildImage(c, pixelWidth, pixelHeight);
+        },
+      ),
     );
   }
 
-  Widget _buildImage(CassetteColors c) {
-    // Priority: local file > remote URL > fallback
-    if (filePath != null && filePath!.isNotEmpty) {
-      final file = File(filePath!);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _fallback(c),
-        );
-      }
-    }
-    if (url != null && url!.isNotEmpty) {
-      return Image.network(
-        url!,
+  Widget _buildImage(CassetteColors c, int pixelWidth, int pixelHeight) {
+    ImageProvider<Object> sized(ImageProvider<Object> source) => ResizeImage(
+      source,
+      width: pixelWidth,
+      height: pixelHeight,
+      policy: ResizeImagePolicy.fit,
+    );
+
+    Widget networkOrFallback() {
+      if (url == null || url!.isEmpty) return _fallback(c);
+      return Image(
+        image: sized(NetworkImage(url!)),
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => _fallback(c),
         loadingBuilder: (context, child, progress) {
@@ -73,7 +81,13 @@ class MediaThumbnail extends StatelessWidget {
         },
       );
     }
-    return _fallback(c);
+
+    if (filePath == null || filePath!.isEmpty) return networkOrFallback();
+    return Image(
+      image: sized(FileImage(File(filePath!))),
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) => networkOrFallback(),
+    );
   }
 
   Widget _fallback(CassetteColors c) {

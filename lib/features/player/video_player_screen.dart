@@ -47,6 +47,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Timer? _gestureTimer;
   List<SubtitleCue> _cues = const <SubtitleCue>[];
   bool _captionsOn = false;
+  final _caption = ValueNotifier<String?>(null);
+  final _seekPreview = ValueNotifier<Duration?>(null);
+  Size _videoSize = Size.zero;
   late final PlayerPreferences _preferences;
 
   @override
@@ -62,12 +65,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _init() async {
     try {
       final file = File(widget.item.localPath);
-      if (file.existsSync()) {
-        _cues = await SubtitleSidecars.read(file.path);
-        _captionsOn = _cues.isNotEmpty;
-      }
+      final isLocal = await file.exists();
+      if (!mounted) return;
       VideoPlayerController controller;
-      if (file.existsSync()) {
+      if (isLocal) {
         controller = VideoPlayerController.file(file);
       } else if (widget.item.sourceUrl != null) {
         controller = VideoPlayerController.networkUrl(
@@ -76,33 +77,58 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       } else {
         throw StateError('No media source');
       }
+      _controller = controller;
+      if (isLocal) unawaited(_loadCaptions(file.path));
       await controller.initialize();
+      if (!mounted) return;
       await controller.setPlaybackSpeed(_speed);
+      if (!mounted) return;
       await controller.setVolume(_volume);
+      if (!mounted) return;
       controller.addListener(_onTick);
-      if (mounted) {
-        setState(() {
-          _controller = controller;
-          _ready = true;
-        });
-      }
+      setState(() {
+        _videoSize = controller.value.size;
+        _ready = true;
+      });
     } catch (_) {
       if (mounted) setState(() => _error = true);
     }
   }
 
   void _onTick() {
-    if (mounted) setState(() {});
+    final value = _controller!.value;
+    if (value.hasError && !_error) {
+      setState(() => _error = true);
+    } else if (value.size != _videoSize) {
+      setState(() => _videoSize = value.size);
+    }
+    if (_captionsOn) _updateCaption(value.position);
   }
 
-  String? get _currentCaption {
-    final controller = _controller;
-    if (controller == null) return null;
-    final position = controller.value.position;
+  Future<void> _loadCaptions(String path) async {
+    final cues = await SubtitleSidecars.read(path);
+    if (!mounted || cues.isEmpty) return;
+    setState(() {
+      _cues = cues;
+      _captionsOn = true;
+    });
+    _updateCaption(_controller!.value.position);
+  }
+
+  void _toggleCaptions() {
+    setState(() => _captionsOn = !_captionsOn);
+    if (_captionsOn) _updateCaption(_controller!.value.position);
+  }
+
+  void _updateCaption(Duration position) {
     for (final cue in _cues) {
-      if (cue.contains(position)) return cue.text;
+      if (cue.start > position) break;
+      if (cue.contains(position)) {
+        _caption.value = cue.text;
+        return;
+      }
     }
-    return null;
+    _caption.value = null;
   }
 
   @override
@@ -110,6 +136,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _gestureTimer?.cancel();
     _controller?.removeListener(_onTick);
     _controller?.dispose();
+    _caption.dispose();
+    _seekPreview.dispose();
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       if (Platform.isWindows) {
@@ -138,7 +166,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     } else {
       c.play();
     }
-    setState(() {});
   }
 
   void _seekBy(int seconds) {
@@ -240,7 +267,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
           _toggleFullscreen();
         } else if (key == LogicalKeyboardKey.keyC && _cues.isNotEmpty) {
-          setState(() => _captionsOn = !_captionsOn);
+          _toggleCaptions();
         } else {
           return false;
         }
@@ -297,18 +324,25 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     fit: StackFit.expand,
                     children: [
                       Center(
-                        child: FittedBox(
-                          fit: _videoFit,
-                          child: SizedBox(
-                            width: _controller!.value.size.width,
-                            height: _controller!.value.size.height,
-                            child: VideoPlayer(_controller!),
+                        child: RepaintBoundary(
+                          child: FittedBox(
+                            fit: _videoFit,
+                            child: SizedBox(
+                              width: _videoSize.width,
+                              height: _videoSize.height,
+                              child: VideoPlayer(_controller!),
+                            ),
                           ),
                         ),
                       ),
                       if (_showControls) _buildControls(context, c),
-                      if (_captionsOn && _currentCaption != null)
-                        _buildCaption(_currentCaption!),
+                      if (_captionsOn)
+                        ValueListenableBuilder(
+                          valueListenable: _caption,
+                          builder: (_, text, _) => text == null
+                              ? const SizedBox.shrink()
+                              : _buildCaption(text),
+                        ),
                       if (_gestureLabel != null)
                         _buildGestureOverlay(_gestureLabel!),
                     ],
@@ -380,8 +414,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Widget _buildControls(BuildContext context, CassetteColors c) {
     final ctrl = _controller!;
-    final pos = ctrl.value.position;
-    final dur = ctrl.value.duration;
     return Container(
       color: Colors.black45,
       child: Column(
@@ -425,7 +457,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                           : Icons.closed_caption_off_rounded,
                       color: Colors.white,
                     ),
-                    onPressed: () => setState(() => _captionsOn = !_captionsOn),
+                    onPressed: _toggleCaptions,
                   ),
                 // Speed
                 PopupMenuButton<double>(
@@ -483,68 +515,101 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             ),
           ),
           const Spacer(),
-          // Seek bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Slider(
-              value: pos.inMilliseconds.toDouble().clamp(
-                0,
-                dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
-              ),
-              max: dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
-              activeColor: c.accent,
-              inactiveColor: Colors.white24,
-              label: _fmt(pos),
-              semanticFormatterCallback: (value) =>
-                  'Playback position ${_fmt(Duration(milliseconds: value.round()))} '
-                  'of ${_fmt(dur)}',
-              onChanged: dur > Duration.zero
-                  ? (value) =>
-                        ctrl.seekTo(Duration(milliseconds: value.round()))
-                  : null,
+          ValueListenableBuilder(
+            valueListenable: ctrl,
+            builder: (_, value, _) => ValueListenableBuilder(
+              valueListenable: _seekPreview,
+              builder: (_, preview, _) =>
+                  _buildTransport(c, ctrl, value, preview),
             ),
           ),
-          // Time
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_fmt(pos), style: const TextStyle(color: Colors.white70)),
-                Text(_fmt(dur), style: const TextStyle(color: Colors.white70)),
-              ],
-            ),
-          ),
-          // Controls
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: 'Rewind 10 seconds',
-                icon: const Icon(Icons.replay_10_rounded, color: Colors.white),
-                onPressed: () => _seekBy(-10),
-              ),
-              IconButton(
-                tooltip: ctrl.value.isPlaying ? 'Pause' : 'Play',
-                iconSize: 56,
-                icon: Icon(
-                  ctrl.value.isPlaying
-                      ? Icons.pause_circle_filled_rounded
-                      : Icons.play_circle_filled_rounded,
-                  color: Colors.white,
-                ),
-                onPressed: _togglePlay,
-              ),
-              IconButton(
-                tooltip: 'Forward 10 seconds',
-                icon: const Icon(Icons.forward_10_rounded, color: Colors.white),
-                onPressed: () => _seekBy(10),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
         ],
       ),
+    );
+  }
+
+  Widget _buildTransport(
+    CassetteColors c,
+    VideoPlayerController ctrl,
+    VideoPlayerValue value,
+    Duration? preview,
+  ) {
+    final pos = preview ?? value.position;
+    final dur = value.duration;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Seek bar
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Slider(
+            value: pos.inMilliseconds.toDouble().clamp(
+              0,
+              dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
+            ),
+            max: dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1,
+            activeColor: c.accent,
+            inactiveColor: Colors.white24,
+            label: _fmt(pos),
+            semanticFormatterCallback: (value) =>
+                'Playback position ${_fmt(Duration(milliseconds: value.round()))} '
+                'of ${_fmt(dur)}',
+            onChanged: dur > Duration.zero
+                ? (value) =>
+                      _seekPreview.value = Duration(milliseconds: value.round())
+                : null,
+            onChangeEnd: (value) async {
+              final target = Duration(milliseconds: value.round());
+              try {
+                await ctrl.seekTo(target);
+              } finally {
+                if (mounted && _seekPreview.value == target) {
+                  _seekPreview.value = null;
+                }
+              }
+            },
+          ),
+        ),
+        // Time
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(_fmt(pos), style: const TextStyle(color: Colors.white70)),
+              Text(_fmt(dur), style: const TextStyle(color: Colors.white70)),
+            ],
+          ),
+        ),
+        // Controls
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Rewind 10 seconds',
+              icon: const Icon(Icons.replay_10_rounded, color: Colors.white),
+              onPressed: () => _seekBy(-10),
+            ),
+            IconButton(
+              tooltip: value.isPlaying ? 'Pause' : 'Play',
+              iconSize: 56,
+              icon: Icon(
+                value.isPlaying
+                    ? Icons.pause_circle_filled_rounded
+                    : Icons.play_circle_filled_rounded,
+                color: Colors.white,
+              ),
+              onPressed: _togglePlay,
+            ),
+            IconButton(
+              tooltip: 'Forward 10 seconds',
+              icon: const Icon(Icons.forward_10_rounded, color: Colors.white),
+              onPressed: () => _seekBy(10),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 

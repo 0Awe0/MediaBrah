@@ -499,9 +499,21 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       }
       _sessions[task.id] = session;
 
+      final progressClock = Stopwatch()..start();
+      DownloadProgress? lastUpdate;
       progressSubscription = session.progress.listen(
         (progress) {
           if (_disposed || state.taskById(task.id)?.isRunning != true) return;
+          // Data arrives in many small chunks. Keep stage and message changes
+          // immediate without rebuilding the queue for every byte counter tick.
+          if (progress.stage == lastUpdate?.stage &&
+              progress.filePath == lastUpdate?.filePath &&
+              progress.message == lastUpdate?.message &&
+              progressClock.elapsedMilliseconds < 200) {
+            return;
+          }
+          lastUpdate = progress;
+          progressClock.reset();
           _replace(
             task.id,
             (current) => current.copyWith(
