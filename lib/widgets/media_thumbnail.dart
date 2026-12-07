@@ -18,6 +18,7 @@ class MediaThumbnail extends StatelessWidget {
     this.height = 64,
     this.icon = Icons.album_outlined,
     this.radius = CassetteRadii.sm,
+    this.showLoadingIndicator = true,
   });
 
   final String? url;
@@ -26,6 +27,7 @@ class MediaThumbnail extends StatelessWidget {
   final double height;
   final IconData icon;
   final double radius;
+  final bool showLoadingIndicator;
 
   @override
   Widget build(BuildContext context) {
@@ -69,8 +71,9 @@ class MediaThumbnail extends StatelessWidget {
         image: sized(NetworkImage(url!)),
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => _fallback(c),
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
+        frameBuilder: (context, child, frame, synchronouslyLoaded) {
+          if (synchronouslyLoaded || frame != null) return child;
+          if (!showLoadingIndicator) return _fallback(c);
           return Center(
             child: SizedBox(
               width: 16,

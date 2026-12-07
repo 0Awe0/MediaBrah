@@ -117,7 +117,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final c = context.cassette;
 
     return PageLayout.slivers(
-      slivers: [
+      sliverBuilder: (width) => [
         SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,17 +193,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ],
           ),
         ),
-        _buildTabContent(context, ref, state, notifier, c),
+        _buildTabContent(state, notifier, c, width),
       ],
     );
   }
 
   Widget _buildTabContent(
-    BuildContext context,
-    WidgetRef ref,
     LibraryState state,
     LibraryNotifier notifier,
     CassetteColors c,
+    double width,
   ) {
     switch (state.selectedTab) {
       case 0:
@@ -211,6 +210,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           items: state.visible.where((e) => e.kind == MediaKind.video).toList(),
           state: state,
           notifier: notifier,
+          width: width,
           emptyIcon: Icons.video_library_rounded,
           emptyTitle: 'Your video shelf is empty',
           emptyMessage: 'Downloaded videos will line up here like tapes.',
@@ -221,6 +221,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           items: state.visible.where((e) => e.kind == MediaKind.audio).toList(),
           state: state,
           notifier: notifier,
+          width: width,
           emptyIcon: Icons.library_music_rounded,
           emptyTitle: 'Your music shelf is empty',
           emptyMessage: 'Saved audio tapes will appear here.',
@@ -238,11 +239,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 }
 
-class _MediaTab extends ConsumerWidget {
+class _MediaTab extends StatelessWidget {
   const _MediaTab({
     required this.items,
     required this.state,
     required this.notifier,
+    required this.width,
     required this.emptyIcon,
     required this.emptyTitle,
     required this.emptyMessage,
@@ -252,13 +254,14 @@ class _MediaTab extends ConsumerWidget {
   final List<MediaItem> items;
   final LibraryState state;
   final LibraryNotifier notifier;
+  final double width;
   final IconData emptyIcon;
   final String emptyTitle;
   final String emptyMessage;
   final Color accent;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final formats = <String>{
       ...state.formats,
       if (state.format != null && state.format!.isNotEmpty) state.format!,
@@ -287,7 +290,11 @@ class _MediaTab extends ConsumerWidget {
       ],
     );
 
-    Widget shelf({required bool selectOnly}) {
+    final wide = width >= 980 && items.isNotEmpty;
+    final shelfWidth = wide
+        ? width - CassetteSizes.sidebarWidth - CassetteSpace.lg
+        : width;
+    Widget shelf() {
       if (state.loading) {
         return const SliverToBoxAdapter(
           child: Padding(
@@ -307,63 +314,52 @@ class _MediaTab extends ConsumerWidget {
         );
       }
       return state.viewMode == LibraryViewMode.grid
-          ? _Grid(items: items, notifier: notifier, selectOnly: selectOnly)
-          : _List(items: items, notifier: notifier, selectOnly: selectOnly);
+          ? _Grid(
+              items: items,
+              notifier: notifier,
+              selectOnly: wide,
+              width: shelfWidth,
+            )
+          : _List(items: items, notifier: notifier, selectOnly: wide);
     }
 
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        // Narrow windows keep the phone layout: one scrolling shelf.
-        if (constraints.crossAxisExtent < 980 || items.isEmpty) {
-          return SliverMainAxisGroup(
-            slivers: [
-              SliverToBoxAdapter(child: filters),
-              shelf(selectOnly: false),
-            ],
-          );
-        }
-
-        final selected =
-            items.where((item) => item.id == state.selectedId).firstOrNull ??
-            items.first;
-        final shelfWidth =
-            constraints.crossAxisExtent -
-            CassetteSizes.sidebarWidth -
-            CassetteSpace.lg;
-
-        return SliverToBoxAdapter(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final shelfSlivers = SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                width: shelfWidth,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _WideShelfHint(
-                      message:
-                          'Pick a tape — it drops onto the deck on the right.',
-                    ),
-                    const SizedBox(height: CassetteSpace.md),
-                    filters,
-                    CustomScrollView(
-                      primary: false,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      slivers: [shelf(selectOnly: true)],
-                    ),
-                  ],
+              if (wide) ...[
+                _WideShelfHint(
+                  message: 'Pick a tape — it drops onto the deck on the right.',
                 ),
-              ),
-              const SizedBox(width: CassetteSpace.lg),
-              SizedBox(
-                width: CassetteSizes.sidebarWidth,
-                child: _WideDeck(selected: selected, notifier: notifier),
-              ),
+                const SizedBox(height: CassetteSpace.md),
+              ],
+              filters,
             ],
           ),
-        );
-      },
+        ),
+        shelf(),
+      ],
+    );
+    if (!wide) return shelfSlivers;
+
+    final selected =
+        items.where((item) => item.id == state.selectedId).firstOrNull ??
+        items.first;
+    return SliverCrossAxisGroup(
+      slivers: [
+        shelfSlivers,
+        SliverConstrainedCrossAxis(
+          maxExtent: CassetteSizes.sidebarWidth + CassetteSpace.lg,
+          sliver: SliverPadding(
+            padding: const EdgeInsetsDirectional.only(start: CassetteSpace.lg),
+            sliver: SliverToBoxAdapter(
+              child: _WideDeck(selected: selected, notifier: notifier),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -499,6 +495,9 @@ class _FilterRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cassette;
     final channels = state.channels;
+    final selectedChannel = channels.contains(state.channel)
+        ? state.channel!
+        : '';
     return Wrap(
       spacing: CassetteSpace.sm,
       runSpacing: CassetteSpace.xs,
@@ -540,31 +539,42 @@ class _FilterRow extends StatelessWidget {
           ],
         ),
         if (channels.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: channels.contains(state.channel) ? state.channel : '',
-              onChanged: notifier.setChannel,
-              items: [
-                const DropdownMenuItem(
-                  value: '',
+          PopupMenuButton<String>(
+            tooltip: 'Filter by artist or channel',
+            initialValue: selectedChannel,
+            onSelected: notifier.setChannel,
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: '',
+                child: Text('All artists / channels'),
+              ),
+              for (final channel in channels)
+                PopupMenuItem(
+                  value: channel,
                   child: Text(
-                    'All artists / channels',
+                    channel,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                for (final channel in channels)
-                  DropdownMenuItem(
-                    value: channel,
+            ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220, minHeight: 48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
                     child: Text(
-                      channel,
+                      selectedChannel.isEmpty
+                          ? 'All artists / channels'
+                          : selectedChannel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-              ],
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
             ),
           ),
         IconButton(
@@ -593,43 +603,31 @@ class _Grid extends StatelessWidget {
     required this.items,
     required this.notifier,
     required this.selectOnly,
+    required this.width,
   });
   final List<MediaItem> items;
   final LibraryNotifier notifier;
   final bool selectOnly;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        // Responsive columns: 1 on narrow, 2 on medium, 3 on wide
-        final crossAxisCount = width < 450
-            ? 1
-            : width < 700
-            ? 2
-            : 3;
-        return SliverGrid.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            mainAxisExtent:
-                ((width - (crossAxisCount - 1) * 12) / crossAxisCount) *
-                    9 /
-                    16 +
-                36 * MediaQuery.textScalerOf(context).scale(1) +
-                14 * MediaQuery.textScalerOf(context).scale(1) +
-                30,
-          ),
-          itemCount: items.length,
-          itemBuilder: (context, i) => _MediaCard(
-            item: items[i],
-            notifier: notifier,
-            selectOnly: selectOnly,
-          ),
-        );
-      },
+    final crossAxisCount = width < 450 ? 1 : (width < 700 ? 2 : 3);
+    final columnWidth = (width - (crossAxisCount - 1) * 12) / crossAxisCount;
+    final textScaler = MediaQuery.textScalerOf(context);
+    return SliverGrid.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        mainAxisExtent: columnWidth * 9 / 16 + textScaler.scale(50) + 30,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) => _MediaCard(
+        item: items[i],
+        notifier: notifier,
+        selectOnly: selectOnly,
+      ),
     );
   }
 }
@@ -644,16 +642,32 @@ class _List extends StatelessWidget {
   final LibraryNotifier notifier;
   final bool selectOnly;
 
+  static const _spacing = 8.0;
+
   @override
   Widget build(BuildContext context) {
-    return SliverList.separated(
+    Widget buildRow(BuildContext context, int index) {
+      final item = items[index];
+      return Padding(
+        key: ValueKey(item.id),
+        padding: const EdgeInsets.only(bottom: _spacing),
+        child: _MediaListTile(
+          item: item,
+          notifier: notifier,
+          selectOnly: selectOnly,
+        ),
+      );
+    }
+
+    // Fixed extents let Flutter jump straight to distant rows. Let large text
+    // size the row naturally so accessibility settings never clip the labels.
+    if (MediaQuery.textScalerOf(context) != TextScaler.noScaling) {
+      return SliverList.builder(itemCount: items.length, itemBuilder: buildRow);
+    }
+    return SliverFixedExtentList.builder(
+      itemExtent: _MediaListTile.minHeight + _spacing,
       itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, i) => _MediaListTile(
-        item: items[i],
-        notifier: notifier,
-        selectOnly: selectOnly,
-      ),
+      itemBuilder: buildRow,
     );
   }
 }
@@ -846,6 +860,8 @@ class _MediaListTile extends ConsumerWidget {
   final LibraryNotifier notifier;
   final bool selectOnly;
 
+  static const minHeight = 64.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
@@ -853,47 +869,10 @@ class _MediaListTile extends ConsumerWidget {
       libraryProvider.select((state) => state.selectedId == item.id),
     );
     return CassettePanel(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: EdgeInsets.zero,
       borderColor: selected ? c.accent : null,
       borderWidth: selected ? CassetteStroke.thick : CassetteStroke.regular,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: SizedBox(
-          width: 48,
-          height: 48,
-          child: MediaThumbnail(
-            url: item.thumbnailUrl,
-            filePath: item.thumbnailPath,
-            icon: item.kind == MediaKind.video
-                ? Icons.movie_rounded
-                : Icons.audiotrack_rounded,
-          ),
-        ),
-        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          _mediaCaption(item),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: CassetteTypography.monoStyle(size: 10, color: c.inkMuted),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: item.isFavorite
-                  ? 'Remove from favorites'
-                  : 'Add to favorites',
-              icon: Icon(
-                item.isFavorite
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                color: item.isFavorite ? c.accent : c.inkMuted,
-              ),
-              onPressed: () => notifier.toggleFavorite(item.id),
-            ),
-            _MediaMenu(item: item, notifier: notifier),
-          ],
-        ),
+      child: InkWell(
         onTap: () {
           if (selectOnly) {
             SoundService.instance.click();
@@ -902,6 +881,63 @@ class _MediaListTile extends ConsumerWidget {
           }
           openMedia(context, ref, item, notifier);
         },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: minHeight),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                MediaThumbnail(
+                  width: 48,
+                  height: 48,
+                  url: item.thumbnailUrl,
+                  filePath: item.thumbnailPath,
+                  showLoadingIndicator: false,
+                  icon: item.kind == MediaKind.video
+                      ? Icons.movie_rounded
+                      : Icons.audiotrack_rounded,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      Text(
+                        _mediaCaption(item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CassetteTypography.monoStyle(
+                          size: 10,
+                          color: c.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: item.isFavorite
+                      ? 'Remove from favorites'
+                      : 'Add to favorites',
+                  icon: Icon(
+                    item.isFavorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: item.isFavorite ? c.accent : c.inkMuted,
+                  ),
+                  onPressed: () => notifier.toggleFavorite(item.id),
+                ),
+                _MediaMenu(item: item, notifier: notifier),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

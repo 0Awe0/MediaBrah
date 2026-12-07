@@ -17,11 +17,11 @@ class PageLayout extends StatelessWidget {
       CassetteSpace.lg,
       CassetteSpace.xxl,
     ),
-  }) : slivers = null;
+  }) : sliverBuilder = null;
 
   const PageLayout.slivers({
     super.key,
-    required this.slivers,
+    required this.sliverBuilder,
     this.maxWidth = CassetteSizes.contentMaxWidth,
     this.padding = const EdgeInsets.fromLTRB(
       CassetteSpace.lg,
@@ -32,7 +32,7 @@ class PageLayout extends StatelessWidget {
   }) : children = const [];
 
   final List<Widget> children;
-  final List<Widget>? slivers;
+  final List<Widget> Function(double contentWidth)? sliverBuilder;
   final double maxWidth;
   final EdgeInsets padding;
 
@@ -42,15 +42,24 @@ class PageLayout extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          child: slivers == null
+          child: sliverBuilder == null
               ? ListView(padding: padding, children: children)
-              : CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: padding,
-                      sliver: SliverMainAxisGroup(slivers: slivers!),
-                    ),
-                  ],
+              : LayoutBuilder(
+                  builder: (context, constraints) => CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: padding,
+                        sliver: SliverMainAxisGroup(
+                          slivers: sliverBuilder!(
+                            (constraints.maxWidth - padding.horizontal).clamp(
+                              0.0,
+                              maxWidth,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
         ),
       ),
