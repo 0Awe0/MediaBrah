@@ -116,74 +116,83 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final notifier = ref.read(libraryProvider.notifier);
     final c = context.cassette;
 
-    return PageLayout(
-      children: [
-        PageHeader(
-          title: 'Library',
-          subtitle: 'Your shelf of tapes',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+    return PageLayout.slivers(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              IconButton(
-                tooltip: state.vaultUnlocked
-                    ? 'Lock private vault'
-                    : 'Unlock private vault${state.vaultCount > 0 ? ' (${state.vaultCount})' : ''}',
-                onPressed: _toggleVault,
-                icon: Icon(
-                  state.vaultUnlocked
-                      ? Icons.lock_open_rounded
-                      : Icons.lock_outline_rounded,
-                  color: state.vaultUnlocked ? c.accent : c.inkMuted,
-                ),
-              ),
-              IconButton(
-                tooltip: _importing ? 'Importing files…' : 'Import media files',
-                onPressed: _importing ? null : _importFiles,
-                icon: _importing
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.file_open_outlined),
-              ),
-              IconButton(
-                tooltip: 'Scan downloads folder',
-                icon: Icon(Icons.folder_open_rounded, color: c.inkMuted),
-                onPressed: () async {
-                  final count = await notifier.scanAndImportDownloads();
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        count > 0
-                            ? '$count ${count == 1 ? 'tape' : 'tapes'} added or updated.'
-                            : 'No library changes found.',
+              PageHeader(
+                title: 'Library',
+                subtitle: 'Your shelf of tapes',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: state.vaultUnlocked
+                          ? 'Lock private vault'
+                          : 'Unlock private vault${state.vaultCount > 0 ? ' (${state.vaultCount})' : ''}',
+                      onPressed: _toggleVault,
+                      icon: Icon(
+                        state.vaultUnlocked
+                            ? Icons.lock_open_rounded
+                            : Icons.lock_outline_rounded,
+                        color: state.vaultUnlocked ? c.accent : c.inkMuted,
                       ),
                     ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: CassetteSpace.md),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < _tabs.length; i++) ...[
-                if (i > 0) const SizedBox(width: CassetteSpace.sm),
-                ChoiceChip(
-                  label: Text(_tabs[i].toUpperCase()),
-                  selected: state.selectedTab == i,
-                  onSelected: (_) => notifier.setTab(i),
+                    IconButton(
+                      tooltip: _importing
+                          ? 'Importing files…'
+                          : 'Import media files',
+                      onPressed: _importing ? null : _importFiles,
+                      icon: _importing
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.file_open_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Scan downloads folder',
+                      icon: Icon(Icons.folder_open_rounded, color: c.inkMuted),
+                      onPressed: () async {
+                        final count = await notifier.scanAndImportDownloads();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              count > 0
+                                  ? '$count ${count == 1 ? 'tape' : 'tapes'} added or updated.'
+                                  : 'No library changes found.',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
+              const SizedBox(height: CassetteSpace.md),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _tabs.length; i++) ...[
+                      if (i > 0) const SizedBox(width: CassetteSpace.sm),
+                      ChoiceChip(
+                        label: Text(_tabs[i].toUpperCase()),
+                        selected: state.selectedTab == i,
+                        onSelected: (_) => notifier.setTab(i),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: CassetteSpace.md),
             ],
           ),
         ),
-        const SizedBox(height: CassetteSpace.md),
         _buildTabContent(context, ref, state, notifier, c),
       ],
     );
@@ -218,13 +227,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           accent: c.accent,
         );
       case 2:
-        return _PlaylistsTabPlaceholder();
+        return SliverToBoxAdapter(child: _PlaylistsTabPlaceholder());
       case 3:
         return _DownloadsTab(state: state, notifier: notifier);
       case 4:
         return _HistoryTab(state: state, notifier: notifier);
       default:
-        return const SizedBox.shrink();
+        return const SliverToBoxAdapter();
     }
   }
 }
@@ -255,7 +264,7 @@ class _MediaTab extends ConsumerWidget {
       if (state.format != null && state.format!.isNotEmpty) state.format!,
     }.toList()..sort();
 
-    final shelf = Column(
+    final filters = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Search
@@ -275,79 +284,84 @@ class _MediaTab extends ConsumerWidget {
           accent: accent,
         ),
         const SizedBox(height: CassetteSpace.md),
-        if (state.loading)
-          const Padding(
+      ],
+    );
+
+    Widget shelf({required bool selectOnly}) {
+      if (state.loading) {
+        return const SliverToBoxAdapter(
+          child: Padding(
             padding: EdgeInsets.all(24),
             child: Center(child: Text('Loading tapes...')),
-          )
-        else if (items.isEmpty)
-          EmptyStateCard(
+          ),
+        );
+      }
+      if (items.isEmpty) {
+        return SliverToBoxAdapter(
+          child: EmptyStateCard(
             icon: emptyIcon,
             iconColor: accent,
             title: emptyTitle,
             message: emptyMessage,
-          )
-        else if (state.viewMode == LibraryViewMode.grid)
-          _Grid(items: items, notifier: notifier, selectOnly: false)
-        else
-          _List(items: items, notifier: notifier, selectOnly: false),
-      ],
-    );
+          ),
+        );
+      }
+      return state.viewMode == LibraryViewMode.grid
+          ? _Grid(items: items, notifier: notifier, selectOnly: selectOnly)
+          : _List(items: items, notifier: notifier, selectOnly: selectOnly);
+    }
 
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, constraints) {
         // Narrow windows keep the phone layout: one scrolling shelf.
-        if (constraints.maxWidth < 980 || items.isEmpty) return shelf;
+        if (constraints.crossAxisExtent < 980 || items.isEmpty) {
+          return SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(child: filters),
+              shelf(selectOnly: false),
+            ],
+          );
+        }
 
         final selected =
             items.where((item) => item.id == state.selectedId).firstOrNull ??
             items.first;
         final shelfWidth =
-            constraints.maxWidth -
+            constraints.crossAxisExtent -
             CassetteSizes.sidebarWidth -
             CassetteSpace.lg;
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: shelfWidth,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _WideShelfHint(
-                    message:
-                        'Pick a tape — it drops onto the deck on the right.',
-                  ),
-                  const SizedBox(height: CassetteSpace.md),
-                  TextField(
-                    onChanged: notifier.setQuery,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search_rounded),
-                      hintText: 'Search tapes...',
+        return SliverToBoxAdapter(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: shelfWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _WideShelfHint(
+                      message:
+                          'Pick a tape — it drops onto the deck on the right.',
                     ),
-                  ),
-                  const SizedBox(height: CassetteSpace.sm),
-                  _FilterRow(
-                    state: state,
-                    notifier: notifier,
-                    formats: formats,
-                    accent: accent,
-                  ),
-                  const SizedBox(height: CassetteSpace.md),
-                  if (state.viewMode == LibraryViewMode.grid)
-                    _Grid(items: items, notifier: notifier, selectOnly: true)
-                  else
-                    _List(items: items, notifier: notifier, selectOnly: true),
-                ],
+                    const SizedBox(height: CassetteSpace.md),
+                    filters,
+                    CustomScrollView(
+                      primary: false,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      slivers: [shelf(selectOnly: true)],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: CassetteSpace.lg),
-            SizedBox(
-              width: CassetteSizes.sidebarWidth,
-              child: _WideDeck(selected: selected, notifier: notifier),
-            ),
-          ],
+              const SizedBox(width: CassetteSpace.lg),
+              SizedBox(
+                width: CassetteSizes.sidebarWidth,
+                child: _WideDeck(selected: selected, notifier: notifier),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -586,24 +600,22 @@ class _Grid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
         // Responsive columns: 1 on narrow, 2 on medium, 3 on wide
-        final crossAxisCount = constraints.maxWidth < 450
+        final crossAxisCount = width < 450
             ? 1
-            : constraints.maxWidth < 700
+            : width < 700
             ? 2
             : 3;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+        return SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
             mainAxisExtent:
-                ((constraints.maxWidth - (crossAxisCount - 1) * 12) /
-                        crossAxisCount) *
+                ((width - (crossAxisCount - 1) * 12) / crossAxisCount) *
                     9 /
                     16 +
                 36 * MediaQuery.textScalerOf(context).scale(1) +
@@ -634,9 +646,7 @@ class _List extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
+    return SliverList.separated(
       itemCount: items.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, i) => _MediaListTile(
@@ -702,7 +712,9 @@ class _MediaCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
-    final selected = ref.watch(libraryProvider).selectedId == item.id;
+    final selected = ref.watch(
+      libraryProvider.select((state) => state.selectedId == item.id),
+    );
     return CassettePanel(
       padding: EdgeInsets.zero,
       borderColor: selected ? c.accent : null,
@@ -837,7 +849,9 @@ class _MediaListTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
-    final selected = ref.watch(libraryProvider).selectedId == item.id;
+    final selected = ref.watch(
+      libraryProvider.select((state) => state.selectedId == item.id),
+    );
     return CassettePanel(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       borderColor: selected ? c.accent : null,
@@ -1082,10 +1096,12 @@ class _DownloadsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final downloaded = state.revealed;
     if (downloaded.isEmpty) {
-      return const EmptyStateCard(
-        icon: Icons.download_rounded,
-        title: 'No downloads yet',
-        message: 'Downloaded tapes will appear here.',
+      return const SliverToBoxAdapter(
+        child: EmptyStateCard(
+          icon: Icons.download_rounded,
+          title: 'No downloads yet',
+          message: 'Downloaded tapes will appear here.',
+        ),
       );
     }
     return _List(items: downloaded, notifier: notifier, selectOnly: false);
@@ -1101,10 +1117,12 @@ class _HistoryTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final history = state.recentlyPlayed;
     if (history.isEmpty) {
-      return const EmptyStateCard(
-        icon: Icons.history_rounded,
-        title: 'Nothing played yet',
-        message: 'Tapes you play will show up here.',
+      return const SliverToBoxAdapter(
+        child: EmptyStateCard(
+          icon: Icons.history_rounded,
+          title: 'Nothing played yet',
+          message: 'Tapes you play will show up here.',
+        ),
       );
     }
     return _List(items: history, notifier: notifier, selectOnly: false);

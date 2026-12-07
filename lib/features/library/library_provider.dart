@@ -187,6 +187,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   bool _autoScanScheduled = false;
   Future<int>? _activeScan;
+  bool _refreshingKnownFiles = false;
 
   @override
   LibraryState build() {
@@ -197,10 +198,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
       // Drop obviously invalid or duplicated entries so they stop showing up.
       unawaited(repo.saveAll(cleaned));
     }
-    // Scan once per session. On Android this is what makes files that were
-    // downloaded before the library index existed show up, and on Windows it
-    // repairs missing duration/thumbnail metadata. Doing it in build()
-    // directly would cause a circular dependency on this provider.
+    // Discover files once per session. Re-probing the existing library while
+    // the user opens the app competes with scrolling and playback.
     if (!_autoScanScheduled) {
       _autoScanScheduled = true;
       unawaited(Future.microtask(() => _autoImportFromDownloads()));
@@ -231,8 +230,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   Future<void> _autoImportFromDownloads() async {
-    await scanAndImportDownloads();
-    // State already updated via scanAndImportDownloads -> _load()
+    if (ref.mounted) await scanAndImportDownloads(refreshKnownFiles: false);
   }
 
   /// Removes entries that cannot be played and collapses duplicates so the
@@ -413,10 +411,20 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// Scans download folders. Returns the number of tapes added or updated.
   ///
   /// Also refreshes known MP3 tags, even for tapes in an older download folder.
-  Future<int> scanAndImportDownloads() =>
-      _activeScan ??= _scanDownloads().whenComplete(() => _activeScan = null);
+  Future<int> scanAndImportDownloads({bool refreshKnownFiles = true}) {
+    final active = _activeScan;
+    if (active != null) {
+      if (!refreshKnownFiles || _refreshingKnownFiles) return active;
+      return active.then((added) async {
+        return ref.mounted ? added + await scanAndImportDownloads() : added;
+      });
+    }
+    _refreshingKnownFiles = refreshKnownFiles;
+    return _activeScan = _scanDownloads(refreshKnownFiles: refreshKnownFiles)
+        .whenComplete(() => _activeScan = null);
+  }
 
-  Future<int> _scanDownloads() async {
+  Future<int> _scanDownloads({required bool refreshKnownFiles}) async {
     final repo = ref.read(libraryRepositoryProvider);
     final prefs = AppPreferencesStore.read();
     final existingByPath = {
@@ -438,7 +446,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final scannedPaths = <String>{};
     for (final downloadDir in dirsToScan) {
       final dir = Directory(downloadDir);
-      if (!dir.existsSync()) continue;
+      if (!await dir.exists()) continue;
       try {
         await for (final entity in dir.list(recursive: true)) {
           if (entity is! File) continue;
@@ -447,6 +455,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
               .toLowerCase()
               .replaceFirst('.', '');
           if (!_isMediaExt(ext)) continue;
+          if (!refreshKnownFiles && existingByPath.containsKey(entity.path)) {
+            continue;
+          }
           if (!scannedPaths.add(entity.path)) continue;
           try {
             if (await _importOrRepair(entity, existingByPath, repo)) changed++;
@@ -458,7 +469,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
         // Skip folders we cannot read.
       }
     }
-    for (final item in existingByPath.values) {
+    for (final item
+        in refreshKnownFiles ? existingByPath.values : const <MediaItem>[]) {
       if (!item.isMp3 || !scannedPaths.add(item.localPath)) continue;
       try {
         if (await _importOrRepair(File(item.localPath), existingByPath, repo)) {
@@ -510,7 +522,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
         if (existingByPath.containsKey(targetPath)) continue;
         final info = await extractLocalMediaInfo(targetPath);
-        final item = _itemForFile(File(targetPath), ext, info);
+        final item = await _itemForFile(File(targetPath), ext, info);
         await repo.upsert(item);
         existingByPath[targetPath] = item;
         added++;
@@ -540,23 +552,29 @@ class LibraryNotifier extends Notifier<LibraryState> {
       });
     }
 
-    final item = _itemForFile(file, ext, info);
+    final item = await _itemForFile(file, ext, info);
     await repo.upsert(item);
     existingByPath[file.path] = item;
     return true;
   }
 
-  MediaItem _itemForFile(File file, String ext, LocalMediaInfo? info) {
+  Future<MediaItem> _itemForFile(
+    File file,
+    String ext,
+    LocalMediaInfo? info,
+  ) async {
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file) {
+      throw FileSystemException('Media file is no longer available', file.path);
+    }
     final item = MediaItem(
       id: Uuid().v4(),
       title: _prettyTitle(file.path),
       localPath: file.path,
       kind: _isAudioExt(ext) ? MediaKind.audio : MediaKind.video,
       format: ext,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        file.lastModifiedSync().millisecondsSinceEpoch,
-      ),
-      sizeBytes: file.lengthSync(),
+      createdAt: stat.modified,
+      sizeBytes: stat.size,
     );
     return info?.applyTo(item) ?? item;
   }

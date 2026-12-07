@@ -9,6 +9,7 @@ import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/features/library/library_screen.dart';
 import 'package:mediabrah/widgets/cassette_deck.dart';
+import 'package:mediabrah/widgets/media_thumbnail.dart';
 
 class _FakeDeck extends DeckPlayback {
   MediaItem? _current;
@@ -100,6 +101,58 @@ class _FakeRepo implements LibraryRepository {
 }
 
 void main() {
+  testWidgets('a large phone shelf only builds items near the viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _FakeRepo([
+      for (var i = 0; i < 500; i++)
+        MediaItem(
+          id: 'song-$i',
+          title: 'Song $i',
+          localPath: 'song-$i.mp3',
+          kind: MediaKind.audio,
+          format: 'mp3',
+          createdAt: DateTime(2026).subtract(Duration(minutes: i)),
+        ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          theme: CassetteTheme.light(),
+          home: const Scaffold(body: LibraryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MUSIC'));
+    await tester.pumpAndSettle();
+    expect(find.text('Song 0'), findsOneWidget);
+    expect(find.text('Song 499'), findsNothing);
+    expect(find.byType(MediaThumbnail).evaluate().length, lessThan(12));
+
+    await tester.tap(find.byTooltip('List view'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaThumbnail).evaluate().length, lessThan(30));
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Song 22'),
+      260,
+      scrollable: scrollable,
+    );
+    expect(find.text('Song 22'), findsOneWidget);
+    expect(find.byType(MediaThumbnail).evaluate().length, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long artist names fit the Library filter on a narrow phone', (
     tester,
   ) async {

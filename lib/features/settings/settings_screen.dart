@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,6 +24,11 @@ import '../../widgets/section_header.dart';
 import 'convert_dialog.dart';
 import 'download_folder_dialog.dart';
 
+final _storageUsageProvider = FutureProvider.autoDispose((ref) {
+  final items = ref.watch(libraryProvider.select((state) => state.items));
+  return compute(measureLibraryUsage, items);
+});
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -38,8 +44,11 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(themeSettingsProvider);
     final notifier = ref.read(themeSettingsProvider.notifier);
     final prefs = ref.watch(appPreferencesProvider);
-    final queueState = ref.watch(downloadQueueProvider);
-    final usage = measureLibraryUsage(ref.watch(libraryProvider).items);
+    final downloadDirectory = ref.watch(
+      downloadQueueProvider.select((state) => state.downloadDirectory),
+    );
+    final storageUsage = ref.watch(_storageUsageProvider);
+    final usage = storageUsage.value;
 
     return PageLayout(
       maxWidth: 820,
@@ -218,7 +227,7 @@ class SettingsScreen extends ConsumerWidget {
                 leading: Icon(Icons.folder_rounded, color: c.inkMuted),
                 title: const Text('Download folder'),
                 subtitle: Text(
-                  queueState.downloadDirectory ?? 'Choose where tapes land',
+                  downloadDirectory ?? 'Choose where tapes land',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -226,7 +235,7 @@ class SettingsScreen extends ConsumerWidget {
                 onTap: () async {
                   final path = await showDownloadFolderDialog(
                     context,
-                    current: queueState.downloadDirectory,
+                    current: downloadDirectory,
                   );
                   if (path == null || !context.mounted) return;
                   final target = path.isEmpty ? null : path;
@@ -241,12 +250,20 @@ class SettingsScreen extends ConsumerWidget {
                   Icons.pie_chart_outline_rounded,
                   color: c.inkMuted,
                 ),
-                title: Text('${formatBytes(usage.totalBytes)} used'),
-                subtitle: Text(
-                  usage.missingCount > 0
-                      ? '${usage.fileCount} files · ${usage.missingCount} missing'
-                      : '${usage.fileCount} files in your library',
+                title: Text(
+                  usage != null
+                      ? '${formatBytes(usage.totalBytes)} used'
+                      : storageUsage.hasError
+                      ? 'Storage usage unavailable'
+                      : 'Checking storage…',
                 ),
+                subtitle: usage == null
+                    ? null
+                    : Text(
+                        usage.missingCount > 0
+                            ? '${usage.fileCount} files · ${usage.missingCount} missing'
+                            : '${usage.fileCount} files in your library',
+                      ),
               ),
               const Divider(height: 1),
               ListTile(
