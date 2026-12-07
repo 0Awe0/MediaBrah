@@ -178,7 +178,10 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         : 'The source did not report a supported preset resolution.';
   }
 
-  List<_SubtitleMode> get _subtitleModes => Platform.isAndroid
+  bool get _subtitleSidecarsOnly =>
+      Platform.isAndroid || _kind == DownloadKind.audio;
+
+  List<_SubtitleMode> get _subtitleModes => _subtitleSidecarsOnly
       ? const [_SubtitleMode.off, _SubtitleMode.srtEnglish, _SubtitleMode.all]
       : _SubtitleMode.values;
 
@@ -201,17 +204,16 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   List<String> _buildExtras() {
+    final subtitleMode =
+        _subtitleMode == _SubtitleMode.english && _subtitleSidecarsOnly
+        ? _SubtitleMode.srtEnglish
+        : _subtitleMode;
     final extras = <String>[];
-    switch (_subtitleMode) {
+    switch (subtitleMode) {
       case _SubtitleMode.off:
         break;
       case _SubtitleMode.english:
-        extras.addAll([
-          Platform.isAndroid ? '--write-subs' : '--embed-subs',
-          '--sub-langs',
-          'en,en-orig',
-          if (Platform.isAndroid) ...['--convert-subs', 'srt'],
-        ]);
+        extras.addAll(['--embed-subs', '--sub-langs', 'en,en-orig']);
       case _SubtitleMode.srtEnglish:
         // Keep the subtitle as a sidecar .srt next to the media for players
         // that do not read embedded tracks.
@@ -224,11 +226,16 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         ]);
       case _SubtitleMode.all:
         extras.addAll([
-          Platform.isAndroid ? '--write-subs' : '--embed-subs',
+          _subtitleSidecarsOnly ? '--write-subs' : '--embed-subs',
           '--sub-langs',
           'all',
-          if (Platform.isAndroid) ...['--convert-subs', 'srt'],
+          if (_subtitleSidecarsOnly) ...['--convert-subs', 'srt'],
         ]);
+    }
+    if (subtitleMode == _SubtitleMode.srtEnglish &&
+        !Platform.isAndroid &&
+        _inspected.link.isYouTube) {
+      extras.add('--write-auto-subs');
     }
     if (_trimEnabled) {
       final start = _trimStartController.text.trim();
@@ -558,9 +565,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       ),
                   ],
                 ),
-                if (Platform.isAndroid)
+                if (_subtitleSidecarsOnly)
                   Text(
-                    'Android saves subtitles as .srt beside the video.',
+                    _kind == DownloadKind.audio
+                        ? 'Source captions appear under Lyrics in the music player.'
+                        : 'Android saves subtitles as .srt beside the video.',
                     style: CassetteTypography.monoStyle(
                       size: 10,
                       color: c.inkMuted,

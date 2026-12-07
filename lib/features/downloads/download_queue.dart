@@ -9,6 +9,7 @@ import '../../core/engine/download_engine_provider.dart';
 import '../../core/engine/download_job.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/engine/local_media_info.dart';
+import '../../core/links/media_link.dart';
 import '../../core/lyrics/track_lyrics.dart';
 import '../../core/services/foreground_download_service.dart';
 import '../../core/services/sound_service.dart';
@@ -29,6 +30,7 @@ class DownloadQueueState {
     this.isPaused = false,
     this.isOnWifi = true,
     this.downloadDirectory,
+    this.youtubeCoolingDown = false,
   });
 
   final List<DownloadTask> tasks;
@@ -44,6 +46,7 @@ class DownloadQueueState {
 
   /// Updated by the connectivity watcher on Android.
   final bool isOnWifi;
+  final bool youtubeCoolingDown;
 
   /// Folder for finished tapes. Null until one is chosen on Android.
   final String? downloadDirectory;
@@ -85,6 +88,7 @@ class DownloadQueueState {
     bool? isOnWifi,
     String? downloadDirectory,
     bool clearDownloadDirectory = false,
+    bool? youtubeCoolingDown,
   }) {
     return DownloadQueueState(
       tasks: tasks ?? this.tasks,
@@ -92,6 +96,7 @@ class DownloadQueueState {
       wifiOnly: wifiOnly ?? this.wifiOnly,
       isPaused: isPaused ?? this.isPaused,
       isOnWifi: isOnWifi ?? this.isOnWifi,
+      youtubeCoolingDown: youtubeCoolingDown ?? this.youtubeCoolingDown,
       downloadDirectory: clearDownloadDirectory
           ? null
           : (downloadDirectory ?? this.downloadDirectory),
@@ -108,6 +113,11 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   // Includes engines still starting or stopping. A task must never have two
   // sessions writing to the same output after a fast pause/resume.
   final Set<String> _inFlight = <String>{};
+  final Map<String, int> _rateLimitRetries = {};
+  Timer? _youtubeCooldown;
+  Timer? _youtubeStartGap;
+  String? _youtubeInFlight;
+  int _consecutiveLimits = 0;
   int _nextId = 0;
   bool _disposed = false;
 
@@ -115,6 +125,8 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   DownloadQueueState build() {
     ref.onDispose(() {
       _disposed = true;
+      _youtubeCooldown?.cancel();
+      _youtubeStartGap?.cancel();
       for (final session in _sessions.values) {
         unawaited(session.stop());
       }
@@ -237,6 +249,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   Future<void> cancel(String id) async {
     final task = state.taskById(id);
     if (task == null || !task.canCancel) return;
+    _rateLimitRetries.remove(id);
 
     _replace(
       id,
@@ -281,6 +294,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
 
   /// Removes a task. Running tasks are stopped first.
   Future<void> remove(String id) async {
+    _rateLimitRetries.remove(id);
     await _sessions.remove(id)?.stop();
     _set(
       state.copyWith(
@@ -429,10 +443,15 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     while (running < state.maxConcurrent) {
       DownloadTask? next;
       for (final task in state.tasks) {
-        if (task.isQueued && !_inFlight.contains(task.id)) {
-          next = task;
-          break;
+        if (!task.isQueued || _inFlight.contains(task.id)) continue;
+        if (MediaLinkParser.isYouTubeHost(task.url.host) &&
+            (_youtubeInFlight != null ||
+                state.youtubeCoolingDown ||
+                _youtubeStartGap?.isActive == true)) {
+          continue;
         }
+        next = task;
+        break;
       }
       if (next == null) return;
       // Mark as running synchronously so the loop cannot pick it twice.
@@ -445,6 +464,10 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         ),
       );
       _inFlight.add(next.id);
+      if (MediaLinkParser.isYouTubeHost(next.url.host)) {
+        _youtubeInFlight = next.id;
+        _youtubeStartGap = Timer(const Duration(seconds: 3), _pump);
+      }
       unawaited(_start(next));
       running++;
     }
@@ -454,8 +477,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     final directory = state.downloadDirectory;
     if (directory == null) {
       _fail(task.id, 'Pick a download folder in Settings first.');
-      _inFlight.remove(task.id);
-      _pump();
+      _release(task.id);
       return;
     }
 
@@ -464,8 +486,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       engine = ref.read(downloadEngineProvider);
     } on Object catch (error) {
       _fail(task.id, error.toString());
-      _inFlight.remove(task.id);
-      _pump();
+      _release(task.id);
       return;
     }
 
@@ -510,15 +531,27 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         return;
       }
 
+      final youtube = MediaLinkParser.isYouTubeHost(task.url.host);
+      final limited =
+          youtube &&
+          (result.rateLimited ||
+              (!result.isSuccess &&
+                  YouTubeRateLimitException.matches(result.error)));
+      if (limited) deferYouTube();
       if (result.isSuccess) {
+        _rateLimitRetries.remove(task.id);
+        if (youtube && !limited && !state.youtubeCoolingDown) {
+          _consecutiveLimits = 0;
+        }
         final finishedPath = result.filePath ?? task.filePath;
         _replace(
           task.id,
           (current) => current.copyWith(
             status: DownloadStatus.completed,
-            progress: const DownloadProgress(
+            progress: DownloadProgress(
               stage: DownloadStage.completed,
               fraction: 1,
+              message: result.warning,
             ),
             filePath: finishedPath,
             clearError: true,
@@ -529,13 +562,21 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         // [Ref.mounted] because this runs after async gaps.
         unawaited(_importToLibrary(task, finishedPath));
         unawaited(SoundService.instance.complete());
+      } else if (limited) {
+        _retryAfterRateLimit(task.id);
       } else {
         _fail(task.id, result.error ?? 'The tape stopped before it finished.');
       }
     } on EngineException catch (error) {
       _sessions.remove(task.id);
       if (!_disposed && state.taskById(task.id)?.isRunning == true) {
-        _fail(task.id, error.message);
+        if (error is YouTubeRateLimitException &&
+            MediaLinkParser.isYouTubeHost(task.url.host)) {
+          deferYouTube();
+          _retryAfterRateLimit(task.id);
+        } else {
+          _fail(task.id, error.message);
+        }
       }
     } on Object {
       _sessions.remove(task.id);
@@ -543,10 +584,56 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
         _fail(task.id, 'Something went wrong while saving that tape.');
       }
     } finally {
-      await progressSubscription?.cancel();
-      _inFlight.remove(task.id);
-      _pump();
+      // The session has ended; stream teardown should not hold a queue slot.
+      unawaited(progressSubscription?.cancel().catchError((Object _) {}));
+      _release(task.id);
     }
+  }
+
+  void deferYouTube() {
+    if (_disposed || state.youtubeCoolingDown) return;
+    const delays = [
+      Duration(minutes: 1),
+      Duration(minutes: 2),
+      Duration(minutes: 4),
+    ];
+    final delay = delays[_consecutiveLimits];
+    if (_consecutiveLimits < delays.length - 1) _consecutiveLimits++;
+    _youtubeCooldown = Timer(delay, () {
+      if (_disposed) return;
+      _set(state.copyWith(youtubeCoolingDown: false));
+      _pump();
+    });
+    _set(state.copyWith(youtubeCoolingDown: true));
+  }
+
+  void _retryAfterRateLimit(String id) {
+    final attempts = (_rateLimitRetries[id] ?? 0) + 1;
+    if (attempts > 3) {
+      _fail(
+        id,
+        'YouTube is still limiting requests. Try this download again later.',
+      );
+      return;
+    }
+    _rateLimitRetries[id] = attempts;
+    _replace(
+      id,
+      (task) => task.copyWith(
+        status: DownloadStatus.queued,
+        progress: const DownloadProgress(
+          stage: DownloadStage.starting,
+          message: 'YouTube rate limit · will retry automatically',
+        ),
+        clearError: true,
+      ),
+    );
+  }
+
+  void _release(String id) {
+    _inFlight.remove(id);
+    if (_youtubeInFlight == id) _youtubeInFlight = null;
+    _pump();
   }
 
   DownloadJob _jobFor(DownloadTask task, String directory) {
@@ -563,6 +650,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   }
 
   void _fail(String id, String message) {
+    _rateLimitRetries.remove(id);
     _replace(
       id,
       (task) => task.copyWith(status: DownloadStatus.failed, error: message),

@@ -526,17 +526,32 @@ class _FilterRow extends StatelessWidget {
           ],
         ),
         if (channels.isNotEmpty)
-          DropdownButton<String>(
-            value: channels.contains(state.channel) ? state.channel : '',
-            onChanged: notifier.setChannel,
-            items: [
-              const DropdownMenuItem(
-                value: '',
-                child: Text('All artists / channels'),
-              ),
-              for (final channel in channels)
-                DropdownMenuItem(value: channel, child: Text(channel)),
-            ],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: channels.contains(state.channel) ? state.channel : '',
+              onChanged: notifier.setChannel,
+              items: [
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text(
+                    'All artists / channels',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                for (final channel in channels)
+                  DropdownMenuItem(
+                    value: channel,
+                    child: Text(
+                      channel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
           ),
         IconButton(
           tooltip: 'Grid view',

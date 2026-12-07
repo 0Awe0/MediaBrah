@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 import 'package:video_player/video_player.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -11,6 +10,7 @@ import '../../core/models/media_item.dart';
 import '../../core/settings/player_preferences.dart';
 import '../../core/services/native_video.dart';
 import '../../core/subtitles/subtitle_parser.dart';
+import '../../core/subtitles/subtitle_sidecars.dart';
 import '../../core/theme/cassette_colors.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../library/library_provider.dart';
@@ -63,7 +63,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     try {
       final file = File(widget.item.localPath);
       if (file.existsSync()) {
-        _loadSubtitles(file.path);
+        _cues = await SubtitleSidecars.read(file.path);
+        _captionsOn = _cues.isNotEmpty;
       }
       VideoPlayerController controller;
       if (file.existsSync()) {
@@ -92,21 +93,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   void _onTick() {
     if (mounted) setState(() {});
-  }
-
-  void _loadSubtitles(String mediaPath) {
-    for (final extension in const ['.srt', '.vtt']) {
-      final candidate = File('${p.withoutExtension(mediaPath)}$extension');
-      if (!candidate.existsSync()) continue;
-      try {
-        final cues = SubtitleParser.parse(candidate.readAsStringSync());
-        if (cues.isNotEmpty) {
-          _cues = cues;
-          _captionsOn = true;
-          return;
-        }
-      } catch (_) {}
-    }
   }
 
   String? get _currentCaption {

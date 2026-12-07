@@ -13,6 +13,20 @@ class EngineException implements Exception {
   String toString() => 'EngineException: $message';
 }
 
+class YouTubeRateLimitException extends EngineException {
+  const YouTubeRateLimitException()
+    : super(
+        'YouTube is limiting requests. Let the queue cool down before trying again.',
+      );
+
+  static bool matches(String? message) =>
+      message != null &&
+      RegExp(
+        r'\b(?:HTTP(?: Error)? 429|too many requests|rate limit(?:ing|ed)?)\b',
+        caseSensitive: false,
+      ).hasMatch(message);
+}
+
 /// The extraction engine behind MediaBrah. Windows runs the bundled yt-dlp
 /// binary; Android talks to the same tool through a Kotlin bridge.
 abstract interface class DownloadEngine {

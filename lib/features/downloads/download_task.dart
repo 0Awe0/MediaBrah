@@ -111,6 +111,8 @@ class DownloadTask {
     'error': error,
     'extraArguments': extraArguments,
     'fetchLyrics': fetchLyrics,
+    if (status == DownloadStatus.completed && progress.message != null)
+      'completionMessage': progress.message,
   };
 
   /// Restores a history entry. Unreadable or unknown entries are skipped by the
@@ -154,7 +156,9 @@ class DownloadTask {
             ? DownloadStage.completed
             : DownloadStage.starting,
         fraction: status == DownloadStatus.completed ? 1 : null,
-        message: !_isFinished(status)
+        message: status == DownloadStatus.completed
+            ? json['completionMessage'] as String?
+            : !_isFinished(status)
             ? 'Restored after restart — resume when ready.'
             : null,
       ),

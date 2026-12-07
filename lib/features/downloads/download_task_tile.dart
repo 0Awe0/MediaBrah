@@ -281,7 +281,7 @@ String downloadStatusLine(DownloadTask task) {
   final progress = task.progress;
 
   return switch (task.status) {
-    DownloadStatus.queued => 'Waiting for a free reel',
+    DownloadStatus.queued => progress.message ?? 'Waiting for a free reel',
     DownloadStatus.running => switch (progress.stage) {
       DownloadStage.starting => progress.message ?? 'Warming up the deck…',
       DownloadStage.processing => progress.message ?? 'Merging and converting…',
@@ -295,7 +295,7 @@ String downloadStatusLine(DownloadTask task) {
       task.fraction == null
           ? 'Paused'
           : 'Paused at ${(task.fraction! * 100).round()}%',
-    DownloadStatus.completed => _completedLine(task),
+    DownloadStatus.completed => progress.message ?? _completedLine(task),
     DownloadStatus.failed => task.error ?? 'The tape snapped. Try again.',
     DownloadStatus.cancelled => 'Cancelled — partial file kept',
   };

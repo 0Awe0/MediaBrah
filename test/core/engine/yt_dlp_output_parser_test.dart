@@ -6,6 +6,15 @@ import 'package:mediabrah/core/engine/yt_dlp_engine.dart';
 
 void main() {
   group('YtDlpOutputParser', () {
+    test('recognizes YouTube throttling and missing subtitles', () {
+      final parser = YtDlpOutputParser();
+      parser.parse('[info] There are no subtitles for the requested languages');
+      expect(parser.warning, contains('No source subtitles'));
+      expect(parser.rateLimited, isFalse);
+      parser.parse('ERROR: HTTP Error 429: Too Many Requests');
+      expect(parser.rateLimited, isTrue);
+    });
+
     test('parses a downloading progress tick', () {
       final parser = YtDlpOutputParser();
       final progress = parser.parse(

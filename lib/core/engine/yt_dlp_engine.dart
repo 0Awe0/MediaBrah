@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../links/media_link.dart';
 import 'download_engine.dart';
 import 'download_job.dart';
 import 'engine_paths.dart';
@@ -73,6 +74,7 @@ class YtDlpEngine implements DownloadEngine {
       '--no-warnings',
       '--ignore-config',
       '--no-colors',
+      if (MediaLinkParser.isYouTubeHost(url.host)) ...['--sleep-requests', '1'],
       if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
       if (playlist) '--flat-playlist' else '--no-playlist',
       url.toString(),
@@ -80,6 +82,10 @@ class YtDlpEngine implements DownloadEngine {
 
     final result = await _runner(arguments);
     if (result.exitCode != 0) {
+      if (MediaLinkParser.isYouTubeHost(url.host) &&
+          YouTubeRateLimitException.matches(result.stderr.toString())) {
+        throw const YouTubeRateLimitException();
+      }
       throw EngineException(
         'Could not read that link. Is it public and still online?',
         details: _tail(result.stderr),
@@ -119,6 +125,10 @@ class YtDlpEngine implements DownloadEngine {
       '--ignore-config',
       '--no-colors',
       '--continue',
+      if (MediaLinkParser.isYouTubeHost(job.url.host)) ...[
+        '--sleep-requests',
+        '1',
+      ],
       '--no-simulate',
       '--progress-template',
       'download:${YtDlpOutputParser.progressPrefix}%(progress)j',
@@ -140,7 +150,10 @@ class YtDlpEngine implements DownloadEngine {
         arguments,
         runInShell: false,
       );
-      return _YtDlpSession(process);
+      return _YtDlpSession(
+        process,
+        youtube: MediaLinkParser.isYouTubeHost(job.url.host),
+      );
     } on ProcessException catch (error) {
       throw EngineException(
         'The download engine could not start. Re-run tool/fetch_engine.ps1.',
@@ -178,6 +191,8 @@ class YtDlpOutputParser {
 
   String? filePath;
   final List<String> _errors = [];
+  bool rateLimited = false;
+  String? warning;
 
   String? get errorText => _errors.isEmpty ? null : _errors.last;
 
@@ -198,7 +213,11 @@ class YtDlpOutputParser {
     }
     if (line.startsWith('ERROR:')) {
       _errors.add(line);
+      if (YouTubeRateLimitException.matches(line)) rateLimited = true;
       return null;
+    }
+    if (line.contains('There are no subtitles for the requested languages')) {
+      warning = 'No source subtitles matched the requested languages.';
     }
     if (line.startsWith('[download] Destination:')) {
       filePath = line.substring('[download] Destination:'.length).trim();
@@ -256,7 +275,7 @@ class YtDlpOutputParser {
 }
 
 class _YtDlpSession implements DownloadSession {
-  _YtDlpSession(this._process) {
+  _YtDlpSession(this._process, {required bool youtube}) {
     final parser = YtDlpOutputParser();
     void handleLine(String line) {
       final update = parser.parse(line);
@@ -271,7 +290,7 @@ class _YtDlpSession implements DownloadSession {
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .forEach(handleLine);
-    _done = _finish(parser);
+    _done = _finish(parser, youtube: youtube);
   }
 
   final Process _process;
@@ -288,7 +307,10 @@ class _YtDlpSession implements DownloadSession {
   @override
   Future<DownloadResult> get done => _done;
 
-  Future<DownloadResult> _finish(YtDlpOutputParser parser) async {
+  Future<DownloadResult> _finish(
+    YtDlpOutputParser parser, {
+    required bool youtube,
+  }) async {
     final exitCode = await _process.exitCode;
     await Future.wait([_stdoutDone, _stderrDone]);
     await _controller.close();
@@ -297,6 +319,8 @@ class _YtDlpSession implements DownloadSession {
       filePath: parser.filePath,
       error: parser.errorText,
       stopped: _stopped,
+      rateLimited: youtube && parser.rateLimited,
+      warning: parser.warning,
     );
   }
 

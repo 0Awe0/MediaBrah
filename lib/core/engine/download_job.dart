@@ -75,6 +75,8 @@ class DownloadResult {
     this.filePath,
     this.error,
     this.stopped = false,
+    this.rateLimited = false,
+    this.warning,
   });
 
   final int exitCode;
@@ -83,6 +85,8 @@ class DownloadResult {
 
   /// True when the queue paused or cancelled the task on purpose.
   final bool stopped;
+  final bool rateLimited;
+  final String? warning;
 
   bool get isSuccess => !stopped && exitCode == 0;
 

@@ -197,6 +197,48 @@ void main() {
       ),
   ];
 
+  testWidgets('music player displays a downloaded language-suffixed SRT', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final temporary = Directory.systemTemp.createTempSync(
+      'mediabrah-audio-srt-',
+    );
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final path = File('${temporary.path}/song.mp3')..createSync();
+    File(
+      '${temporary.path}/song.en.srt',
+    ).writeAsStringSync('1\n00:00:20,000 --> 00:00:25,000\nA source caption\n');
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final handler = MediaBrahAudioHandler(player: player);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [audioHandlerProvider.overrideWithValue(handler)],
+        child: MaterialApp(
+          home: MusicPlayerScreen(
+            item: tapes.first.copyWith(localPath: path.path),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    player.position = const Duration(seconds: 23);
+    await tester.tap(find.byTooltip('Lyrics'));
+    final caption = find.text('A source caption');
+    await tester.runAsync(() async {
+      for (var i = 0; i < 100 && caption.evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Source subtitles'), findsOneWidget);
+    expect(tester.widget<Text>(caption).style?.fontWeight, FontWeight.bold);
+  });
+
   testWidgets('Windows repeat button loops a single song and turns off again', (
     tester,
   ) async {

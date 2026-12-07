@@ -36,7 +36,7 @@ abstract final class SubtitleParser {
 
       final start = _parseTime(times[0]);
       final end = _parseTime(times[1]);
-      if (start == null || end == null) continue;
+      if (start == null || end == null || end < start) continue;
 
       final text = lines
           .skip(timingIndex + 1)
@@ -59,10 +59,16 @@ abstract final class SubtitleParser {
     if (parts.length < 2 || parts.length > 3) return null;
 
     final secondsPart = double.tryParse(parts.last);
-    if (secondsPart == null) return null;
+    if (secondsPart == null ||
+        !secondsPart.isFinite ||
+        secondsPart < 0 ||
+        secondsPart >= 60) {
+      return null;
+    }
     final minutes = int.tryParse(parts[parts.length - 2]);
-    if (minutes == null) return null;
-    final hours = parts.length == 3 ? int.tryParse(parts.first) ?? 0 : 0;
+    if (minutes == null || minutes < 0) return null;
+    final hours = parts.length == 3 ? int.tryParse(parts.first) : 0;
+    if (hours == null || hours < 0) return null;
 
     return Duration(
       hours: hours,
