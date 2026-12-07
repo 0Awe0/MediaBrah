@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../links/media_link.dart';
 import 'download_engine.dart';
 import 'download_extras.dart';
 import 'download_job.dart';
@@ -71,8 +72,7 @@ class AndroidDownloadEngine implements DownloadEngine {
     throw EngineException('Unsupported URL for download on Android');
   }
 
-  bool _isYouTube(Uri url) =>
-      url.host.contains('youtube.com') || url.host.contains('youtu.be');
+  bool _isYouTube(Uri url) => MediaLinkParser.isYouTubeHost(url.host);
 
   bool _isDirectMediaUrl(Uri url) {
     final path = url.path.toLowerCase();
@@ -101,9 +101,10 @@ class AndroidDownloadEngine implements DownloadEngine {
         final entries = <MediaMetadata>[];
 
         await for (final video in _yt.playlists.getVideos(playlistId)) {
-          final manifest = await _yt.videos.streamsClient.getManifest(
-            video.id.value,
-          );
+          if (entries.isNotEmpty) {
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+          final manifest = await _inspectManifest(video.id.value);
           final audioFormat = _bestAudioStream(manifest);
 
           entries.add(
@@ -145,7 +146,7 @@ class AndroidDownloadEngine implements DownloadEngine {
         if (videoId == null) throw EngineException('Invalid YouTube video URL');
 
         final video = await _yt.videos.get(videoId);
-        final manifest = await _yt.videos.streamsClient.getManifest(videoId);
+        final manifest = await _inspectManifest(videoId);
         final audioFormats = _audioStreams(manifest);
         final videoFormats = _videoChoices(manifest);
 
@@ -173,10 +174,32 @@ class AndroidDownloadEngine implements DownloadEngine {
           entries: const [],
         );
       }
+    } on YouTubeRateLimitException {
+      rethrow;
+    } on RequestLimitExceededException {
+      throw const YouTubeRateLimitException();
     } on YoutubeExplodeException catch (e) {
+      if (YouTubeRateLimitException.matches(e.message)) {
+        throw const YouTubeRateLimitException();
+      }
       throw EngineException('YouTube error: ${e.message}');
     } catch (e) {
       throw EngineException('Failed to fetch YouTube metadata: $e');
+    }
+  }
+
+  Future<StreamManifest> _inspectManifest(String videoId) async {
+    final client = _yt.videos.streamsClient;
+    try {
+      return await client.getManifest(
+        videoId,
+        ytClients: [YoutubeApiClient.androidSdkless],
+      );
+    } catch (error) {
+      if (_isYouTubeRateLimited(error)) {
+        throw const YouTubeRateLimitException();
+      }
+      return client.getManifest(videoId, ytClients: [YoutubeApiClient.tv]);
     }
   }
 
@@ -610,6 +633,13 @@ class _AndroidYouTubeSession implements DownloadSession {
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
+          if (_isYouTubeRateLimited(error)) {
+            return DownloadResult(
+              exitCode: 429,
+              rateLimited: true,
+              error: const YouTubeRateLimitException().message,
+            );
+          }
           if (attempt == attempts) {
             return DownloadResult(
               exitCode: 1,
@@ -955,7 +985,14 @@ class _AndroidYouTubeSession implements DownloadSession {
       return const DownloadResult(exitCode: 0, stopped: true);
     }
 
-    await _writeSubtitles(videoId, finalPath);
+    String? warning;
+    var rateLimited = false;
+    try {
+      warning = await _writeSubtitles(videoId, finalPath);
+    } on YouTubeRateLimitException {
+      rateLimited = true;
+      warning = 'Saved media. YouTube limited the subtitle requests.';
+    }
 
     if (_stopped) {
       return const DownloadResult(exitCode: 0, stopped: true);
@@ -972,7 +1009,12 @@ class _AndroidYouTubeSession implements DownloadSession {
       ),
     );
 
-    return DownloadResult(exitCode: 0, filePath: finalPath);
+    return DownloadResult(
+      exitCode: 0,
+      filePath: finalPath,
+      warning: warning,
+      rateLimited: rateLimited,
+    );
   }
 
   Future<String?> _applyClip(String path) async {
@@ -994,9 +1036,9 @@ class _AndroidYouTubeSession implements DownloadSession {
     return result;
   }
 
-  Future<void> _writeSubtitles(String videoId, String mediaPath) async {
+  Future<String?> _writeSubtitles(String videoId, String mediaPath) async {
     final spec = _subtitleSpec;
-    if (spec == null || _stopped) return;
+    if (spec == null || _stopped) return null;
     try {
       _emit(
         DownloadProgress(
@@ -1009,16 +1051,25 @@ class _AndroidYouTubeSession implements DownloadSession {
           .getManifest(videoId)
           .timeout(const Duration(seconds: 30));
       final tracks = selectCaptionTracks(manifest.tracks, spec);
-      if (tracks.isEmpty) return;
+      if (tracks.isEmpty) {
+        return 'Saved media. No source subtitles matched the requested languages.';
+      }
 
       final base = p.withoutExtension(mediaPath);
-      String? primary;
+      var saved = false;
       for (final track in tracks) {
-        if (_stopped) return;
-        final captions = await yt.videos.closedCaptions
-            .get(track)
-            .timeout(const Duration(seconds: 30));
-        if (_stopped) return;
+        if (_stopped) return null;
+        final ClosedCaptionTrack captions;
+        try {
+          captions = await yt.videos.closedCaptions
+              .get(track)
+              .timeout(const Duration(seconds: 30));
+        } catch (error) {
+          if (_isYouTubeRateLimited(error)) rethrow;
+          // An individual caption track can fail while another still works.
+          continue;
+        }
+        if (_stopped) return null;
         final cues = [
           for (final caption in captions.captions)
             SubtitleCue(
@@ -1035,20 +1086,22 @@ class _AndroidYouTubeSession implements DownloadSession {
         if (sliced.isEmpty) continue;
 
         final path = '$base.${captionSuffix(track)}.srt';
-        await File(path)
+        final file = await File(path)
             .writeAsString(SubtitleWriter.toSrt(sliced), flush: true);
-        primary ??= path;
-      }
-
-      // The player auto-loads a sidecar with the media's own name.
-      if (primary != null && !_stopped) {
-        final baseSrt = '$base.srt';
-        if (!p.equals(primary, baseSrt)) {
-          await File(primary).copy(baseSrt);
+        if (!saved) {
+          await file.copy('$base.srt');
+          saved = true;
         }
       }
-    } catch (_) {
+      return saved
+          ? null
+          : 'Saved media. No usable source subtitles were available.';
+    } catch (error) {
+      if (_isYouTubeRateLimited(error)) {
+        throw const YouTubeRateLimitException();
+      }
       // Subtitles are an optional extra; keep the downloaded media.
+      return 'Saved media, but the source subtitles could not be saved.';
     }
   }
 
@@ -1312,6 +1365,11 @@ String _friendlyYouTubeError(Object error) {
   }
   return text;
 }
+
+bool _isYouTubeRateLimited(Object error) =>
+    error is RequestLimitExceededException ||
+    error is YouTubeRateLimitException ||
+    YouTubeRateLimitException.matches(error.toString());
 
 String _httpError(int statusCode, {required bool isYouTube}) {
   if (statusCode == 403) {

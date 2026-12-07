@@ -230,6 +230,18 @@ Choose **Find song lyrics** when queuing a full audio download to look up
 matching lyrics on LRCLIB and save them beside the file for offline use. For a
 song already in the library, open **Lyrics → Find on LRCLIB**. The lookup sends
 track name, artist, and any available album and duration; it does not send the
-audio or the file path. Not every recording has a match. Video captions are a
-separate download option.
+audio or the file path. Not every recording has a match. Downloaded source
+captions are separate from song lyrics and can contain speech or auto-generated
+text. Use **Lyrics → Show source subtitles** when both are present. The music
+and video players recognize both plain and language-suffixed SRT or WebVTT
+files beside the media. When Android cannot save a requested subtitle, the
+download shows a notice and keeps the media.
+
+## YouTube rate limits
+
+MediaBrah starts one YouTube job at a time and spaces their starts. When
+YouTube reports a rate limit, the queue waits for one minute before trying
+again, then backs off to two and four minutes on repeated limits. Individual
+tapes stop retrying after three automatic retries. Other download sources
+can continue during the wait. YouTube controls when its limit lifts.
 

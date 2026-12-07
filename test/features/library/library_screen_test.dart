@@ -100,6 +100,47 @@ class _FakeRepo implements LibraryRepository {
 }
 
 void main() {
+  testWidgets('long artist names fit the Library filter on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 750);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final artist = List.filled(
+      12,
+      'Extraordinarily Long Contributing Artist',
+    ).join(' / ');
+    final repo = _FakeRepo([
+      MediaItem(
+        id: 'audio',
+        title: 'A song',
+        localPath: 'song.mp3',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+        audioTags: AudioTags(artist: artist),
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          theme: CassetteTheme.light(),
+          home: const Scaffold(body: LibraryScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MUSIC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All artists / channels'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(artist).last);
+    await tester.pumpAndSettle();
+    expect(find.text('A song'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('LibraryScreen renders saved video and music items', (
     tester,
   ) async {

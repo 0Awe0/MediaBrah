@@ -11,6 +11,8 @@ import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
 import '../../core/lyrics/lrc_parser.dart';
 import '../../core/lyrics/track_lyrics.dart';
+import '../../core/subtitles/subtitle_parser.dart';
+import '../../core/subtitles/subtitle_sidecars.dart';
 import '../../core/player/deck_playback.dart';
 import '../../core/player/playback_order.dart';
 import '../../core/services/mini_player_window.dart';
@@ -511,13 +513,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   void _showLyrics() {
     final item = _item;
-    var lyrics = TrackLyrics.read(item);
+    var lyrics = TrackLyrics.read(item).then(
+      (text) async =>
+          (text: text, captions: await SubtitleSidecars.read(item.localPath)),
+    );
     var searched = false;
+    var showCaptions = false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, refresh) => FutureBuilder<String?>(
+        builder: (context, refresh) => FutureBuilder(
           future: lyrics,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
@@ -531,8 +537,29 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 ),
               );
             }
-            final text = snapshot.data;
-            if (text != null) return _lyricsView(text, item.id);
+            final content = snapshot.data;
+            if (content != null &&
+                (content.text != null || content.captions.isNotEmpty)) {
+              final hasBoth =
+                  content.text != null && content.captions.isNotEmpty;
+              final usingCaptions = content.text == null || showCaptions;
+              return _lyricsView(
+                content.text ?? '',
+                item.id,
+                usingCaptions ? content.captions : const [],
+                changeSource: hasBoth
+                    ? TextButton(
+                        onPressed: () =>
+                            refresh(() => showCaptions = !showCaptions),
+                        child: Text(
+                          usingCaptions
+                              ? 'Show song lyrics'
+                              : 'Show source subtitles',
+                        ),
+                      )
+                    : null,
+              );
+            }
             final canSearch = TrackLyrics.lookupUri(item) != null;
             return SafeArea(
               child: Padding(
@@ -545,14 +572,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       (true, _, _) => 'Could not reach LRCLIB. Try again.',
                       (_, true, _) =>
                         'LRCLIB has no matching lyrics for this track.',
-                      (_, _, false) => 'No lyrics saved. Add a matching .lrc file beside the audio, or use a track with a title and artist.',
-                      _ => 'No lyrics saved for this track.',
+                      (_, _, false) => 'No lyrics or source subtitles saved. Add a matching .lrc or .srt file beside the audio.',
+                      _ =>
+                        'No lyrics or source subtitles saved for this track.',
                     }),
                     if (canSearch)
                       TextButton(
                         onPressed: () => refresh(() {
                           searched = true;
-                          lyrics = _findLyrics(item);
+                          lyrics = _findLyrics(item).then(
+                            (text) =>
+                                (text: text, captions: const <SubtitleCue>[]),
+                          );
                         }),
                         child: const Text('Find on LRCLIB'),
                       ),
@@ -578,8 +609,25 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     return text;
   }
 
-  Widget _lyricsView(String text, String itemId) {
-    final lines = LrcParser.parse(text);
+  Widget _lyricsView(
+    String text,
+    String itemId,
+    List<SubtitleCue> captions, {
+    Widget? changeSource,
+  }) {
+    final lines = captions.isNotEmpty
+        ? [
+            for (final cue in captions)
+              (text: cue.text, start: cue.start, end: cue.end),
+          ]
+        : [
+            for (final line in LrcParser.parse(text))
+              (text: line.text, start: line.time, end: null),
+          ];
+    final header = [
+      if (captions.isNotEmpty) const ListTile(title: Text('Source subtitles')),
+      ?changeSource,
+    ];
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.6,
@@ -588,7 +636,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           return ListView(
             controller: controller,
             padding: const EdgeInsets.all(24),
-            children: [SelectableText(text)],
+            children: [...header, SelectableText(text)],
           );
         }
         final c = context.cassette;
@@ -598,20 +646,29 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           builder: (context, snapshot) {
             final current = _item.id == itemId
                 ? lines.lastIndexWhere(
-                    (line) => line.time <= snapshot.requireData,
+                    (line) =>
+                        line.start <= snapshot.requireData &&
+                        (line.end == null || line.end! >= snapshot.requireData),
                   )
                 : -1;
             return ListView.builder(
               controller: controller,
-              itemCount: lines.length,
-              itemBuilder: (context, i) => ListTile(
-                title: Text(
-                  lines[i].text,
-                  style: i == current
-                      ? TextStyle(fontWeight: FontWeight.bold, color: c.accent)
-                      : null,
-                ),
-              ),
+              itemCount: lines.length + header.length,
+              itemBuilder: (context, i) {
+                if (i < header.length) return header[i];
+                final index = i - header.length;
+                return ListTile(
+                  title: Text(
+                    lines[index].text,
+                    style: index == current
+                        ? TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: c.accent,
+                          )
+                        : null,
+                  ),
+                );
+              },
             );
           },
         );

@@ -141,6 +141,7 @@ class DownloadsScreen extends ConsumerWidget {
 
   static String _subtitle(DownloadQueueState state) {
     if (state.isPaused) return 'Queue · paused';
+    if (state.youtubeCoolingDown) return 'Queue · YouTube rate limit cooldown';
     final running = state.runningCount;
     if (running == 0) {
       return state.queuedCount > 0

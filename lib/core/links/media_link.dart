@@ -86,7 +86,7 @@ abstract final class MediaLinkParser {
 
     final host = uri.host.toLowerCase();
 
-    if (_isYouTubeHost(host)) {
+    if (isYouTubeHost(host)) {
       return _youtube(uri, input.trim(), host);
     }
     if (host == 'soundcloud.com' || host.endsWith('.soundcloud.com')) {
@@ -150,7 +150,7 @@ abstract final class MediaLinkParser {
     return uri;
   }
 
-  static bool _isYouTubeHost(String host) {
+  static bool isYouTubeHost(String host) {
     return host == 'youtu.be' ||
         host == 'youtube.com' ||
         host.endsWith('.youtube.com') ||

@@ -68,6 +68,91 @@ class _FolderPreferences extends AppPreferencesNotifier {
 }
 
 void main() {
+  testWidgets('YouTube jobs wait after a 429 while direct downloads continue', (
+    tester,
+  ) async {
+    final engine = FakeEngine();
+    final container = ProviderContainer(
+      overrides: [
+        downloadEngineProvider.overrideWithValue(engine),
+        libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+      ],
+    );
+    try {
+      final queue = container.read(downloadQueueProvider.notifier);
+      queue.setMaxConcurrent(2);
+      final first = queue.enqueue(
+        url: Uri.parse('https://youtu.be/abcdefghijk'),
+        title: 'First YouTube song',
+        preset: DownloadPreset.audioMp3,
+      );
+      final second = queue.enqueue(
+        url: Uri.parse('https://youtu.be/lmnopqrstuv'),
+        title: 'Second YouTube song',
+        preset: DownloadPreset.audioMp3,
+      );
+      await tester.pump();
+      expect(engine.jobs, hasLength(1));
+
+      engine.sessions.first.fail('ERROR: HTTP Error 429: Too Many Requests');
+      await tester.pump();
+      expect(container.read(downloadQueueProvider).youtubeCoolingDown, isTrue);
+      expect(
+        container.read(downloadQueueProvider).taskById(first)?.isQueued,
+        isTrue,
+      );
+      final direct = queue.enqueue(
+        url: Uri.parse('https://example.com/direct.mp3'),
+        title: 'Direct',
+        preset: DownloadPreset.audioMp3,
+      );
+      await tester.pump(const Duration(seconds: 59));
+      expect(engine.jobs, hasLength(2));
+      expect(
+        container.read(downloadQueueProvider).taskById(direct)?.isRunning,
+        isTrue,
+      );
+      expect(
+        container.read(downloadQueueProvider).taskById(second)?.isQueued,
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 1, milliseconds: 1));
+      await tester.pump();
+      expect(container.read(downloadQueueProvider).youtubeCoolingDown, isFalse);
+      expect(engine.jobs, hasLength(3));
+      expect(engine.jobs.last.url, engine.jobs.first.url);
+
+      engine.sessions.last.fail(
+        'YouTube request failed because of rate limiting',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 1, seconds: 59));
+      expect(engine.jobs, hasLength(3));
+      await tester.pump(const Duration(seconds: 1, milliseconds: 1));
+      await tester.pump();
+      expect(engine.jobs, hasLength(4));
+      expect(engine.jobs.last.url, engine.jobs.first.url);
+
+      engine.sessions.last.fail('HTTP 429');
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 4));
+      await tester.pump();
+      expect(engine.jobs, hasLength(5));
+      engine.sessions.last.fail('HTTP 429');
+      await tester.pump();
+      expect(
+        container.read(downloadQueueProvider).taskById(first)?.status,
+        DownloadStatus.failed,
+      );
+      await tester.pump(const Duration(minutes: 4));
+      await tester.pump();
+      expect(engine.jobs, hasLength(6));
+      expect(engine.jobs.last.url, Uri.parse('https://youtu.be/lmnopqrstuv'));
+    } finally {
+      container.dispose();
+    }
+  });
+
   test('changing or resetting the folder preserves queued tapes', () async {
     final container = ProviderContainer.test(
       overrides: [appPreferencesProvider.overrideWith(_FolderPreferences.new)],
@@ -181,12 +266,12 @@ void main() {
     final queue = container.read(downloadQueueProvider.notifier);
     queue.setWifiOnly(true);
     final first = queue.enqueue(
-      url: Uri.parse('https://youtu.be/abcdefghijk'),
+      url: Uri.parse('https://example.com/first.mp3'),
       title: 'First',
       preset: DownloadPreset.audioMp3,
     );
     final second = queue.enqueue(
-      url: Uri.parse('https://youtu.be/lmnopqrstuv'),
+      url: Uri.parse('https://example.com/second.mp3'),
       title: 'Second',
       preset: DownloadPreset.audioMp3,
     );
@@ -234,7 +319,7 @@ void main() {
       final queue = container.read(downloadQueueProvider.notifier);
       queue.setWifiOnly(true);
       queue.enqueue(
-        url: Uri.parse('https://youtu.be/abcdefghijk'),
+        url: Uri.parse('https://example.com/flapping.mp3'),
         title: 'First',
         preset: DownloadPreset.audioMp3,
       );
@@ -324,12 +409,12 @@ void main() {
       queue.setMaxConcurrent(1);
 
       final first = queue.enqueue(
-        url: Uri.parse('https://youtu.be/aaaaaaaaaaa'),
+        url: Uri.parse('https://example.com/first.mp4'),
         title: 'First',
         preset: DownloadPreset.videoBest,
       );
       final second = queue.enqueue(
-        url: Uri.parse('https://youtu.be/bbbbbbbbbbb'),
+        url: Uri.parse('https://example.com/second.mp4'),
         title: 'Second',
         preset: DownloadPreset.videoBest,
       );
@@ -366,7 +451,7 @@ void main() {
       final queue = container.read(downloadQueueProvider.notifier);
 
       final id = queue.enqueue(
-        url: Uri.parse('https://youtu.be/abc12345678'),
+        url: Uri.parse('https://example.com/pausable.mp3'),
         title: 'Pause me',
         preset: DownloadPreset.audioMp3,
       );
@@ -403,7 +488,7 @@ void main() {
       final queue = container.read(downloadQueueProvider.notifier);
 
       final id = queue.enqueue(
-        url: Uri.parse('https://youtu.be/abc12345678'),
+        url: Uri.parse('https://example.com/cancellable.mp4'),
         title: 'Cancel me',
         preset: DownloadPreset.video720,
       );
@@ -440,7 +525,7 @@ void main() {
       final queue = container.read(downloadQueueProvider.notifier);
 
       final id = queue.enqueue(
-        url: Uri.parse('https://youtu.be/abc12345678'),
+        url: Uri.parse('https://example.com/retry.mp4'),
         title: 'Broken tape',
         preset: DownloadPreset.video480,
       );
@@ -506,12 +591,12 @@ void main() {
       final queue = container.read(downloadQueueProvider.notifier);
 
       queue.enqueue(
-        url: Uri.parse('https://youtu.be/aaaaaaaaaaa'),
+        url: Uri.parse('https://example.com/one.mp4'),
         title: 'One',
         preset: DownloadPreset.videoBest,
       );
       queue.enqueue(
-        url: Uri.parse('https://youtu.be/bbbbbbbbbbb'),
+        url: Uri.parse('https://example.com/two.mp4'),
         title: 'Two',
         preset: DownloadPreset.videoBest,
       );
