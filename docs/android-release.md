@@ -51,6 +51,19 @@ Attach the signed APK and its `.sha256` file to the GitHub Release. A
 production-signed APK cannot update a debug- or profile-signed install in place.
 Back up your media and library data before uninstalling a testing build.
 
+If the signing password was saved in `mediabrah-release.password.dpapi`, the
+same Windows user on the same machine can recover it locally:
+
+```powershell
+$passwordFile = Join-Path $env:USERPROFILE 'MediaBrah-keys\mediabrah-release.password.dpapi'
+$secret = ConvertTo-SecureString ((Get-Content -LiteralPath $passwordFile -Raw).Trim())
+[System.Net.NetworkCredential]::new('', $secret).Password
+```
+
+Run this privately: it displays the password. Save the password in a password
+manager and back up the keystore separately before distributing the APK. The
+encrypted password file alone is not a portable backup.
+
 ## Sign future builds with Gradle
 
 Use the existing upload key for an app already enrolled in Play App Signing.
