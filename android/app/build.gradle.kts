@@ -63,6 +63,14 @@ android {
     }
 }
 
+dependencies {
+    // Use the patched Android native engine without installing FFmpeg Kit on
+    // Windows, which runs the separately verified command-line engines.
+    implementation("com.antonkarpenko:ffmpeg-kit-audio") {
+        version { strictly("2.3.0") } // FFmpeg 8.1.3
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

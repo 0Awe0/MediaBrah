@@ -68,18 +68,20 @@ class _VaultUnlockDialogState extends ConsumerState<_VaultUnlockDialog> {
       _busy = true;
       _error = null;
     });
-    final ok = await AppLock.instance.verify(_controller.text);
-    if (!mounted) return;
-    if (ok) {
+    try {
+      final result = await AppLock.instance.verify(_controller.text);
+      if (!mounted) return;
       _controller.clear();
-      Navigator.of(context).pop(true);
-      return;
+      if (result.matched) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      setState(() => _error = result.failureMessage);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not verify your PIN.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    setState(() {
-      _busy = false;
-      _error = 'Wrong PIN, brah.';
-    });
-    _controller.clear();
   }
 
   Future<void> _useBiometrics() async {

@@ -34,12 +34,12 @@ class LockNotifier extends Notifier<LockState> {
     state = LockState(locked: enabled, enabled: enabled, checked: true);
   }
 
-  Future<bool> unlock(String pin) async {
-    if (await AppLock.instance.verify(pin)) {
+  Future<PinVerification> unlock(String pin) async {
+    final result = await AppLock.instance.verify(pin);
+    if (result.matched) {
       state = state.copyWith(locked: false);
-      return true;
     }
-    return false;
+    return result;
   }
 
   Future<bool> unlockWithBiometrics() async {

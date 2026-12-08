@@ -25,6 +25,8 @@ FFmpeg.
 
 The Android engine uses `youtube_explode_dart` for YouTube extraction and
 `ffmpeg_kit_flutter_new_audio` for local audio conversion and stream-copy
-trimming. FFmpeg Kit includes native libraries in the APK. Consult the exact
-resolved package versions in `pubspec.lock` and their upstream notices when
-preparing an Android distribution.
+trimming. The APK includes [FFmpeg Kit Audio 2.3.0](https://central.sonatype.com/artifact/com.antonkarpenko/ffmpeg-kit-audio/2.3.0),
+which ships native FFmpeg 8.1.3. Consult the [FFmpeg Kit upstream project](https://github.com/sk3llo/ffmpeg_kit_flutter)
+and the exact versions in `pubspec.lock` and `android/app/build.gradle.kts`
+when preparing the corresponding source and license notices for an Android
+distribution.

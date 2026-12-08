@@ -39,8 +39,9 @@ containing `mediabrah.exe` and run:
 powershell -ExecutionPolicy Bypass -File .\fetch_engine.ps1 -EngineDir .\engine
 ```
 
-This downloads the engines from their upstream distributors. Downloads and
-conversions need this one-time setup.
+This downloads pinned releases from the upstream distributors and verifies
+their SHA-256 checksums before replacing or running any engine binaries.
+Downloads and conversions need this one-time setup.
 
 ## Build and use the Windows installer
 

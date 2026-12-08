@@ -95,6 +95,9 @@ with a file manager. A tape that is already playing continues to play if the
 vault is locked. Use OS-level device encryption or a protected folder for
 stronger guarantees.
 
+The app lock and vault share a retry delay after repeated incorrect PINs.
+Existing PINs are upgraded to PBKDF2-SHA256 on the next successful PIN entry.
+
 ## Verification
 
 Brand icons are generated from the design SVG, including Android adaptive
