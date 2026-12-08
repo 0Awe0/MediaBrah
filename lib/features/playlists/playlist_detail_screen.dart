@@ -189,72 +189,28 @@ class PlaylistDetailScreen extends ConsumerWidget {
     Playlist playlist,
     List<MediaItem> library,
   ) async {
-    final available = library
-        .where((item) => !playlist.itemIds.contains(item.id))
-        .toList();
-    if (available.isEmpty) {
+    final existing = playlist.itemIds.toSet();
+    if (library.every((item) => existing.contains(item.id))) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Every tape is already on this mixtape.')),
       );
       return;
     }
 
-    final selected = <String>{};
     final result = await showDialog<List<String>>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: const Text('Add tapes'),
-              content: SizedBox(
-                width: 460,
-                height: 420,
-                child: ListView.builder(
-                  itemCount: available.length,
-                  itemBuilder: (context, index) {
-                    final item = available[index];
-                    return CheckboxListTile(
-                      value: selected.contains(item.id),
-                      title: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        item.kind == MediaKind.video ? 'Video' : 'Audio',
-                      ),
-                      onChanged: (checked) => setState(() {
-                        if (checked == true) {
-                          selected.add(item.id);
-                        } else {
-                          selected.remove(item.id);
-                        }
-                      }),
-                    );
-                  },
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: selected.isEmpty
-                      ? null
-                      : () => Navigator.of(context).pop(selected.toList()),
-                  child: Text('Add ${selected.length}'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _AddTapesDialog(playlistId: playlist.id),
     );
 
-    if (result == null || result.isEmpty) return;
-    await ref.read(playlistProvider.notifier).addItems(playlist.id, result);
+    if (!context.mounted || result == null || result.isEmpty) return;
+    final libraryNow = ref.read(libraryProvider);
+    final allowed = libraryNow.revealed.map((item) => item.id).toSet();
+    final itemIds = result.where(allowed.contains).toList();
+    if (itemIds.isEmpty ||
+        !ref.read(playlistProvider).playlists.any((p) => p.id == playlist.id)) {
+      return;
+    }
+    await ref.read(playlistProvider.notifier).addItems(playlist.id, itemIds);
   }
 
   Future<void> _export(
@@ -347,6 +303,131 @@ class PlaylistDetailScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AddTapesDialog extends ConsumerStatefulWidget {
+  const _AddTapesDialog({required this.playlistId});
+
+  final String playlistId;
+
+  @override
+  ConsumerState<_AddTapesDialog> createState() => _AddTapesDialogState();
+}
+
+class _AddTapesDialogState extends ConsumerState<_AddTapesDialog> {
+  final _search = TextEditingController();
+  final _selected = <String>{};
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final library = ref.watch(libraryProvider);
+    final playlist = ref
+        .watch(playlistProvider)
+        .playlists
+        .where((entry) => entry.id == widget.playlistId)
+        .firstOrNull;
+    final existing = playlist?.itemIds.toSet() ?? const <String>{};
+    final available = {
+      if (playlist != null)
+        for (final item in library.revealed)
+          if (!existing.contains(item.id)) item.id: item,
+    };
+    final query = _search.text.trim().toLowerCase();
+    final matches = available.values
+        .where((item) => query.isEmpty || item.matchesSearch(query))
+        .toList();
+    final selected = _selected.where(available.containsKey).toList();
+
+    return AlertDialog(
+      title: const Text('Add tapes'),
+      content: SizedBox(
+        width: 460,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: 'Search library',
+                hintText: 'Title, artist, or album',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear_rounded),
+                        onPressed: () => setState(_search.clear),
+                      ),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: CassetteSpace.sm),
+            Expanded(
+              child: matches.isEmpty
+                  ? Center(
+                      child: Text(
+                        available.isEmpty
+                            ? 'No tapes available to add.'
+                            : 'No tapes match your search.',
+                      ),
+                    )
+                  : ListView.builder(
+                      key: ValueKey(query),
+                      itemCount: matches.length,
+                      itemBuilder: (context, index) {
+                        final item = matches[index];
+                        return CheckboxListTile(
+                          key: ValueKey(item.id),
+                          value: _selected.contains(item.id),
+                          title: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            [
+                              ?item.artistLabel,
+                              ?item.audioTags?.album,
+                              item.kind == MediaKind.video ? 'Video' : 'Audio',
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onChanged: (checked) => setState(() {
+                            if (checked == true) {
+                              _selected.add(item.id);
+                            } else {
+                              _selected.remove(item.id);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: selected.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(selected),
+          child: Text('Add ${selected.length}'),
+        ),
+      ],
     );
   }
 }

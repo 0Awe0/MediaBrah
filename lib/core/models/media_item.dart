@@ -44,6 +44,19 @@ class MediaItem {
   bool get isMp3 => kind == MediaKind.audio && format.toLowerCase() == 'mp3';
   String? get artistLabel =>
       audioTags?.artist ?? audioTags?.albumArtist ?? channel;
+
+  /// Matches a lowercase search query against the searchable library fields.
+  bool matchesSearch(String query) => [
+    title,
+    channel,
+    artistLabel,
+    audioTags?.albumArtist,
+    audioTags?.album,
+    audioTags?.genre,
+    audioTags?.year?.toString(),
+    format,
+  ].whereType<String>().any((value) => value.toLowerCase().contains(query));
+
   final DateTime? lastPlayedAt;
   final int positionSeconds;
   final int playCount;

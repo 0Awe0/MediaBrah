@@ -128,19 +128,7 @@ class LibraryState {
       if (filter == LibraryFilter.audio && item.kind != MediaKind.audio) {
         return false;
       }
-      if (search.isEmpty) return true;
-      return [
-        item.title,
-        item.channel,
-        item.artistLabel,
-        item.audioTags?.albumArtist,
-        item.audioTags?.album,
-        item.audioTags?.genre,
-        item.audioTags?.year?.toString(),
-        item.format,
-      ].whereType<String>().any(
-        (value) => value.toLowerCase().contains(search),
-      );
+      return search.isEmpty || item.matchesSearch(search);
     }).toList();
 
     result.sort((a, b) {
