@@ -117,6 +117,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final c = context.cassette;
 
     return PageLayout.slivers(
+      physics: const _LibraryScrollPhysics(),
       sliverBuilder: (width) => [
         SliverToBoxAdapter(
           child: Column(
@@ -237,6 +238,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         return const SliverToBoxAdapter();
     }
   }
+}
+
+/// Flutter's image loader consults this only for uncached artwork. Delay
+/// starting disk/network reads while new rows are still moving past the user.
+class _LibraryScrollPhysics extends ScrollPhysics {
+  const _LibraryScrollPhysics({super.parent});
+
+  @override
+  _LibraryScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _LibraryScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  bool recommendDeferredLoading(
+    double velocity,
+    ScrollMetrics metrics,
+    BuildContext context,
+  ) =>
+      Scrollable.maybeOf(
+            context,
+            axis: Axis.vertical,
+          )?.position.isScrollingNotifier.value ==
+          true ||
+      super.recommendDeferredLoading(velocity, metrics, context);
 }
 
 class _MediaTab extends StatelessWidget {
@@ -868,11 +892,18 @@ class _MediaListTile extends ConsumerWidget {
     final selected = ref.watch(
       libraryProvider.select((state) => state.selectedId == item.id),
     );
-    return CassettePanel(
-      padding: EdgeInsets.zero,
-      borderColor: selected ? c.accent : null,
-      borderWidth: selected ? CassetteStroke.thick : CassetteStroke.regular,
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(CassetteRadii.lg),
+      side: BorderSide(
+        color: selected ? c.accent : c.outline,
+        width: selected ? CassetteStroke.thick : CassetteStroke.regular,
+      ),
+    );
+    return Material(
+      color: c.surface,
+      shape: shape,
       child: InkWell(
+        customBorder: shape,
         onTap: () {
           if (selectOnly) {
             SoundService.instance.click();

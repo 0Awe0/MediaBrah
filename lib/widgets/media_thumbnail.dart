@@ -90,6 +90,10 @@ class MediaThumbnail extends StatelessWidget {
       image: sized(FileImage(File(filePath!))),
       fit: BoxFit.cover,
       errorBuilder: (context, error, stackTrace) => networkOrFallback(),
+      frameBuilder: showLoadingIndicator
+          ? null
+          : (_, child, frame, synchronouslyLoaded) =>
+                synchronouslyLoaded || frame != null ? child : _fallback(c),
     );
   }
 

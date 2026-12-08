@@ -147,6 +147,27 @@ void main() {
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         ),
       );
+      if (label == 'phone') {
+        final drag = await tester.startGesture(
+          tester.getCenter(find.text('Song 0')),
+        );
+        await drag.moveBy(const Offset(0, -160));
+        await tester.pump();
+        expect(
+          Scrollable.recommendDeferredLoadingForContext(
+            tester.element(find.byType(MediaThumbnail).first),
+          ),
+          isTrue,
+        );
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(
+          Scrollable.recommendDeferredLoadingForContext(
+            tester.element(find.byType(MediaThumbnail).first),
+          ),
+          isFalse,
+        );
+      }
       await tester.scrollUntilVisible(
         find.text('Song 22'),
         260,
