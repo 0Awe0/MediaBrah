@@ -9,6 +9,16 @@ Paste a link, pick a format, and MediaBrah records it like a tape. Windows uses
 yt-dlp and FFmpeg; Android supports YouTube and direct media links. Downloads go
 into a built-in library of videos, music and mixtape-style playlists.
 
+![MediaBrah on Windows, showing the Home screen with sample downloads and quality presets](docs/screenshots/mediabrah-windows.png)
+
+## Get MediaBrah
+
+Open the repository’s **Releases** tab for downloads. On Windows, extract the
+portable ZIP or run the installer, then follow the
+[one-time engine setup](docs/portable-windows.md#package-without-redistributing-the-engines)
+to enable downloads and conversion. On Android, install the signed release APK
+when available. An unsigned APK cannot be installed.
+
 ## Highlights
 
 - **Downloader** — video (MP4, MKV, WEBM, MOV) and audio (MP3, M4A, AAC, OPUS, WAV,
@@ -67,4 +77,5 @@ powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1
 ```
 
 Builds a Release ZIP, runtime manifest and SHA-256 checksum in `dist/`.
-See [portable Windows instructions](docs/portable-windows.md).
+See [portable Windows instructions](docs/portable-windows.md) or
+[Android APK signing](docs/android-release.md#sign-the-existing-apk-for-github).
