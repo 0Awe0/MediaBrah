@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icons/mediabrah.png" width="112" alt="MediaBrah mascot logo">
+</p>
+
 # MediaBrah
 
 > Grab it. Watch it. Jam to it.
@@ -11,32 +15,63 @@ into a built-in library of videos, music and mixtape-style playlists.
 
 ![MediaBrah on Windows, showing the Home screen with sample downloads and quality presets](docs/screenshots/mediabrah-windows.png)
 
-## Get MediaBrah
+## Download and install
 
-Open the repository’s **Releases** tab for downloads. On Windows, extract the
-portable ZIP or run the installer, then follow the
-[one-time engine setup](docs/portable-windows.md#package-without-redistributing-the-engines)
-to enable downloads and conversion. On Android, install the signed release APK
-when available. An unsigned APK cannot be installed.
+On this GitHub repository, open **Releases**, select the latest release, and
+expand **Assets**. The auto-generated **Source code** archives are for building
+the app yourself.
 
-## Highlights
+### Android
 
-- **Downloader** — video (MP4, MKV, WEBM, MOV) and audio (MP3, M4A, AAC, OPUS, WAV,
-  FLAC) with resolution/bitrate pickers, best-quality and smallest-size presets,
-  playlist picking, batch queue, trimming, subtitles and metadata embedding.
-- **Download manager** — queue, pause, resume, cancel, retry, configurable parallel
-  downloads, speed/ETA, Wi-Fi-only mode, Android foreground service and Windows tray.
-- **Library** — YouTube-style home with Videos, Music, Playlists, Downloads and
-  History; search, sort, filter, favourites, channels/artists and resume progress.
-- **Players** — Android video playback with speed, subtitles, aspect ratio and
-  picture-in-picture. Music playback on both platforms includes media controls
-  and a sleep timer; Android also has a device-provided equaliser. Windows video
-  playback requires a backend that is not included in this release.
-- **Playlists** — manual and smart playlists, cassette-label covers, M3U/JSON
-  import and export, and search by title, artist or album when adding tracks.
-- **Extras** — local file conversion, storage manager, custom download folder,
-  dark/AMOLED themes, lyrics, PIN/biometric vault and automatic yt-dlp updates.
-- **Local only** — no account, no ads, no tracking.
+1. Download the signed release APK, for example
+   `MediaBrah-v1.0.0-android-release.apk`.
+2. Open it from your downloads. If Android asks, allow your browser or file
+   manager to install the APK, then tap **Install**.
+3. Open MediaBrah and accept the first-launch notice. If you have an older
+   debug or profile build and Android rejects the update, back up your media
+   and library data before uninstalling that build.
+
+### Windows 10/11 (x64)
+
+1. Download the `-setup.exe` asset and run it, or download the Windows `.zip`
+   and extract the entire archive.
+2. If the filename includes `external-engines`, open PowerShell in the folder
+   containing `mediabrah.exe` and run this once to enable downloads and conversion:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\fetch_engine.ps1 -EngineDir .\engine
+   ```
+
+3. Launch **MediaBrah** from the Start menu or run `mediabrah.exe` from the
+   extracted folder. See [Windows setup](docs/portable-windows.md) for the
+   Visual C++ runtime requirement.
+
+## Using MediaBrah
+
+1. **Download your first tape.** On **Home**, paste a supported link and select
+   **Get**. Choose **Audio** for a song or **Video** for a clip, then pick an
+   available quality or format. Select **Start recording**. For a playlist link,
+   choose which entries to record. Trimming and subtitles are available for
+   supported sources and formats.
+2. **Manage downloads.** Open **Downloads** to see progress, pause or resume a
+   transfer, or retry a failed download.
+3. **Browse and play.** Open **Library → Music** to search or sort songs, switch
+   between grid and list view, and mark favorites. To add media you already
+   have, select **Import media files**. Open a song to use the queue, shuffle,
+   repeat, sleep timer, or **Lyrics**. On Android, **Library → Videos** opens
+   the built-in video player with subtitles and picture-in-picture. On Windows,
+   play saved video files in an external player.
+4. **Make a mixtape.** In **Playlists**, select **Create playlist**. Open the
+   playlist, select **Add tapes**, and use **Search library** to filter by
+   title, artist, or album. Select multiple items and press **Add**. The
+   playlist menu also exports M3U or JSON.
+5. **Set up your storage and preferences.** In **Settings**, change the download
+   folder, convert a local file, pick a theme, or enable **Reduce motion**.
+   **App lock (PIN)** lets you hide tapes in the private vault; it does not
+   encrypt files.
+
+No account is required. See [known limitations](docs/known-limitations.md) for
+platform differences.
 
 ## Design
 
