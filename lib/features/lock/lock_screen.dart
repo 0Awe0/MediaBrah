@@ -49,18 +49,18 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   Future<void> _submit() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final ok = await ref.read(lockProvider.notifier).unlock(_controller.text);
-    if (!mounted) return;
-    if (ok) {
+    try {
+      final result = await ref
+          .read(lockProvider.notifier)
+          .unlock(_controller.text);
+      if (!mounted) return;
       _controller.clear();
-    } else {
-      setState(() {
-        _error = 'Wrong PIN, brah.';
-        _busy = false;
-      });
-      _controller.clear();
+      if (!result.matched) setState(() => _error = result.failureMessage);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not verify your PIN.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    setState(() => _busy = false);
   }
 
   @override
