@@ -28,6 +28,20 @@ It copies only runtime build output and documentation. Temporary staging is
 removed even on failure. The app version comes from `pubspec.yaml`; milestone
 Git tags do not change that version automatically.
 
+## Package without redistributing the engines
+
+Use `-ExternalEngines` with the packaging script to omit the yt-dlp and FFmpeg
+binaries. The ZIP (and optional installer) include the engine download script.
+After extracting the ZIP or installing the app, open PowerShell in the folder
+containing `mediabrah.exe` and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\fetch_engine.ps1 -EngineDir .\engine
+```
+
+This downloads the engines from their upstream distributors. Downloads and
+conversions need this one-time setup.
+
 ## Build and use the Windows installer
 
 To also produce a Windows 10/11 x64 installer from the same Release build, pass

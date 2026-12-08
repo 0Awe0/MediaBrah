@@ -1,7 +1,8 @@
 # Builds the Windows x64 Release ZIP and, optionally, an Inno Setup installer.
 [CmdletBinding()]
 param(
-    [string]$InstallerCompiler
+    [string]$InstallerCompiler,
+    [switch]$ExternalEngines
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,7 +20,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot determine Git revision.' }
     $dirty = [bool](& git status --porcelain)
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
-    $name = "MediaBrah-$version-windows-x64-$stamp"
+    $flavor = if ($ExternalEngines) { '-external-engines' } else { '' }
+    $name = "MediaBrah-$version-windows-x64$flavor-$stamp"
     $dist = Join-Path $root 'dist'
     $archive = Join-Path $dist "$name.zip"
     if (Test-Path $archive) { throw "Package already exists: $archive" }
@@ -30,11 +32,14 @@ try {
     & flutter build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows Release build failed.' }
     $release = Join-Path $root 'build\windows\x64\runner\Release'
+    $engineFiles = @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe')
     $required = @(
         'mediabrah.exe', 'flutter_windows.dll',
-        'data\app.so', 'data\icudtl.dat',
-        'engine\yt-dlp.exe', 'engine\ffmpeg.exe', 'engine\ffprobe.exe'
+        'data\app.so', 'data\icudtl.dat'
     )
+    if (-not $ExternalEngines) {
+        $required += @($engineFiles | ForEach-Object { "engine\$_" })
+    }
     foreach ($relative in $required) {
         $file = Join-Path $release $relative
         if (-not (Test-Path $file -PathType Leaf) -or
@@ -55,10 +60,14 @@ try {
     Copy-Item (Join-Path $release 'mediabrah.exe') $bundle
     Get-ChildItem $release -Filter '*.dll' -File | Copy-Item -Destination $bundle
     Copy-Item (Join-Path $release 'data') $bundle -Recurse
-    $engine = Join-Path $bundle 'engine'
-    New-Item -ItemType Directory -Path $engine | Out-Null
-    foreach ($binary in @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe')) {
-        Copy-Item (Join-Path $release "engine\$binary") $engine
+    if ($ExternalEngines) {
+        Copy-Item 'tool\fetch_engine.ps1' $bundle
+    } else {
+        $engine = Join-Path $bundle 'engine'
+        New-Item -ItemType Directory -Path $engine | Out-Null
+        foreach ($binary in $engineFiles) {
+            Copy-Item (Join-Path $release "engine\$binary") $engine
+        }
     }
     Copy-Item 'docs\portable-windows.md' (Join-Path $bundle 'README.md')
     Copy-Item 'docs\known-limitations.md' $bundle
@@ -76,6 +85,7 @@ try {
         version = $version
         platform = 'windows-x64'
         configuration = 'Release'
+        enginesBundled = -not $ExternalEngines
         gitRevision = $revision
         workingTreeDirty = $dirty
         builtAtUtc = [DateTime]::UtcNow.ToString('o')
