@@ -1,6 +1,5 @@
 # Feature status
 
-Against `docs/design/Prompt.txt`.
 Build success does not imply native runtime verification.
 
 ## Implemented in this batch

@@ -27,11 +27,14 @@ restricted videos may still fail with either approach.
 
 ## Android video resolution and container
 
-The Windows engine (yt-dlp + FFmpeg) honours every resolution and container
-preset. Android uses `youtube_explode_dart`, which exposes muxed MP4 streams
-only (~360p). Higher-resolution and non-MP4 choices remain visible for parity,
-but Android stores the best muxed MP4 the source offers. Audio presets are
-converted locally with FFmpeg Kit, including MP3, M4A, AAC, OPUS, WAV and FLAC.
+The Windows downloader uses yt-dlp and FFmpeg for resolution and container
+presets. Android can combine separate MP4 video and AAC audio streams when
+YouTube offers them, but it does not convert video to other containers. Audio
+presets are converted locally with FFmpeg Kit, including MP3, M4A, AAC, OPUS,
+WAV and FLAC.
+
+Windows can download and convert videos, but the built-in player has no
+Windows video backend in this release.
 
 ## Android playlist downloads
 

@@ -2,7 +2,7 @@ name: mediabrah
 description: "MediaBrah - grab it, watch it, jam to it."
 publish_to: 'none'
 
-version: 0.9.40+40
+version: 1.0.0+41
 
 environment:
   sdk: ^3.14.0
