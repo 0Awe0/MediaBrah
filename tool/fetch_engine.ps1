@@ -21,56 +21,72 @@ $ProgressPreference = 'SilentlyContinue'
 $engineDir = [System.IO.Path]::GetFullPath($EngineDir)
 New-Item -ItemType Directory -Force -Path $engineDir | Out-Null
 
-$ytDlpUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
-$ffmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+$ytDlpUrl = 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe'
+$ffmpegUrl = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+$ffmpegZipHash = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
+$binaryHashes = @{
+  'yt-dlp.exe' = 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'
+  'ffmpeg.exe' = 'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07'
+  'ffprobe.exe' = 'df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08'
+}
 
 $ytDlp = Join-Path $engineDir 'yt-dlp.exe'
 $ffmpeg = Join-Path $engineDir 'ffmpeg.exe'
 $ffprobe = Join-Path $engineDir 'ffprobe.exe'
 
-function Invoke-Download([string]$Uri, [string]$OutFile) {
+function Test-Hash([string]$Path, [string]$Expected) {
+  (Test-Path -LiteralPath $Path -PathType Leaf) -and
+    ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Expected)
+}
+
+function Get-VerifiedDownload([string]$Uri, [string]$OutFile, [string]$Expected) {
   Write-Host "  downloading $Uri"
-  Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+  Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec 120
+  if (!(Test-Hash $OutFile $Expected)) {
+    throw "SHA-256 mismatch for $Uri. The download was rejected."
+  }
 }
 
-if ($Force -or -not (Test-Path $ytDlp)) {
-  Write-Host 'Fetching yt-dlp...'
-  Invoke-Download $ytDlpUrl $ytDlp
-} else {
-  Write-Host 'yt-dlp already present (use -Force to refresh).'
-}
-
-if ($Force -or -not (Test-Path $ffmpeg) -or -not (Test-Path $ffprobe)) {
-  Write-Host 'Fetching FFmpeg...'
-  $zip = Join-Path $env:TEMP 'mediabrah-ffmpeg-essentials.zip'
-  $extract = Join-Path $env:TEMP 'mediabrah-ffmpeg-extract'
-
-  if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
-  Invoke-Download $ffmpegUrl $zip
-  Expand-Archive -Path $zip -DestinationPath $extract -Force
-
-  $ffmpegSource = Get-ChildItem $extract -Recurse -Filter 'ffmpeg.exe' |
-    Select-Object -First 1
-  $ffprobeSource = Get-ChildItem $extract -Recurse -Filter 'ffprobe.exe' |
-    Select-Object -First 1
-  if (-not $ffmpegSource -or -not $ffprobeSource) {
-    throw 'FFmpeg archive did not contain ffmpeg.exe and ffprobe.exe.'
+$stage = Join-Path $engineDir ('.engine-download-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage | Out-Null
+$verified = @{}
+try {
+  if ($Force -or !(Test-Hash $ytDlp $binaryHashes['yt-dlp.exe'])) {
+    $source = Join-Path $stage 'yt-dlp.exe'
+    Get-VerifiedDownload $ytDlpUrl $source $binaryHashes['yt-dlp.exe']
+    $verified['yt-dlp.exe'] = $source
   }
 
-  Copy-Item $ffmpegSource.FullName $ffmpeg -Force
-  Copy-Item $ffprobeSource.FullName $ffprobe -Force
+  if ($Force -or !(Test-Hash $ffmpeg $binaryHashes['ffmpeg.exe']) -or
+      !(Test-Hash $ffprobe $binaryHashes['ffprobe.exe'])) {
+    $zip = Join-Path $stage 'ffmpeg.zip'
+    $extract = Join-Path $stage 'ffmpeg'
+    Get-VerifiedDownload $ffmpegUrl $zip $ffmpegZipHash
+    Expand-Archive -LiteralPath $zip -DestinationPath $extract
 
-  Remove-Item $zip -Force
-  Remove-Item $extract -Recurse -Force
-} else {
-  Write-Host 'FFmpeg already present (use -Force to refresh).'
+    foreach ($binary in @('ffmpeg.exe', 'ffprobe.exe')) {
+      $source = Join-Path $extract "ffmpeg-9.1-essentials_build\bin\$binary"
+      if (!(Test-Hash $source $binaryHashes[$binary])) {
+        throw "Missing or invalid $binary in the FFmpeg archive."
+      }
+      $verified[$binary] = $source
+    }
+  }
+
+  foreach ($binary in $verified.Keys) {
+    Move-Item -LiteralPath $verified[$binary] -Destination (Join-Path $engineDir $binary) -Force
+  }
+} finally {
+  Remove-Item -LiteralPath $stage -Recurse -Force
 }
 
 # Version stamps are handy for the settings screen and for bug reports.
-& $ytDlp --version | Set-Content -Path (Join-Path $engineDir 'yt-dlp.version')
-& $ffmpeg -version |
-  Select-Object -First 1 |
-  Set-Content -Path (Join-Path $engineDir 'ffmpeg.version')
+$ytDlpVersion = & $ytDlp --version
+if ($LASTEXITCODE -ne 0) { throw 'The verified yt-dlp could not start.' }
+$ffmpegVersion = & $ffmpeg -version | Select-Object -First 1
+if ($LASTEXITCODE -ne 0) { throw 'The verified FFmpeg could not start.' }
+$ytDlpVersion | Set-Content -Path (Join-Path $engineDir 'yt-dlp.version')
+$ffmpegVersion | Set-Content -Path (Join-Path $engineDir 'ffmpeg.version')
 
 Write-Host ''
 Write-Host "Engine ready in $engineDir"
