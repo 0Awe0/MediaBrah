@@ -13,6 +13,7 @@ import '../../core/security/biometrics.dart';
 import '../../core/settings/app_preferences.dart';
 import '../../core/storage/storage_paths.dart';
 import '../../core/storage/storage_usage.dart';
+import '../../core/util/app_version.dart';
 import '../../core/util/formatters.dart';
 import '../downloads/download_queue.dart';
 import '../library/library_provider.dart';
@@ -416,7 +417,7 @@ class SettingsScreen extends ConsumerWidget {
               const _InfoRow(
                 icon: Icons.album_outlined,
                 title: 'MediaBrah',
-                value: 'v1.0.0',
+                value: appVersionLabel,
               ),
               const Divider(height: 1),
               ListTile(

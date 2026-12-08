@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
+import '../../core/util/app_version.dart';
 import '../mascot_badge.dart';
 import 'cassette_destination.dart';
 
@@ -157,7 +158,7 @@ class CassetteNavRail extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: CassetteSpace.md),
               child: Text(
-                'v1.0.0',
+                appVersionLabel,
                 style: CassetteTypography.monoStyle(
                   size: 9,
                   color: c.inkMuted,
