@@ -5,9 +5,9 @@
 MediaBrah is a local-first media grabber, converter and library for **Android** and
 **Windows**, built from a single Flutter codebase.
 
-Paste a link, pick a format, and MediaBrah records it like a tape: yt-dlp does the
-extraction, FFmpeg does the conversion, and everything lands in a built-in library
-of videos, music and mixtape-style playlists.
+Paste a link, pick a format, and MediaBrah records it like a tape. Windows uses
+yt-dlp and FFmpeg; Android supports YouTube and direct media links. Downloads go
+into a built-in library of videos, music and mixtape-style playlists.
 
 ## Highlights
 
@@ -18,11 +18,12 @@ of videos, music and mixtape-style playlists.
   downloads, speed/ETA, Wi-Fi-only mode, Android foreground service and Windows tray.
 - **Library** — YouTube-style home with Videos, Music, Playlists, Downloads and
   History; search, sort, filter, favourites, channels/artists and resume progress.
-- **Players** — full video player (speed, subtitles, aspect ratio, PiP on Android,
-  keyboard shortcuts on Windows) and a music player with background playback,
-  lock-screen/SMTC controls, sleep timer and a 10-band equaliser.
+- **Players** — Android video playback with speed, subtitles, aspect ratio and
+  picture-in-picture. Music playback on both platforms includes media controls
+  and a sleep timer; Android also has a device-provided equaliser. Windows video
+  playback requires a backend that is not included in this release.
 - **Playlists** — manual and smart playlists, cassette-label covers, M3U/JSON
-  import and export.
+  import and export, and search by title, artist or album when adding tracks.
 - **Extras** — local file conversion, storage manager, custom download folder,
   dark/AMOLED themes, lyrics, PIN/biometric vault and automatic yt-dlp updates.
 - **Local only** — no account, no ads, no tracking.
@@ -36,7 +37,6 @@ the player's eyes.
 
 Reference material lives in [`docs/design/`](docs/design):
 
-- `Prompt.txt` — the product specification
 - `mediabrah_logo.svg` — the brand mark
 - `mediabrah_cassette_mascot_style.html` — the cassette/mascot screen mockups
 
