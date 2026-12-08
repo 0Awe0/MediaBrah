@@ -99,8 +99,10 @@ dist/
 # Secrets and signing
 secrets/
 *.pem
+*.p12
 *.pfx
 *.cer
+*.password.dpapi
 .env
 .env.*
 

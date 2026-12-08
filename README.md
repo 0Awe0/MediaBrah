@@ -79,3 +79,8 @@ powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1
 Builds a Release ZIP, runtime manifest and SHA-256 checksum in `dist/`.
 See [portable Windows instructions](docs/portable-windows.md) or
 [Android APK signing](docs/android-release.md#sign-the-existing-apk-for-github).
+
+## License
+
+MediaBrah’s source code is licensed under the [MIT License](LICENSE). Third-party
+components retain their own licenses; see the [engine notices](docs/licenses/ENGINES.md).
