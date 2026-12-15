@@ -55,6 +55,41 @@ void main() {
     },
   );
 
+  testWidgets('text size and density apply immediately and persist', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const ProviderScope(child: MediaBrahApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+
+    final nav = tester.element(find.byType(CassetteBottomNav));
+    final baseSize = Theme.of(nav).textTheme.bodyMedium!.fontSize!;
+
+    await tester.ensureVisible(find.text('LARGE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LARGE'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(nav).textTheme.bodyMedium!.fontSize,
+      greaterThan(baseSize),
+    );
+
+    await tester.ensureVisible(find.text('COMPACT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('COMPACT'));
+    await tester.pumpAndSettle();
+    expect(Theme.of(nav).visualDensity, VisualDensity.compact);
+
+    final restarted = ProviderContainer.test();
+    final restored = restarted.read(themeSettingsProvider);
+    expect(restored.textSize, CassetteTextSize.large);
+    expect(restored.density, CassetteDensity.compact);
+  });
+
   testWidgets('home renders and the bottom navigation switches tabs', (
     tester,
   ) async {

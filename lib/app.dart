@@ -86,10 +86,22 @@ class _MediaBrahAppState extends ConsumerState<MediaBrahApp>
       theme: CassetteTheme.light(
         accent: settings.accent,
         reduceMotion: reduceMotion,
+        textSize: settings.textSize,
+        density: settings.density,
       ),
       darkTheme: isAmoled
-          ? CassetteTheme.amoled(accent: darkAccent, reduceMotion: reduceMotion)
-          : CassetteTheme.dark(accent: darkAccent, reduceMotion: reduceMotion),
+          ? CassetteTheme.amoled(
+              accent: darkAccent,
+              reduceMotion: reduceMotion,
+              textSize: settings.textSize,
+              density: settings.density,
+            )
+          : CassetteTheme.dark(
+              accent: darkAccent,
+              reduceMotion: reduceMotion,
+              textSize: settings.textSize,
+              density: settings.density,
+            ),
       themeMode: isAmoled ? ThemeMode.dark : settings.materialMode,
       themeAnimationDuration: reduceMotion
           ? Duration.zero

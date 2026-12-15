@@ -112,4 +112,42 @@ void main() {
       (restart: false, next: null),
     );
   });
+
+  group('newPass', () {
+    test('keeps every tape and never opens with the finished one', () {
+      for (var seed = 0; seed < 200; seed++) {
+        final order = PlaybackOrder.newPass(
+          queue,
+          after: 'c',
+          random: Random(seed),
+        );
+        expect(order, unorderedEquals(queue));
+        expect(order.first, isNot('c'), reason: 'seed $seed');
+      }
+    });
+
+    test('reaches every track in the first seat across passes', () {
+      final openings = <String>{
+        for (var seed = 0; seed < 200; seed++)
+          PlaybackOrder.newPass(
+            queue,
+            after: 'c',
+            random: Random(seed),
+          ).first,
+      };
+      expect(openings, unorderedEquals(['a', 'b', 'd']));
+    });
+
+    test('handles repeated ids, a single tape and an empty queue', () {
+      expect(PlaybackOrder.newPass([], after: 'a'), isEmpty);
+      expect(PlaybackOrder.newPass(['a'], after: 'a', random: Random(3)), ['a']);
+      final repeated = PlaybackOrder.newPass(
+        ['a', 'b', 'a', 'b'],
+        after: 'a',
+        random: Random(9),
+      );
+      expect(repeated, unorderedEquals(['a', 'b', 'a', 'b']));
+      expect(repeated.first, isNot('a'));
+    });
+  });
 }

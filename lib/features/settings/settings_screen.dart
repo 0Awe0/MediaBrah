@@ -96,6 +96,52 @@ class SettingsScreen extends ConsumerWidget {
                 selected: settings.accent,
                 onSelected: notifier.setAccent,
               ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: CassetteSpace.md),
+                child: Divider(height: 1),
+              ),
+              _SettingLead(
+                icon: Icons.format_size_rounded,
+                title: 'Text size',
+                subtitle: 'Scales labels and body copy',
+                iconColor: c.blush,
+              ),
+              const SizedBox(height: CassetteSpace.md),
+              Wrap(
+                spacing: CassetteSpace.sm,
+                runSpacing: CassetteSpace.sm,
+                children: [
+                  for (final size in CassetteTextSize.values)
+                    ChoiceChip(
+                      label: Text(size.label.toUpperCase()),
+                      selected: settings.textSize == size,
+                      onSelected: (_) => notifier.setTextSize(size),
+                    ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: CassetteSpace.md),
+                child: Divider(height: 1),
+              ),
+              _SettingLead(
+                icon: Icons.space_bar_rounded,
+                title: 'Layout density',
+                subtitle: 'Compact fits more tapes on screen',
+                iconColor: c.teal,
+              ),
+              const SizedBox(height: CassetteSpace.md),
+              Wrap(
+                spacing: CassetteSpace.sm,
+                runSpacing: CassetteSpace.sm,
+                children: [
+                  for (final density in CassetteDensity.values)
+                    ChoiceChip(
+                      label: Text(density.label.toUpperCase()),
+                      selected: settings.density == density,
+                      onSelected: (_) => notifier.setDensity(density),
+                    ),
+                ],
+              ),
             ],
           ),
         ),

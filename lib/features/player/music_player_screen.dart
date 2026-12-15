@@ -189,6 +189,15 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   Future<void> _onCompleted() async {
+    // Repeat-all used to replay the exact same shuffled rotation every cycle.
+    // Draw a brand new pass whenever the current one wraps instead.
+    if (_shuffle &&
+        _repeat == LoopMode.all &&
+        _queue.length > 1 &&
+        _item.id == _desktopOrder.last) {
+      await _startFreshPass();
+      return;
+    }
     final action = PlaybackOrder.nextAction(
       order: _desktopOrder,
       current: _item.id,
@@ -442,8 +451,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   Future<void> _skipDesktop(int offset) async {
+    final order = _desktopOrder;
+    final index = order.indexOf(_item.id);
+    if (index < 0) return;
+    // Reaching the end of a shuffled pass and skipping forward means the user
+    // wants more music, not the same rotation from the top.
+    if (_shuffle && offset == 1 && index == order.length - 1) {
+      await _startFreshPass();
+      return;
+    }
     final target = PlaybackOrder.adjacent(
-      order: _desktopOrder,
+      order: order,
       current: _item.id,
       offset: offset,
       wrap: true,
@@ -451,6 +469,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     if (target != null) {
       await _playAt(_queue.indexWhere((item) => item.id == target));
     }
+  }
+
+  /// Draws a new shuffled pass that does not start with the finished tape.
+  Future<void> _startFreshPass() async {
+    if (_queue.length < 2) return;
+    final ids = _queue.map((item) => item.id).toList(growable: false);
+    final pass = PlaybackOrder.newPass(ids, after: _item.id);
+    if (!mounted) return;
+    setState(() => _shuffledOrder = pass);
+    _syncSkipHandlers();
+    final first = _queue.indexWhere((item) => item.id == pass.first);
+    if (first >= 0) await _playAt(first, automatic: true);
   }
 
   bool _removeDesktopTrack(String id) {

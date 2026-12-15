@@ -21,6 +21,8 @@ void main() {
     notifier.setMode(CassetteThemeMode.amoled);
     notifier.setSoundsEnabled(false);
     notifier.setReduceMotion(true);
+    notifier.setTextSize(CassetteTextSize.large);
+    notifier.setDensity(CassetteDensity.compact);
     first.dispose();
 
     final restarted = ProviderContainer();
@@ -29,6 +31,22 @@ void main() {
     expect(restored.mode, CassetteThemeMode.amoled);
     expect(restored.soundsEnabled, false);
     expect(restored.reduceMotion, true);
+    expect(restored.textSize, CassetteTextSize.large);
+    expect(restored.density, CassetteDensity.compact);
+  });
+
+  test('unknown or damaged appearance values fall back to defaults', () {
+    UiPreferences().write('theme', {
+      'textSize': 'gigantic',
+      'density': 'airy',
+      'mode': 'sepia',
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final settings = container.read(themeSettingsProvider);
+    expect(settings.textSize, CassetteTextSize.standard);
+    expect(settings.density, CassetteDensity.comfortable);
+    expect(settings.mode, CassetteThemeMode.system);
   });
 
   test(

@@ -21,6 +21,7 @@ class _NativePlayer extends Fake implements AudioPlayer {
   final _sequenceEvents = StreamController<SequenceState>.broadcast(sync: true);
   final _stateEvents = StreamController<PlayerState>.broadcast(sync: true);
   int loads = 0;
+  int shuffles = 0;
   List<IndexedAudioSource> _sources = [];
   List<int> _shuffleIndices = [];
 
@@ -112,6 +113,7 @@ class _NativePlayer extends Fake implements AudioPlayer {
 
   @override
   Future<void> shuffle() async {
+    shuffles++;
     _shuffleIndices = [
       currentIndex!,
       for (var i = _sources.length - 1; i >= 0; i--)
@@ -328,6 +330,63 @@ void main() {
     expect(heard, unorderedEquals(tapes.map((item) => item.id)));
     expect(player.loads, tapes.length);
     expect(player.playing, isFalse);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('shuffle draws a new pass when repeat-all wraps', (
+    tester,
+  ) async {
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final deck = _TestDeck(player);
+    addTearDown(deck.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [deckPlaybackProvider.overrideWithValue(deck)],
+        child: MaterialApp(
+          home: MusicPlayerScreen(item: tapes.first, queue: tapes),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Enable shuffle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Repeat: Off'));
+    await tester.pumpAndSettle();
+
+    final firstPass = <String>[];
+    for (var i = 0; i < tapes.length; i++) {
+      firstPass.add(deck.loaded!.id);
+      player.finishOnPlatform();
+      await tester.pumpAndSettle();
+    }
+    expect(firstPass, unorderedEquals(tapes.map((item) => item.id)));
+
+    // The next cycle is a fresh draw: it must not replay the tape that just
+    // finished and playback keeps going instead of stopping.
+    expect(player.playing, isTrue);
+    expect(deck.loaded!.id, isNot(firstPass.last));
+  }, skip: !Platform.isWindows);
+
+  testWidgets('a single tape still loops when shuffle was left on', (
+    tester,
+  ) async {
+    PlayerPreferences().saveMusic(shuffle: true, repeat: 'all');
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final deck = _TestDeck(player);
+    addTearDown(deck.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [deckPlaybackProvider.overrideWithValue(deck)],
+        child: MaterialApp(home: MusicPlayerScreen(item: tapes.first)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    player.finishOnPlatform();
+    await tester.pumpAndSettle();
+    expect(player.playing, isTrue);
+    expect(player.position, Duration.zero);
   }, skip: !Platform.isWindows);
 
   test(
@@ -595,6 +654,37 @@ void main() {
       await handler.skipToPrevious();
       expect(handler.mediaItem.value?.title, 'Two');
       expect(PlayerPreferences().shuffle, isFalse);
+    },
+  );
+
+  test(
+    'a wrapped shuffle pass draws a fresh order for the next cycle',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        tapes,
+        initial: tapes.first,
+        shuffle: true,
+        repeat: LoopMode.all,
+      );
+      final order = List<int>.of(player.effectiveIndices);
+      final before = player.shuffles;
+
+      // Reach the end of the pass, then let the native queue wrap around.
+      player.advanceOnPlatform(order.last);
+      await pumpEventQueue();
+      expect(player.shuffles, before);
+      player.advanceOnPlatform(order.first);
+      await pumpEventQueue();
+      expect(player.shuffles, before + 1);
+
+      // Normal mid-pass moves never re-randomise.
+      final refreshed = List<int>.of(player.effectiveIndices);
+      player.advanceOnPlatform(refreshed[1]);
+      await pumpEventQueue();
+      expect(player.shuffles, before + 1);
     },
   );
 
