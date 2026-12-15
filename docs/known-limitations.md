@@ -1,5 +1,20 @@
 # Known limitations and follow-up work
 
+## YouTube sign-in and bot checks
+
+YouTube sometimes asks for a sign-in check ("confirm you're not a bot") before
+it serves a video. MediaBrah does not sign in and does not store cookies, so
+those requests fail. VPN and datacenter networks trigger it more often. The app
+now says so instead of reporting a generic link error. Turn off the VPN, wait a
+few minutes, then retry; if it persists, the network is flagged and a different
+connection is needed.
+
+YouTube also requires an external JavaScript runtime for newer player
+challenges. The Windows package downloads QuickJS-NG with
+`tool/fetch_engine.ps1`; Node.js 22 or newer is used when present. Older engine
+folders without `qjs.exe` will keep working for many videos but may miss formats.
+Re-run `fetch_engine.ps1` if downloads start failing after a YouTube change.
+
 ## Android YouTube audio fallback
 
 Audio-only streams are tried first. If both bounded attempts fail, MediaBrah

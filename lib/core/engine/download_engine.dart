@@ -27,6 +27,27 @@ class YouTubeRateLimitException extends EngineException {
       ).hasMatch(message);
 }
 
+/// YouTube asked for a sign-in check ("confirm you're not a bot").
+///
+/// This is not a rate limit and retrying straight away makes it worse. It is
+/// common on VPN, datacenter and heavily used networks.
+class YouTubeBotCheckException extends EngineException {
+  const YouTubeBotCheckException()
+    : super(
+        'YouTube is asking for a sign-in check on this network. Turn off any '
+        'VPN, wait a few minutes, then try again. MediaBrah cannot sign in to '
+        'YouTube.',
+      );
+
+  static bool matches(String? message) =>
+      message != null &&
+      RegExp(
+        r'sign in to confirm|confirm you.{0,3}re not a bot',
+        caseSensitive: false,
+        dotAll: true,
+      ).hasMatch(message);
+}
+
 /// The extraction engine behind MediaBrah. Windows runs the bundled yt-dlp
 /// binary; Android talks to the same tool through a Kotlin bridge.
 abstract interface class DownloadEngine {

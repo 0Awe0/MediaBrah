@@ -30,8 +30,9 @@ Git tags do not change that version automatically.
 
 ## Package without redistributing the engines
 
-Use `-ExternalEngines` with the packaging script to omit the yt-dlp and FFmpeg
-binaries. The ZIP (and optional installer) include the engine download script.
+Use `-ExternalEngines` with the packaging script to omit the yt-dlp, FFmpeg and
+QuickJS binaries. The ZIP (and optional installer) include the engine download
+script.
 After extracting the ZIP or installing the app, open PowerShell in the folder
 containing `mediabrah.exe` and run:
 

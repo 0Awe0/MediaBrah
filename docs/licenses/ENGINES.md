@@ -21,6 +21,16 @@ licence and source offer alongside the app, or swap in an LGPL build that fits
 your distribution model. MediaBrah itself is not affiliated with yt-dlp or
 FFmpeg.
 
+## QuickJS-NG
+
+- Project: <https://github.com/quickjs-ng/quickjs>
+- Windows build: `qjs-windows-x86_64.exe` from the official GitHub releases.
+- Licence: MIT.
+
+yt-dlp uses this JavaScript runtime to solve YouTube's player challenges. It is
+enabled with `--js-runtimes quickjs` and looked up next to `yt-dlp.exe`. When a
+compatible Node.js (22 or newer) is installed, MediaBrah prefers Node instead.
+
 ## Android
 
 The Android engine uses `youtube_explode_dart` for YouTube extraction and
