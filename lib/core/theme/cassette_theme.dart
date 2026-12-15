@@ -3,38 +3,66 @@ import 'package:material_ui/material_ui.dart';
 import 'cassette_colors.dart';
 import 'cassette_tokens.dart';
 import 'cassette_typography.dart';
+import 'theme_settings.dart';
 
 /// Builds the cassette-deck [ThemeData] for each display mode.
 abstract final class CassetteTheme {
   static ThemeData light({
     Color accent = CassettePalette.coral,
     bool reduceMotion = false,
+    CassetteTextSize textSize = CassetteTextSize.standard,
+    CassetteDensity density = CassetteDensity.comfortable,
   }) {
-    return _build(CassetteColors.light.withAccent(accent), reduceMotion);
+    return _build(
+      CassetteColors.light.withAccent(accent),
+      reduceMotion,
+      textSize,
+      density,
+    );
   }
 
   static ThemeData dark({
     Color accent = CassettePalette.coralBright,
     bool reduceMotion = false,
+    CassetteTextSize textSize = CassetteTextSize.standard,
+    CassetteDensity density = CassetteDensity.comfortable,
   }) {
-    return _build(CassetteColors.dark.withAccent(accent), reduceMotion);
+    return _build(
+      CassetteColors.dark.withAccent(accent),
+      reduceMotion,
+      textSize,
+      density,
+    );
   }
 
   static ThemeData amoled({
     Color accent = CassettePalette.coralBright,
     bool reduceMotion = false,
+    CassetteTextSize textSize = CassetteTextSize.standard,
+    CassetteDensity density = CassetteDensity.comfortable,
   }) {
-    return _build(CassetteColors.amoled.withAccent(accent), reduceMotion);
+    return _build(
+      CassetteColors.amoled.withAccent(accent),
+      reduceMotion,
+      textSize,
+      density,
+    );
   }
 
-  static ThemeData _build(CassetteColors c, bool reduceMotion) {
+  static ThemeData _build(
+    CassetteColors c,
+    bool reduceMotion,
+    CassetteTextSize textSize,
+    CassetteDensity density,
+  ) {
     final transition = reduceMotion
         ? const _CassettePageTransition(Duration.zero)
         : const _CassettePageTransition(CassetteMotion.fast);
     final textTheme = CassetteTypography.textTheme(
       ink: c.ink,
       inkMuted: c.inkMuted,
-    );
+    ).apply(fontSizeFactor: textSize.factor);
+    final tight = density == CassetteDensity.compact;
 
     final scheme =
         ColorScheme.fromSeed(
@@ -75,9 +103,9 @@ abstract final class CassetteTheme {
       side: BorderSide(color: c.outline, width: CassetteStroke.regular),
     );
 
-    final buttonPadding = const EdgeInsets.symmetric(
+    final buttonPadding = EdgeInsets.symmetric(
       horizontal: CassetteSpace.lg,
-      vertical: CassetteSpace.md,
+      vertical: tight ? CassetteSpace.sm : CassetteSpace.md,
     );
 
     final base = ThemeData(
@@ -91,7 +119,7 @@ abstract final class CassetteTheme {
       disabledColor: c.inkMuted.withValues(alpha: 0.5),
       fontFamily: CassetteTypography.sans,
       textTheme: textTheme,
-      visualDensity: VisualDensity.standard,
+      visualDensity: density.visualDensity,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       splashColor: c.accent.withValues(alpha: 0.10),
       highlightColor: c.accent.withValues(alpha: 0.06),
@@ -110,7 +138,7 @@ abstract final class CassetteTheme {
         centerTitle: false,
         iconTheme: IconThemeData(color: c.ink, size: 22),
         titleTextStyle: textTheme.headlineMedium?.copyWith(color: c.ink),
-        toolbarHeight: 60,
+        toolbarHeight: tight ? 52 : 60,
       ),
       cardTheme: CardThemeData(
         color: c.surface,
@@ -270,7 +298,7 @@ abstract final class CassetteTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        height: 68,
+        height: tight ? 58 : 68,
         indicatorColor: c.accent,
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(CassetteRadii.sm),
@@ -460,7 +488,7 @@ abstract final class CassetteTheme {
         ),
         titleTextStyle: textTheme.titleMedium,
         subtitleTextStyle: textTheme.bodySmall,
-        minVerticalPadding: CassetteSpace.sm,
+        minVerticalPadding: tight ? CassetteSpace.xs : CassetteSpace.sm,
       ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: c.accent,

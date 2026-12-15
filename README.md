@@ -57,8 +57,8 @@ the app yourself.
    transfer, or retry a failed download.
 3. **Browse and play.** Open **Library → Music** to search or sort songs, switch
    between grid and list view, and mark favorites. To add media you already
-   have, select **Import media files**. Open a song to use the queue, shuffle,
-   repeat, sleep timer, or **Lyrics**. On Android, **Library → Videos** opens
+   have, select **Import media files**. Open a song to use the queue, shuffle
+   (a fresh order is drawn every pass), repeat, sleep timer, or **Lyrics**. On Android, **Library → Videos** opens
    the built-in video player with subtitles and picture-in-picture. On Windows,
    play saved video files in an external player.
 4. **Make a mixtape.** In **Playlists**, select **Create playlist**. Open the
@@ -66,9 +66,9 @@ the app yourself.
    title, artist, or album. Select multiple items and press **Add**. The
    playlist menu also exports M3U or JSON.
 5. **Set up your storage and preferences.** In **Settings**, change the download
-   folder, convert a local file, pick a theme, or enable **Reduce motion**.
-   **App lock (PIN)** lets you hide tapes in the private vault; it does not
-   encrypt files.
+   folder, convert a local file, pick a theme, accent colour, text size or layout
+   density, or enable **Reduce motion**. **App lock (PIN)** lets you hide tapes in
+   the private vault; it does not encrypt files.
 
 No account is required. See [known limitations](docs/known-limitations.md) for
 platform differences.

@@ -32,6 +32,8 @@ abstract final class CassettePalette {
     teal,
     Color(0xFF7C5CD6),
     Color(0xFF3D8BD4),
+    Color(0xFFE0507A),
+    Color(0xFF6A9B45),
   ];
 }
 

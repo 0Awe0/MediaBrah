@@ -43,6 +43,8 @@ class AccentPicker extends StatelessWidget {
       _teal => 'Teal',
       _purple => 'Purple',
       _blue => 'Blue',
+      _rose => 'Rose',
+      _moss => 'Moss',
       _ => 'Accent',
     };
   }
@@ -52,6 +54,8 @@ class AccentPicker extends StatelessWidget {
   static const int _teal = 0xFF22C7A9;
   static const int _purple = 0xFF7C5CD6;
   static const int _blue = 0xFF3D8BD4;
+  static const int _rose = 0xFFE0507A;
+  static const int _moss = 0xFF6A9B45;
 }
 
 class _AccentDot extends StatelessWidget {
