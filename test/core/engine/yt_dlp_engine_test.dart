@@ -109,6 +109,64 @@ void main() {
       );
     });
 
+    test('passes JavaScript runtime flags when configured', () async {
+      final calls = <List<String>>[];
+      final engine = YtDlpEngine(
+        executablePath: 'yt-dlp',
+        jsRuntimeArguments: const [
+          '--js-runtimes',
+          'node',
+          '--js-runtimes',
+          'quickjs',
+        ],
+        runner: (arguments) async {
+          calls.add(arguments);
+          return ProcessResult(
+            0,
+            0,
+            jsonEncode({'id': 'abc12345678', 'title': 'Test tape'}),
+            '',
+          );
+        },
+      );
+
+      await engine.fetchMetadata(
+        Uri.parse('https://youtu.be/abc12345678'),
+      );
+
+      final arguments = calls.single;
+      expect(
+        arguments.where((argument) => argument == '--js-runtimes'),
+        hasLength(2),
+      );
+      expect(arguments, contains('node'));
+      expect(arguments, contains('quickjs'));
+    });
+
+    test('explains YouTube bot checks instead of a generic link error', () async {
+      final engine = YtDlpEngine(
+        executablePath: 'yt-dlp',
+        runner: (arguments) async => ProcessResult(
+          0,
+          1,
+          '',
+          'ERROR: [youtube] abc12345678: Sign in to confirm you’re not a bot. '
+              'Use --cookies-from-browser or --cookies for the authentication.',
+        ),
+      );
+
+      await expectLater(
+        engine.fetchMetadata(Uri.parse('https://youtu.be/abc12345678')),
+        throwsA(
+          isA<YouTubeBotCheckException>().having(
+            (error) => error.message,
+            'message',
+            contains('sign-in check'),
+          ),
+        ),
+      );
+    });
+
     test('reads the version string', () async {
       final engine = YtDlpEngine(
         executablePath: 'yt-dlp',

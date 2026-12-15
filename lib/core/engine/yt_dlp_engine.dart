@@ -19,8 +19,10 @@ class YtDlpEngine implements DownloadEngine {
   YtDlpEngine({
     required this.executablePath,
     this.ffmpegPath,
+    List<String> jsRuntimeArguments = const <String>[],
     EngineProcessRunner? runner,
-  }) : _runner =
+  }) : jsRuntimeArguments = List<String>.unmodifiable(jsRuntimeArguments),
+       _runner =
            runner ??
            ((arguments) => Process.run(
              executablePath,
@@ -35,11 +37,48 @@ class YtDlpEngine implements DownloadEngine {
     return YtDlpEngine(
       executablePath: EnginePaths.ytDlpPath,
       ffmpegPath: EnginePaths.hasFfmpeg ? EnginePaths.ffmpegPath : null,
+      jsRuntimeArguments: bundledJsRuntimeArguments(),
     );
   }
 
   final String executablePath;
   final String? ffmpegPath;
+
+  /// Flags that let yt-dlp solve YouTube's JavaScript challenges.
+  ///
+  /// Newer yt-dlp releases need an external JS runtime for YouTube. Deno is
+  /// the only runtime it enables by default; QuickJS ships in the engine
+  /// folder and Node is used when it is new enough.
+  final List<String> jsRuntimeArguments;
+
+  /// Enables the JS runtimes available on this machine, highest priority first.
+  static List<String> bundledJsRuntimeArguments() {
+    return <String>[
+      if (_nodeIsUsable()) ...const ['--js-runtimes', 'node'],
+      if (EnginePaths.hasQuickJs) ...const ['--js-runtimes', 'quickjs'],
+    ];
+  }
+
+  static bool _nodeIsUsable() {
+    final cached = _nodeUsable;
+    if (cached != null) return cached;
+    var usable = false;
+    try {
+      final result = Process.runSync('node', const ['--version']);
+      final match = RegExp(
+        r'^v(\d+)\.',
+      ).firstMatch(result.stdout.toString().trim());
+      usable =
+          result.exitCode == 0 &&
+          match != null &&
+          int.parse(match.group(1)!) >= 22;
+    } on Object {
+      usable = false;
+    }
+    return _nodeUsable = usable;
+  }
+
+  static bool? _nodeUsable;
   final EngineProcessRunner _runner;
 
   @override
@@ -74,6 +113,7 @@ class YtDlpEngine implements DownloadEngine {
       '--no-warnings',
       '--ignore-config',
       '--no-colors',
+      ...jsRuntimeArguments,
       if (MediaLinkParser.isYouTubeHost(url.host)) ...['--sleep-requests', '1'],
       if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
       if (playlist) '--flat-playlist' else '--no-playlist',
@@ -82,8 +122,13 @@ class YtDlpEngine implements DownloadEngine {
 
     final result = await _runner(arguments);
     if (result.exitCode != 0) {
+      final stderr = result.stderr.toString();
       if (MediaLinkParser.isYouTubeHost(url.host) &&
-          YouTubeRateLimitException.matches(result.stderr.toString())) {
+          YouTubeBotCheckException.matches(stderr)) {
+        throw const YouTubeBotCheckException();
+      }
+      if (MediaLinkParser.isYouTubeHost(url.host) &&
+          YouTubeRateLimitException.matches(stderr)) {
         throw const YouTubeRateLimitException();
       }
       throw EngineException(
@@ -125,6 +170,7 @@ class YtDlpEngine implements DownloadEngine {
       '--ignore-config',
       '--no-colors',
       '--continue',
+      ...jsRuntimeArguments,
       if (MediaLinkParser.isYouTubeHost(job.url.host)) ...[
         '--sleep-requests',
         '1',

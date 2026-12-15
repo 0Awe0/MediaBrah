@@ -577,7 +577,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       } else if (limited) {
         _retryAfterRateLimit(task.id);
       } else {
-        _fail(task.id, result.error ?? 'The tape stopped before it finished.');
+        _fail(task.id, _downloadErrorMessage(result.error));
       }
     } on EngineException catch (error) {
       _sessions.remove(task.id);
@@ -698,6 +698,20 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   static String _messageFor(Object error) {
     if (error is EngineException) return error.message;
     return 'Something went wrong while saving that tape.';
+  }
+
+  /// Turns raw yt-dlp stderr into something the user can act on.
+  static String _downloadErrorMessage(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return 'The tape stopped before it finished.';
+    }
+    if (YouTubeBotCheckException.matches(raw)) {
+      return const YouTubeBotCheckException().message;
+    }
+    if (YouTubeRateLimitException.matches(raw)) {
+      return const YouTubeRateLimitException().message;
+    }
+    return raw;
   }
 }
 

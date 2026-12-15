@@ -100,7 +100,7 @@ flutter run -d windows
 flutter run -d emulator-5554
 ```
 
-Bundled engines (yt-dlp, FFmpeg) are fetched into
+Bundled engines (yt-dlp, FFmpeg, QuickJS) are fetched into
 `windows/runner/resources/engine/` by `tool/fetch_engine.ps1`, copied next to
 the executable at build time and never committed. See
 [`docs/licenses/ENGINES.md`](docs/licenses/ENGINES.md) for their licences.

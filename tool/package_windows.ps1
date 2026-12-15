@@ -32,7 +32,7 @@ try {
     & flutter build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows Release build failed.' }
     $release = Join-Path $root 'build\windows\x64\runner\Release'
-    $engineFiles = @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe')
+    $engineFiles = @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe', 'qjs.exe')
     $required = @(
         'mediabrah.exe', 'flutter_windows.dll',
         'data\app.so', 'data\icudtl.dat'
