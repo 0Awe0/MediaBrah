@@ -49,6 +49,8 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
   late final AudioPlayer _player;
   Future<void> _pending = Future<void>.value();
   List<IndexedAudioSource>? _publishedSequence;
+  int? _previousQueueIndex;
+  bool _reshufflingPass = false;
 
   AudioPlayer get player => _player;
   AndroidEqualizer? get equalizer => _equalizer;
@@ -75,6 +77,7 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     required LoopMode repeat,
     Duration? startAt,
   }) => _run(() async {
+    _previousQueueIndex = null;
     final sources = [for (final item in items) ?_sourceFor(item)];
     final index = sources.indexWhere(
       (source) => (source.tag as _Track).item.id == initial.id,
@@ -154,6 +157,31 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     final track = state.currentSource?.tag;
     mediaItem.add(track is _Track ? track.media : null);
     _emitState();
+    _reshuffleOnWrap(state);
+  }
+
+  /// Repeat-all would otherwise replay the same shuffled rotation forever.
+  /// When the native queue wraps from this pass's last tape back to its first,
+  /// draw a new order so the next cycle is genuinely random.
+  void _reshuffleOnWrap(SequenceState state) {
+    final index = state.currentIndex;
+    final previous = _previousQueueIndex;
+    _previousQueueIndex = index;
+    if (index == null || previous == null || index == previous) return;
+    if (!_player.shuffleModeEnabled || _player.loopMode != LoopMode.all) return;
+    if (_reshufflingPass) return;
+    final order = _player.effectiveIndices;
+    if (order.length < 2) return;
+    final wrapped =
+        order.indexOf(previous) == order.length - 1 &&
+        order.indexOf(index) == 0;
+    if (!wrapped) return;
+    _reshufflingPass = true;
+    unawaited(
+      _run(() => _player.shuffle())
+          .catchError((Object _) {})
+          .whenComplete(() => _reshufflingPass = false),
+    );
   }
 
   @override
