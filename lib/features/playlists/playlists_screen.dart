@@ -186,6 +186,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
         ],
       ),
     );
+    controller.dispose();
     if (result != null && result.isNotEmpty) {
       await ref.read(playlistProvider.notifier).rename(playlist.id, result);
     }

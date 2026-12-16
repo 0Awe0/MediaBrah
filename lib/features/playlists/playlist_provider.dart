@@ -131,12 +131,37 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     await refresh();
   }
 
-  Future<void> reorder(String playlistId, int oldIndex, int newIndex) async {
+  /// Reorders [visibleIds] while keeping hidden or unresolved IDs in their
+  /// existing slots. The screen passes only entries it can resolve, so its
+  /// indices must not be applied directly to the stored list.
+  Future<void> reorder(
+    String playlistId,
+    int oldIndex,
+    int newIndex, {
+    List<String>? visibleIds,
+  }) async {
     final repo = ref.read(playlistRepositoryProvider);
     final existing = state.playlists.firstWhere((p) => p.id == playlistId);
     final items = List<String>.from(existing.itemIds);
-    final moved = items.removeAt(oldIndex);
-    items.insert(newIndex, moved);
+    if (visibleIds == null) {
+      if (oldIndex < 0 || oldIndex >= items.length) return;
+      final clampedNew = newIndex.clamp(0, items.length - 1);
+      final moved = items.removeAt(oldIndex);
+      items.insert(clampedNew, moved);
+    } else {
+      final visible = visibleIds.toSet();
+      final ordered = items.where(visible.contains).toList();
+      if (oldIndex < 0 || oldIndex >= ordered.length) return;
+      final clampedNew = newIndex.clamp(0, ordered.length - 1);
+      final moved = ordered.removeAt(oldIndex);
+      ordered.insert(clampedNew, moved);
+      var nextVisible = 0;
+      for (var i = 0; i < items.length; i++) {
+        if (visible.contains(items[i])) {
+          items[i] = ordered[nextVisible++];
+        }
+      }
+    }
     await repo.upsert(
       existing.copyWith(itemIds: items, updatedAt: DateTime.now()),
     );
