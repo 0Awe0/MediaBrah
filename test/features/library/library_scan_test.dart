@@ -14,6 +14,45 @@ class _LibraryWithoutStartupScan extends LibraryNotifier {
 }
 
 void main() {
+  test('removed local tape stays hidden after the next library scan', () async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-remove-');
+    addTearDown(() => temp.delete(recursive: true));
+    final media = File(p.join(temp.path, 'Keep Me Out.mp3'));
+    await media.writeAsBytes([0, 1, 2, 3]);
+    final repo = JsonLibraryRepository(
+      file: File(p.join(temp.path, 'library.json')),
+    );
+
+    ProviderContainer makeContainer() => ProviderContainer.test(
+      overrides: [
+        libraryRepositoryProvider.overrideWithValue(repo),
+        libraryScanDirectoriesProvider.overrideWith(
+          (ref) async => {temp.path},
+        ),
+      ],
+    );
+
+    final first = makeContainer();
+    final library = first.read(libraryProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+    await library.scanAndImportDownloads();
+    final imported = first.read(libraryProvider).items.single;
+    expect(imported.localPath, media.path);
+
+    await library.remove(imported.id);
+    expect(first.read(libraryProvider).items, isEmpty);
+    expect(await media.exists(), isTrue);
+    expect(await library.scanAndImportDownloads(), 0);
+    expect(first.read(libraryProvider).items, isEmpty);
+
+    final restarted = makeContainer();
+    restarted.read(libraryProvider);
+    await Future<void>.delayed(Duration.zero);
+    await restarted.read(libraryProvider.notifier).scanAndImportDownloads();
+    expect(restarted.read(libraryProvider).items, isEmpty);
+    expect(await repo.loadAll(), isEmpty);
+  });
+
   test('auto-clean keeps library entries on disconnected storage', () async {
     final temp = await Directory.systemTemp.createTemp('mediabrah-autoclean-');
     addTearDown(() => temp.delete(recursive: true));
