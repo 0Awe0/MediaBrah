@@ -10,6 +10,56 @@ import 'package:mediabrah/core/engine/download_paths.dart';
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+class _YouTube extends Fake implements YoutubeExplode {
+  _YouTube(StreamClient streams) : videos = _Videos(streams);
+
+  @override
+  final VideoClient videos;
+}
+
+class _Videos extends Fake implements VideoClient {
+  _Videos(this.streamsClient);
+
+  @override
+  final StreamClient streamsClient;
+
+  @override
+  Future<Video> get(dynamic videoId) async => Video(
+    VideoId.fromString(videoId),
+    'Test video',
+    'Test channel',
+    ChannelId('UCabcdefghijklmnopqrstuv'),
+    null,
+    null,
+    null,
+    '',
+    const Duration(seconds: 20),
+    const ThumbnailSet('abcdefghijk'),
+    null,
+    const Engagement(0, null, null),
+    false,
+  );
+}
+
+class _Streams extends Fake implements StreamClient {
+  _Streams(this.fallback);
+
+  final FutureOr<StreamManifest> Function() fallback;
+
+  @override
+  Future<StreamManifest> getManifest(
+    dynamic videoId, {
+    bool fullManifest = false,
+    List<YoutubeApiClient>? ytClients,
+    bool requireWatchPage = true,
+  }) async {
+    if (ytClients?.single == YoutubeApiClient.androidSdkless) {
+      throw TimeoutException('First client did not respond');
+    }
+    return fallback();
+  }
+}
+
 MuxedStreamInfo _stream({
   required int width,
   required int height,
@@ -33,6 +83,34 @@ MuxedStreamInfo _stream({
 });
 
 void main() {
+  final youtubeUrl = Uri.parse('https://www.youtube.com/watch?v=abcdefghijk');
+
+  test('hostless stream URLs do not discard YouTube video details', () async {
+    final engine = AndroidDownloadEngine(
+      youtube: _YouTube(
+        _Streams(() => throw ArgumentError('No host specified in URI ')),
+      ),
+    );
+    final metadata = await engine.fetchMetadata(youtubeUrl);
+    expect(metadata.title, 'Test video');
+    expect(metadata.duration, const Duration(seconds: 20));
+    expect(metadata.formats, isEmpty);
+    expect(
+      metadata.downloadUnavailableReason,
+      contains('No downloadable streams'),
+    );
+  });
+
+  test('a valid fallback still reports downloadable video formats', () async {
+    final stream = _stream(width: 426, height: 240, bytes: 100, bitrate: 700);
+    final engine = AndroidDownloadEngine(
+      youtube: _YouTube(_Streams(() => StreamManifest([stream]))),
+    );
+    final metadata = await engine.fetchMetadata(youtubeUrl);
+    expect(metadata.downloadUnavailableReason, isNull);
+    expect(metadata.videoFormats.single.height, 240);
+  });
+
   test('Android video selection ranks MP4s and never exceeds a cap', () {
     final small = _stream(width: 426, height: 240, bytes: 100, bitrate: 700);
     final large = _stream(width: 640, height: 360, bytes: 200, bitrate: 500);

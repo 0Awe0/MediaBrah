@@ -88,6 +88,12 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   InspectedLink get _inspected => widget.inspected;
+  Iterable<int> get _downloadableEntries sync* {
+    for (final (index, entry) in _entries.indexed) {
+      if (entry.downloadUnavailableReason == null) yield index;
+    }
+  }
+
   bool get _isAndroidDirectVideo =>
       Platform.isAndroid &&
       _kind == DownloadKind.video &&
@@ -122,9 +128,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     }
     _bitrate = _preset.defaultBitrate;
     if (_entries.isNotEmpty) {
-      _selectedEntries.addAll(
-        List<int>.generate(_entries.length, (index) => index),
-      );
+      _selectedEntries.addAll(_downloadableEntries);
     }
     if (_playlist && _entries.isEmpty) {
       _playlistError = 'No downloadable entries were returned.';
@@ -146,7 +150,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         _entries = metadata.entries;
         _selectedEntries
           ..clear()
-          ..addAll(List.generate(_entries.length, (index) => index));
+          ..addAll(_downloadableEntries);
         if (_entries.isEmpty) {
           _playlistError = 'No downloadable entries were returned.';
         }
@@ -374,6 +378,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   Widget build(BuildContext context) {
     final c = context.cassette;
     final metadata = _inspected.metadata;
+    final unavailableReason = _playlist
+        ? null
+        : metadata.downloadUnavailableReason;
     final presets = _presets;
     final selectedPreset = _availablePreset(presets);
     final qualityDescription = _isAndroidDirectVideo
@@ -417,235 +424,245 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                 const SizedBox(height: CassetteSpace.lg),
                 const Divider(height: 1),
                 const SizedBox(height: CassetteSpace.lg),
-                Text(
-                  'SAVE AS',
-                  style: CassetteTypography.tapeLabel(
-                    size: 9.5,
-                    color: c.inkMuted,
-                  ),
-                ),
-                const SizedBox(height: CassetteSpace.sm),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KindButton(
-                        label: 'Video',
-                        icon: Icons.movie_outlined,
-                        selected: _kind == DownloadKind.video,
-                        onTap: () => _selectKind(DownloadKind.video),
-                      ),
-                    ),
-                    const SizedBox(width: CassetteSpace.sm),
-                    Expanded(
-                      child: _KindButton(
-                        label: 'Audio',
-                        icon: Icons.headphones_rounded,
-                        selected: _kind == DownloadKind.audio,
-                        onTap: () => _selectKind(DownloadKind.audio),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CassetteSpace.lg),
-                Text(
-                  'QUALITY',
-                  style: CassetteTypography.tapeLabel(
-                    size: 9.5,
-                    color: c.inkMuted,
-                  ),
-                ),
-                const SizedBox(height: CassetteSpace.sm),
-                Wrap(
-                  spacing: CassetteSpace.sm,
-                  runSpacing: CassetteSpace.sm,
-                  children: [
-                    for (final preset in presets)
-                      ChoiceChip(
-                        label: Text(
-                          _isAndroidDirectVideo ? 'Original' : preset.label,
-                        ),
-                        selected: preset == selectedPreset,
-                        onSelected: (_) => _selectPreset(preset),
-                        tooltip: _isAndroidDirectVideo
-                            ? qualityDescription
-                            : preset.subtitle,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: CassetteSpace.sm),
-                Text(
-                  qualityDescription,
-                  style: CassetteTypography.monoStyle(
-                    size: 10.5,
-                    color: c.inkMuted,
-                  ),
-                ),
-                if (_kind == DownloadKind.video && !_isAndroidDirectVideo)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _videoQualityHint(presets),
-                      style: CassetteTypography.monoStyle(
-                        size: 9.5,
-                        color: c.inkMuted,
-                      ),
-                    ),
-                  ),
-                if (_kind == DownloadKind.video && !Platform.isAndroid) ...[
-                  const SizedBox(height: CassetteSpace.md),
+                if (unavailableReason != null)
+                  Text(unavailableReason)
+                else ...[
                   Text(
-                    'CONTAINER',
+                    'SAVE AS',
                     style: CassetteTypography.tapeLabel(
                       size: 9.5,
                       color: c.inkMuted,
                     ),
                   ),
-                  const SizedBox(height: CassetteSpace.xs),
-                  Wrap(
-                    spacing: CassetteSpace.sm,
-                    runSpacing: CassetteSpace.sm,
-                    children: [
-                      for (final container in _VideoContainer.values)
-                        ChoiceChip(
-                          label: Text(container.label),
-                          selected: _container == container,
-                          onSelected: (_) =>
-                              setState(() => _container = container),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_kind == DownloadKind.audio && _preset.supportsBitrate) ...[
-                  const SizedBox(height: CassetteSpace.md),
-                  Text(
-                    'BITRATE',
-                    style: CassetteTypography.tapeLabel(
-                      size: 9.5,
-                      color: c.inkMuted,
-                    ),
-                  ),
-                  const SizedBox(height: CassetteSpace.xs),
-                  Wrap(
-                    spacing: CassetteSpace.sm,
-                    runSpacing: CassetteSpace.sm,
-                    children: [
-                      for (final bitrate in const [128, 192, 256, 320])
-                        ChoiceChip(
-                          label: Text('$bitrate kbps'),
-                          selected:
-                              (_bitrate ?? _preset.defaultBitrate) == bitrate,
-                          onSelected: (_) => setState(() => _bitrate = bitrate),
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: CassetteSpace.lg),
-                Text(
-                  'EXTRAS',
-                  style: CassetteTypography.tapeLabel(
-                    size: 9.5,
-                    color: c.inkMuted,
-                  ),
-                ),
-                const SizedBox(height: CassetteSpace.sm),
-                if (_kind == DownloadKind.audio)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _fetchLyrics && !_trimEnabled,
-                    onChanged: _trimEnabled
-                        ? null
-                        : (value) {
-                            setState(() => _fetchLyrics = value);
-                            UiPreferences().write('downloadLyrics', {
-                              'enabled': value,
-                            });
-                          },
-                    title: const Text('Find song lyrics'),
-                    subtitle: Text(
-                      _trimEnabled ? 'Available for full tracks only.' : 'Send song details to LRCLIB and save matching lyrics for offline use.',
-                    ),
-                  ),
-                Text(
-                  'Subtitles',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: CassetteSpace.xs),
-                Wrap(
-                  spacing: CassetteSpace.sm,
-                  runSpacing: CassetteSpace.sm,
-                  children: [
-                    for (final mode in _subtitleModes)
-                      ChoiceChip(
-                        label: Text(_subtitleLabel(mode)),
-                        selected: _subtitleMode == mode,
-                        onSelected: (_) => setState(() => _subtitleMode = mode),
-                      ),
-                  ],
-                ),
-                if (_subtitleSidecarsOnly)
-                  Text(
-                    _kind == DownloadKind.audio
-                        ? 'Source captions appear under Lyrics in the music player.'
-                        : 'Android saves subtitles as .srt beside the video.',
-                    style: CassetteTypography.monoStyle(
-                      size: 10,
-                      color: c.inkMuted,
-                    ),
-                  ),
-                const SizedBox(height: CassetteSpace.sm),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _trimEnabled,
-                  onChanged: _playlist
-                      ? null
-                      : (value) => setState(() => _trimEnabled = value),
-                  title: const Text('Trim this tape'),
-                  subtitle: Text(
-                    _playlist
-                        ? 'Available for single tapes only'
-                        : 'Cut a section by timestamps',
-                  ),
-                  secondary: Icon(Icons.content_cut_rounded, color: c.inkMuted),
-                ),
-                if (_trimEnabled && !_playlist) ...[
-                  const SizedBox(height: CassetteSpace.xs),
+                  const SizedBox(height: CassetteSpace.sm),
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: _trimStartController,
-                          decoration: const InputDecoration(
-                            labelText: 'Start',
-                            hintText: '0:30',
-                          ),
-                          keyboardType: TextInputType.text,
+                        child: _KindButton(
+                          label: 'Video',
+                          icon: Icons.movie_outlined,
+                          selected: _kind == DownloadKind.video,
+                          onTap: () => _selectKind(DownloadKind.video),
                         ),
                       ),
                       const SizedBox(width: CassetteSpace.sm),
                       Expanded(
-                        child: TextField(
-                          controller: _trimEndController,
-                          decoration: const InputDecoration(
-                            labelText: 'End',
-                            hintText: '1:30',
-                          ),
-                          keyboardType: TextInputType.text,
+                        child: _KindButton(
+                          label: 'Audio',
+                          icon: Icons.headphones_rounded,
+                          selected: _kind == DownloadKind.audio,
+                          onTap: () => _selectKind(DownloadKind.audio),
                         ),
                       ),
                     ],
                   ),
-                ],
-                if (_trimEnabled && !_playlist && Platform.isAndroid)
+                  const SizedBox(height: CassetteSpace.lg),
                   Text(
-                    'Android downloads the full stream, then re-encodes the '
-                    'cut so clip boundaries are exact. Trimming takes extra '
-                    'time.',
-                    style: CassetteTypography.monoStyle(
-                      size: 10,
+                    'QUALITY',
+                    style: CassetteTypography.tapeLabel(
+                      size: 9.5,
                       color: c.inkMuted,
                     ),
                   ),
+                  const SizedBox(height: CassetteSpace.sm),
+                  Wrap(
+                    spacing: CassetteSpace.sm,
+                    runSpacing: CassetteSpace.sm,
+                    children: [
+                      for (final preset in presets)
+                        ChoiceChip(
+                          label: Text(
+                            _isAndroidDirectVideo ? 'Original' : preset.label,
+                          ),
+                          selected: preset == selectedPreset,
+                          onSelected: (_) => _selectPreset(preset),
+                          tooltip: _isAndroidDirectVideo
+                              ? qualityDescription
+                              : preset.subtitle,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: CassetteSpace.sm),
+                  Text(
+                    qualityDescription,
+                    style: CassetteTypography.monoStyle(
+                      size: 10.5,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  if (_kind == DownloadKind.video && !_isAndroidDirectVideo)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        _videoQualityHint(presets),
+                        style: CassetteTypography.monoStyle(
+                          size: 9.5,
+                          color: c.inkMuted,
+                        ),
+                      ),
+                    ),
+                  if (_kind == DownloadKind.video && !Platform.isAndroid) ...[
+                    const SizedBox(height: CassetteSpace.md),
+                    Text(
+                      'CONTAINER',
+                      style: CassetteTypography.tapeLabel(
+                        size: 9.5,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: CassetteSpace.xs),
+                    Wrap(
+                      spacing: CassetteSpace.sm,
+                      runSpacing: CassetteSpace.sm,
+                      children: [
+                        for (final container in _VideoContainer.values)
+                          ChoiceChip(
+                            label: Text(container.label),
+                            selected: _container == container,
+                            onSelected: (_) =>
+                                setState(() => _container = container),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (_kind == DownloadKind.audio &&
+                      _preset.supportsBitrate) ...[
+                    const SizedBox(height: CassetteSpace.md),
+                    Text(
+                      'BITRATE',
+                      style: CassetteTypography.tapeLabel(
+                        size: 9.5,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: CassetteSpace.xs),
+                    Wrap(
+                      spacing: CassetteSpace.sm,
+                      runSpacing: CassetteSpace.sm,
+                      children: [
+                        for (final bitrate in const [128, 192, 256, 320])
+                          ChoiceChip(
+                            label: Text('$bitrate kbps'),
+                            selected:
+                                (_bitrate ?? _preset.defaultBitrate) == bitrate,
+                            onSelected: (_) =>
+                                setState(() => _bitrate = bitrate),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: CassetteSpace.lg),
+                  Text(
+                    'EXTRAS',
+                    style: CassetteTypography.tapeLabel(
+                      size: 9.5,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: CassetteSpace.sm),
+                  if (_kind == DownloadKind.audio)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _fetchLyrics && !_trimEnabled,
+                      onChanged: _trimEnabled
+                          ? null
+                          : (value) {
+                              setState(() => _fetchLyrics = value);
+                              UiPreferences().write('downloadLyrics', {
+                                'enabled': value,
+                              });
+                            },
+                      title: const Text('Find song lyrics'),
+                      subtitle: Text(
+                        _trimEnabled ? 'Available for full tracks only.' : 'Send song details to LRCLIB and save matching lyrics for offline use.',
+                      ),
+                    ),
+                  Text(
+                    'Subtitles',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: CassetteSpace.xs),
+                  Wrap(
+                    spacing: CassetteSpace.sm,
+                    runSpacing: CassetteSpace.sm,
+                    children: [
+                      for (final mode in _subtitleModes)
+                        ChoiceChip(
+                          label: Text(_subtitleLabel(mode)),
+                          selected: _subtitleMode == mode,
+                          onSelected: (_) =>
+                              setState(() => _subtitleMode = mode),
+                        ),
+                    ],
+                  ),
+                  if (_subtitleSidecarsOnly)
+                    Text(
+                      _kind == DownloadKind.audio
+                          ? 'Source captions appear under Lyrics in the music player.'
+                          : 'Android saves subtitles as .srt beside the video.',
+                      style: CassetteTypography.monoStyle(
+                        size: 10,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  const SizedBox(height: CassetteSpace.sm),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _trimEnabled,
+                    onChanged: _playlist
+                        ? null
+                        : (value) => setState(() => _trimEnabled = value),
+                    title: const Text('Trim this tape'),
+                    subtitle: Text(
+                      _playlist
+                          ? 'Available for single tapes only'
+                          : 'Cut a section by timestamps',
+                    ),
+                    secondary: Icon(
+                      Icons.content_cut_rounded,
+                      color: c.inkMuted,
+                    ),
+                  ),
+                  if (_trimEnabled && !_playlist) ...[
+                    const SizedBox(height: CassetteSpace.xs),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _trimStartController,
+                            decoration: const InputDecoration(
+                              labelText: 'Start',
+                              hintText: '0:30',
+                            ),
+                            keyboardType: TextInputType.text,
+                          ),
+                        ),
+                        const SizedBox(width: CassetteSpace.sm),
+                        Expanded(
+                          child: TextField(
+                            controller: _trimEndController,
+                            decoration: const InputDecoration(
+                              labelText: 'End',
+                              hintText: '1:30',
+                            ),
+                            keyboardType: TextInputType.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (_trimEnabled && !_playlist && Platform.isAndroid)
+                    Text(
+                      'Android downloads the full stream, then re-encodes the '
+                      'cut so clip boundaries are exact. Trimming takes extra '
+                      'time.',
+                      style: CassetteTypography.monoStyle(
+                        size: 10,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                ],
                 if (link.playlistId != null && !_isPlaylistOnly) ...[
                   const SizedBox(height: CassetteSpace.md),
                   _PlaylistToggle(
@@ -683,12 +700,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                         onPressed: () => setState(() {
                           _selectedEntries
                             ..clear()
-                            ..addAll(
-                              List<int>.generate(
-                                _entries.length,
-                                (index) => index,
-                              ),
-                            );
+                            ..addAll(_downloadableEntries);
                         }),
                         child: const Text('All'),
                       ),
@@ -714,6 +726,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       itemCount: _entries.length,
                       itemBuilder: (context, index) {
                         final entry = _entries[index];
+                        final unavailable =
+                            entry.downloadUnavailableReason != null;
                         return CheckboxListTile(
                           dense: true,
                           value: _selectedEntries.contains(index),
@@ -724,6 +738,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                           ),
                           subtitle: Text(
                             [
+                              if (unavailable) 'Unavailable on Android',
                               if (entry.channel != null) entry.channel!,
                               if (entry.duration != null)
                                 formatDuration(entry.duration),
@@ -735,13 +750,15 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                               color: c.inkMuted,
                             ),
                           ),
-                          onChanged: (checked) => setState(() {
-                            if (checked == true) {
-                              _selectedEntries.add(index);
-                            } else {
-                              _selectedEntries.remove(index);
-                            }
-                          }),
+                          onChanged: unavailable
+                              ? null
+                              : (checked) => setState(() {
+                                  if (checked == true) {
+                                    _selectedEntries.add(index);
+                                  } else {
+                                    _selectedEntries.remove(index);
+                                  }
+                                }),
                         );
                       },
                     ),
@@ -753,8 +770,10 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     Expanded(
                       child: FilledButton.icon(
                         onPressed:
-                            _playlist &&
-                                (_loadingPlaylist || _selectedEntries.isEmpty)
+                            unavailableReason != null ||
+                                (_playlist &&
+                                    (_loadingPlaylist ||
+                                        _selectedEntries.isEmpty))
                             ? null
                             : _queue,
                         icon: const Icon(

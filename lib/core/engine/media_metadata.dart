@@ -92,6 +92,7 @@ class MediaMetadata {
     this.isLive = false,
     this.viewCount,
     this.formats = const [],
+    this.downloadUnavailableReason,
     this.subtitleLanguages = const {},
     this.automaticCaptionLanguages = const {},
     this.entries = const [],
@@ -160,6 +161,9 @@ class MediaMetadata {
   final bool isLive;
   final int? viewCount;
   final List<MediaFormat> formats;
+
+  /// The source was identified, but the engine could not find usable streams.
+  final String? downloadUnavailableReason;
 
   /// Languages with human-made subtitles, keyed by ISO code.
   final Set<String> subtitleLanguages;
