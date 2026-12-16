@@ -5,7 +5,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:youtube_explode_dart/src/videos/closed_captions/language.dart';
 
 void main() {
-  test('trim copies the selected section without re-encoding', () {
+  test('trim re-encodes the selected section for exact boundaries', () {
     final args = MobileFfmpeg.trimArguments(
       'source video.mp4',
       'trimmed video.mp4',
@@ -15,8 +15,30 @@ void main() {
 
     expect(args[args.indexOf('-ss') + 1], '30.000');
     expect(args[args.indexOf('-t') + 1], '60.000');
-    expect(args[args.indexOf('-c') + 1], 'copy');
+    expect(args, isNot(contains('copy')));
+    expect(args[args.indexOf('-c:v') + 1], 'mpeg4');
+    expect(args[args.indexOf('-c:a') + 1], 'aac');
+    expect(args, containsAll(['-map', '0:v:0?', '-map', '0:a:0?']));
     expect(args.last, 'trimmed video.mp4');
+  });
+
+  test('audio clips pick a codec that matches their container', () {
+    final mp3 = MobileFfmpeg.trimArguments(
+      'song.m4a',
+      'song.mp3',
+      start: const Duration(seconds: 5),
+    );
+    expect(mp3[mp3.indexOf('-c:a') + 1], 'libmp3lame');
+    expect(mp3[mp3.indexOf('-b:a') + 1], '192k');
+    expect(mp3, isNot(contains('-c:v')));
+
+    final flac = MobileFfmpeg.trimArguments(
+      'song.webm',
+      'song.flac',
+      end: const Duration(seconds: 20),
+    );
+    expect(flac[flac.indexOf('-c:a') + 1], 'flac');
+    expect(flac, isNot(contains('-b:a')));
   });
 
   test('trim without a start keeps the beginning', () {

@@ -118,32 +118,33 @@ void main() {
     expect(selectAndroidVideoStream(StreamManifest([hd, uhd]), 'b'), isNull);
   });
 
-  test('inspecting a direct URL reads headers without downloading the body', () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final hold = Completer<void>();
-    server.listen((request) async {
-      request.response.headers.contentType = ContentType('audio', 'mpeg');
-      request.response.add(List<int>.filled(1024 * 64, 1));
-      await request.response.flush();
-      await hold.future;
-      await request.response.close();
-    });
-    addTearDown(() async {
-      if (!hold.isCompleted) hold.complete();
-      await server.close(force: true);
-    });
+  test(
+    'inspecting a direct URL reads headers without downloading the body',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final hold = Completer<void>();
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType('audio', 'mpeg');
+        request.response.add(List<int>.filled(1024 * 64, 1));
+        await request.response.flush();
+        await hold.future;
+        await request.response.close();
+      });
+      addTearDown(() async {
+        if (!hold.isCompleted) hold.complete();
+        await server.close(force: true);
+      });
 
-    final metadata = await AndroidDownloadEngine()
-        .fetchMetadata(
-          Uri.parse(
-            'http://127.0.0.1:${server.port}/100%25%20tape.mp3',
-          ),
-        )
-        .timeout(const Duration(seconds: 2));
+      final metadata = await AndroidDownloadEngine()
+          .fetchMetadata(
+            Uri.parse('http://127.0.0.1:${server.port}/100%25%20tape.mp3'),
+          )
+          .timeout(const Duration(seconds: 2));
 
-    expect(metadata.title, '100% tape.mp3');
-    expect(metadata.formats.single.ext, 'mp3');
-  });
+      expect(metadata.title, '100% tape.mp3');
+      expect(metadata.formats.single.ext, 'mp3');
+    },
+  );
 
   test('direct downloads keep percent-decoded filenames intact', () async {
     final temp = await Directory.systemTemp.createTemp('mediabrah-direct-');
@@ -157,9 +158,7 @@ void main() {
 
     final session = await AndroidDownloadEngine().startDownload(
       DownloadJob(
-        url: Uri.parse(
-          'http://127.0.0.1:${server.port}/100%25%20tape.mp3',
-        ),
+        url: Uri.parse('http://127.0.0.1:${server.port}/100%25%20tape.mp3'),
         formatSelector: 'b',
         outputTemplate: DownloadPaths.outputTemplate(temp.path),
       ),
@@ -170,6 +169,84 @@ void main() {
     expect(p.basename(result.filePath!), '100% tape.mp3');
     expect(await File(result.filePath!).length(), 2048);
   });
+
+  test(
+    'direct downloads avoid overwriting media, sidecars and siblings',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('mediabrah-collide-');
+      addTearDown(() => temp.delete(recursive: true));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        request.response.add(List<int>.filled(1024 + requests, requests));
+        await request.response.close();
+      });
+
+      final original = File(p.join(temp.path, 'tape.mp3'));
+      final sidecar = File(p.join(temp.path, 'tape.srt'));
+      await original.writeAsString('original audio');
+      await sidecar.writeAsString('original captions');
+      final job = DownloadJob(
+        url: Uri.parse('http://127.0.0.1:${server.port}/tape.mp3'),
+        formatSelector: 'b',
+        outputTemplate: DownloadPaths.outputTemplate(temp.path),
+      );
+      final first = await (await AndroidDownloadEngine().startDownload(job))
+          .done;
+      final second = await (await AndroidDownloadEngine().startDownload(job))
+          .done;
+
+      expect(first.isSuccess, isTrue, reason: first.error);
+      expect(second.isSuccess, isTrue, reason: second.error);
+      expect(
+        {p.basename(first.filePath!), p.basename(second.filePath!)},
+        {'tape (1).mp3', 'tape (2).mp3'},
+      );
+      expect(await original.readAsString(), 'original audio');
+      expect(await sidecar.readAsString(), 'original captions');
+    },
+  );
+
+  test(
+    'conversion failure stops without retrying or deleting source',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('mediabrah-convert-');
+      addTearDown(() => temp.delete(recursive: true));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        request.response.add(List<int>.filled(2048, 4));
+        await request.response.close();
+      });
+
+      final session = await AndroidDownloadEngine().startDownload(
+        DownloadJob(
+          url: Uri.parse('http://127.0.0.1:${server.port}/song.m4a'),
+          formatSelector: 'ba',
+          outputTemplate: DownloadPaths.outputTemplate(temp.path),
+          extraArguments: const [
+            '--extract-audio',
+            '--audio-format',
+            'mp3',
+            '--audio-quality',
+            '192K',
+          ],
+        ),
+      );
+      final result = await session.done;
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error, contains('Audio conversion failed'));
+      expect(requests, 1);
+      final files = temp.listSync().whereType<File>().toList();
+      expect(files.map((file) => p.basename(file.path)), ['song.m4a']);
+      expect(await files.single.length(), 2048);
+    },
+  );
 
   test(
     'unwritable destinations fail before a transfer session starts',
