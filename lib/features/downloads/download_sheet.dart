@@ -19,20 +19,26 @@ import 'download_service.dart';
 
 /// Opens the "how do you want this tape?" sheet. Returns true when a download
 /// was queued.
-Future<bool?> showDownloadSheet(BuildContext context, InspectedLink inspected) {
+Future<bool?> showDownloadSheet(
+  BuildContext context,
+  InspectedLink inspected, {
+  DownloadPreset? initialPreset,
+}) {
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (context) => _DownloadSheet(inspected: inspected),
+    builder: (context) =>
+        _DownloadSheet(inspected: inspected, initialPreset: initialPreset),
   );
 }
 
 class _DownloadSheet extends ConsumerStatefulWidget {
-  const _DownloadSheet({required this.inspected});
+  const _DownloadSheet({required this.inspected, this.initialPreset});
 
   final InspectedLink inspected;
+  final DownloadPreset? initialPreset;
 
   @override
   ConsumerState<_DownloadSheet> createState() => _DownloadSheetState();
@@ -105,8 +111,15 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     final audioFirst =
         _inspected.link.isAudioSource ||
         !sources.any((entry) => entry.formats.any((format) => format.hasVideo));
-    _kind = audioFirst ? DownloadKind.audio : DownloadKind.video;
-    _preset = audioFirst ? DownloadPreset.audioMp3 : DownloadPreset.videoBest;
+    final initial = widget.initialPreset;
+    if (initial != null &&
+        (initial.isAudio || !audioFirst || _inspected.startsAsPlaylist)) {
+      _kind = initial.kind;
+      _preset = initial;
+    } else {
+      _kind = audioFirst ? DownloadKind.audio : DownloadKind.video;
+      _preset = audioFirst ? DownloadPreset.audioMp3 : DownloadPreset.videoBest;
+    }
     _bitrate = _preset.defaultBitrate;
     if (_entries.isNotEmpty) {
       _selectedEntries.addAll(

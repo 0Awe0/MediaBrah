@@ -15,6 +15,7 @@ import '../../widgets/page_layout.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/speech_bubble.dart';
 import '../downloads/download_flow.dart';
+import '../downloads/download_presets.dart';
 import '../downloads/download_queue.dart';
 import '../downloads/download_task_tile.dart';
 import '../../core/services/sound_service.dart';
@@ -354,30 +355,66 @@ class _RecentlyPlayedSection extends ConsumerWidget {
   }
 }
 
-class _QuickPresets extends StatelessWidget {
+class _QuickPresets extends ConsumerStatefulWidget {
   const _QuickPresets();
+
+  @override
+  ConsumerState<_QuickPresets> createState() => _QuickPresetsState();
+}
+
+class _QuickPresetsState extends ConsumerState<_QuickPresets> {
+  String? _busy;
+
+  Future<void> _use(DownloadPreset preset, String title) async {
+    if (_busy != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = data?.text?.trim();
+    if (text == null || text.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Copy a link first, then tap $title.')),
+      );
+      return;
+    }
+    setState(() => _busy = preset.id);
+    try {
+      await inspectAndDownload(context, ref, text, initialPreset: preset);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
 
-    final presets = <({IconData icon, Color color, String title, String meta})>[
+    final presets = <({
+      DownloadPreset preset,
+      String title,
+      IconData icon,
+      Color color,
+      String meta,
+    })>[
       (
+        preset: DownloadPreset.videoBest,
+        title: 'Best quality',
         icon: Icons.auto_awesome_rounded,
         color: c.mustard,
-        title: 'Best quality',
         meta: 'Highest res available',
       ),
       (
+        preset: DownloadPreset.videoSmallest,
+        title: 'Smallest size',
         icon: Icons.compress_rounded,
         color: c.teal,
-        title: 'Smallest size',
         meta: 'Tiny file, still looks good',
       ),
       (
+        preset: DownloadPreset.audioMp3,
+        title: 'Audio only',
         icon: Icons.headphones_rounded,
         color: c.accentBright,
-        title: 'Audio only',
         meta: 'MP3 320 · saves battery',
       ),
     ];
@@ -386,45 +423,15 @@ class _QuickPresets extends StatelessWidget {
       builder: (context, constraints) {
         final stacked = constraints.maxWidth < 620;
         final tiles = [
-          for (final preset in presets)
-            CassettePanel(
-              padding: const EdgeInsets.all(CassetteSpace.sm),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: preset.color,
-                      borderRadius: BorderRadius.circular(CassetteRadii.xs),
-                      border: Border.all(
-                        color: c.outline,
-                        width: CassetteStroke.regular,
-                      ),
-                    ),
-                    child: Icon(preset.icon, size: 18, color: c.tapeWindow),
-                  ),
-                  const SizedBox(width: CassetteSpace.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          preset.title,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        Text(
-                          preset.meta,
-                          style: CassetteTypography.monoStyle(
-                            size: 10,
-                            color: c.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          for (final entry in presets)
+            _QuickPresetTile(
+              title: entry.title,
+              meta: entry.meta,
+              icon: entry.icon,
+              color: entry.color,
+              busy: _busy == entry.preset.id,
+              enabled: _busy == null,
+              onTap: () => _use(entry.preset, entry.title),
             ),
         ];
 
@@ -448,6 +455,85 @@ class _QuickPresets extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _QuickPresetTile extends StatelessWidget {
+  const _QuickPresetTile({
+    required this.title,
+    required this.meta,
+    required this.icon,
+    required this.color,
+    required this.busy,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String title;
+  final String meta;
+  final IconData icon;
+  final Color color;
+  final bool busy;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+    return CassettePanel(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(CassetteRadii.md),
+        child: Padding(
+          padding: const EdgeInsets.all(CassetteSpace.sm),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(CassetteRadii.xs),
+                  border: Border.all(
+                    color: c.outline,
+                    width: CassetteStroke.regular,
+                  ),
+                ),
+                child: busy
+                    ? Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: c.tapeWindow,
+                        ),
+                      )
+                    : Icon(icon, size: 18, color: c.tapeWindow),
+              ),
+              const SizedBox(width: CassetteSpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(
+                      meta,
+                      style: CassetteTypography.monoStyle(
+                        size: 10,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
