@@ -126,6 +126,43 @@ void main() {
       final metadata = MediaMetadata.fromJson({..._videoJson, 'is_live': true});
       expect(metadata.isLive, isTrue);
     });
+
+    test('keeps separate codecs at the same resolution', () {
+      final metadata = MediaMetadata.fromJson({
+        'formats': [
+          {
+            'format_id': 'a',
+            'ext': 'mp4',
+            'vcodec': 'avc1.640028',
+            'acodec': 'none',
+            'height': 1080,
+          },
+          {
+            'format_id': 'b',
+            'ext': 'mp4',
+            'vcodec': 'vp9',
+            'acodec': 'none',
+            'height': 1080,
+          },
+        ],
+      });
+
+      expect(metadata.videoFormats, hasLength(2));
+    });
+
+    test('reads video ids from short and shorts links', () {
+      final short = MediaMetadata.fromJson(
+        const <String, dynamic>{},
+        fallbackUrl: Uri.parse('https://youtu.be/abc12345678'),
+      );
+      final shorts = MediaMetadata.fromJson(
+        const <String, dynamic>{},
+        fallbackUrl: Uri.parse('https://www.youtube.com/shorts/xyz98765432'),
+      );
+
+      expect(short.id, 'abc12345678');
+      expect(shorts.id, 'xyz98765432');
+    });
   });
 
   group('MediaFormat', () {
