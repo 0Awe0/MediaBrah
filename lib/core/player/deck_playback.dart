@@ -206,6 +206,22 @@ class DeckPlayback extends ChangeNotifier implements DeckPlaybackController {
   @override
   Future<void> skip(Duration offset) => seek(position + offset);
 
+  /// Drops a tape from the retained queue without touching playback.
+  void removeFromQueue(String id) {
+    final hasQueued = _queue.any((item) => item.id == id);
+    final hasShuffled = _shuffledOrder?.contains(id) ?? false;
+    if (!hasQueued && !hasShuffled) return;
+    if (hasQueued) {
+      _queue = List.unmodifiable(_queue.where((item) => item.id != id));
+    }
+    if (hasShuffled) {
+      _shuffledOrder = List.unmodifiable(
+        _shuffledOrder!.where((itemId) => itemId != id),
+      );
+    }
+    _notify();
+  }
+
   @override
   Future<void> stop() async {
     final active = _player;

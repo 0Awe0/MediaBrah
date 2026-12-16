@@ -274,13 +274,23 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   });
 
-  Future<void> hidePrivateTracks(Set<String> privateIds) => _run(() async {
+  Future<void> hidePrivateTracks(
+    Set<String> privateIds, {
+    bool includeCurrent = false,
+  }) => _run(() async {
     for (var i = _player.sequence.length - 1; i >= 0; i--) {
       final track = _player.sequence[i].tag;
-      if (i != _player.currentIndex &&
-          track is _Track &&
-          (track.item.isPrivate || privateIds.contains(track.item.id))) {
+      if (track is! _Track ||
+          !(track.item.isPrivate || privateIds.contains(track.item.id))) {
+        continue;
+      }
+      final isCurrent = i == _player.currentIndex;
+      if (isCurrent && !includeCurrent) continue;
+      if (isCurrent) await _player.pause();
+      if (_player.sequence.length > 1) {
         await _player.removeAudioSourceAt(i);
+      } else {
+        await _player.pause();
       }
     }
   });
