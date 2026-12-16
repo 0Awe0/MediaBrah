@@ -333,9 +333,7 @@ void main() {
     expect(player.playing, isFalse);
   }, skip: !Platform.isWindows);
 
-  testWidgets('shuffle draws a new pass when repeat-all wraps', (
-    tester,
-  ) async {
+  testWidgets('shuffle draws a new pass when repeat-all wraps', (tester) async {
     final player = _NativePlayer();
     addTearDown(player.dispose);
     final deck = _TestDeck(player);
@@ -609,10 +607,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final sheet = find.byType(BottomSheet);
-      final tiles = find.descendant(
-        of: sheet,
-        matching: find.byType(ListTile),
-      );
+      final tiles = find.descendant(of: sheet, matching: find.byType(ListTile));
       expect(
         tester
             .widgetList<ListTile>(tiles)
@@ -636,60 +631,59 @@ void main() {
     },
   );
 
-  testWidgets(
-    'sleep timer keeps counting after the player route closes',
-    (tester) async {
-      tester.view.physicalSize = const Size(800, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final player = _NativePlayer();
-      addTearDown(player.dispose);
-      final handler = MediaBrahAudioHandler(player: player);
-      final container = ProviderContainer(
-        overrides: [audioHandlerProvider.overrideWithValue(handler)],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          MusicPlayerScreen(item: tapes.first, queue: tapes),
-                    ),
+  testWidgets('sleep timer keeps counting after the player route closes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final handler = MediaBrahAudioHandler(player: player);
+    final container = ProviderContainer(
+      overrides: [audioHandlerProvider.overrideWithValue(handler)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        MusicPlayerScreen(item: tapes.first, queue: tapes),
                   ),
-                  child: const Text('Open player'),
                 ),
+                child: const Text('Open player'),
               ),
             ),
           ),
         ),
-      );
-      await tester.tap(find.text('Open player'));
-      await tester.pumpAndSettle();
-      expect(player.playing, isTrue);
+      ),
+    );
+    await tester.tap(find.text('Open player'));
+    await tester.pumpAndSettle();
+    expect(player.playing, isTrue);
 
-      await tester.tap(find.byTooltip('Sleep timer'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('15 minutes'));
-      await tester.pumpAndSettle();
-      expect(container.read(sleepTimerProvider).minutes, 15);
+    await tester.tap(find.byTooltip('Sleep timer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15 minutes'));
+    await tester.pumpAndSettle();
+    expect(container.read(sleepTimerProvider).minutes, 15);
 
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(find.byType(MusicPlayerScreen), findsNothing);
-      expect(player.playing, isTrue);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MusicPlayerScreen), findsNothing);
+    expect(player.playing, isTrue);
 
-      await tester.pump(const Duration(minutes: 15));
-      await tester.pumpAndSettle();
-      expect(player.playing, isFalse);
-      expect(container.read(sleepTimerProvider).isActive, isFalse);
-    },
-  );
+    await tester.pump(const Duration(minutes: 15));
+    await tester.pumpAndSettle();
+    expect(player.playing, isFalse);
+    expect(container.read(sleepTimerProvider).isActive, isFalse);
+  });
 
   test(
     'the background handler loads the whole queue and follows native advances',
@@ -798,42 +792,107 @@ void main() {
     },
   );
 
+  test('vaulting the current tape pauses playback and takes it out of the native queue', () async {
+    final player = _NativePlayer();
+    addTearDown(player.dispose);
+    final handler = MediaBrahAudioHandler(player: player);
+    await handler.loadQueue(
+      tapes,
+      initial: tapes[1],
+      shuffle: false,
+      repeat: LoopMode.off,
+    );
+    await player.play();
+
+    await handler.hidePrivateTracks({'Two'}, includeCurrent: true);
+
+    expect(player.playing, isFalse);
+    expect(handler.queue.value.map((item) => item.title), ['One', 'Three']);
+    expect(handler.currentItem?.title, isNot('Two'));
+  });
+
   test(
-    'vaulting the current tape pauses playback and takes it out of the native queue',
+    'removing a tape from the Windows deck queue drops its shuffle slot',
+    () {
+      final deck = DeckPlayback();
+      addTearDown(deck.dispose);
+      deck.setSkipHandlers(
+        enabled: false,
+        queue: tapes,
+        shuffledOrder: const ['Three', 'One', 'Two'],
+      );
+
+      deck.removeFromQueue('Two');
+
+      expect(deck.queue.map((item) => item.title), ['One', 'Three']);
+      expect(deck.shuffledOrder, ['Three', 'One']);
+    },
+  );
+
+  test(
+    'unplayable initial tape falls back to the first playable queue entry',
     () async {
       final player = _NativePlayer();
       addTearDown(player.dispose);
       final handler = MediaBrahAudioHandler(player: player);
+      final broken = MediaItem(
+        id: 'Broken',
+        title: 'Broken',
+        localPath: '',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+      );
+
       await handler.loadQueue(
-        tapes,
-        initial: tapes[1],
+        [broken, tapes[0], tapes[1]],
+        initial: broken,
         shuffle: false,
         repeat: LoopMode.off,
       );
-      await player.play();
 
-      await handler.hidePrivateTracks({'Two'}, includeCurrent: true);
-
-      expect(player.playing, isFalse);
-      expect(handler.queue.value.map((item) => item.title), ['One', 'Three']);
-      expect(handler.currentItem?.title, isNot('Two'));
+      expect(player.sequence, hasLength(2));
+      expect(player.currentIndex, 0);
+      expect(handler.currentItem?.title, 'One');
+      expect(handler.mediaItem.value?.title, 'One');
+      expect(handler.queue.value.map((item) => item.title), ['One', 'Two']);
     },
   );
 
-  test('removing a tape from the Windows deck queue drops its shuffle slot', () {
-    final deck = DeckPlayback();
-    addTearDown(deck.dispose);
-    deck.setSkipHandlers(
-      enabled: false,
-      queue: tapes,
-      shuffledOrder: const ['Three', 'One', 'Two'],
-    );
+  test(
+    'a queue with no playable tapes fails clearly without loading',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      final broken = MediaItem(
+        id: 'Broken',
+        title: 'Broken',
+        localPath: '',
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+      );
 
-    deck.removeFromQueue('Two');
-
-    expect(deck.queue.map((item) => item.title), ['One', 'Three']);
-    expect(deck.shuffledOrder, ['Three', 'One']);
-  });
+      await expectLater(
+        handler.loadQueue(
+          [broken],
+          initial: broken,
+          shuffle: false,
+          repeat: LoopMode.off,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('No playable'),
+          ),
+        ),
+      );
+      expect(player.loads, 0);
+      expect(handler.currentItem, isNull);
+    },
+  );
 
   test(
     'vault relock takes private upcoming tracks out of the native queue',

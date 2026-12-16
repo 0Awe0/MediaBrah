@@ -78,18 +78,27 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     Duration? startAt,
   }) => _run(() async {
     _previousQueueIndex = null;
-    final sources = [for (final item in items) ?_sourceFor(item)];
-    final index = sources.indexWhere(
-      (source) => (source.tag as _Track).item.id == initial.id,
-    );
-    if (index < 0) throw StateError('No playable source for this tape.');
+    final playable = <({model.MediaItem item, UriAudioSource source})>[];
+    for (final item in items) {
+      final source = _sourceFor(item);
+      if (source != null) playable.add((item: item, source: source));
+    }
+    if (playable.isEmpty) {
+      throw StateError('No playable tapes in this queue.');
+    }
+    final sources = [for (final entry in playable) entry.source];
+    var index = playable.indexWhere((entry) => entry.item.id == initial.id);
+    // A missing or unsupported requested tape should not block the rest of
+    // the queue; start from the first playable entry instead.
+    if (index < 0) index = 0;
 
+    final selected = playable[index].item;
     final current = _player.sequenceState.currentSource;
     final requested = sources[index];
     final sameTrack =
         current is UriAudioSource &&
         current.uri == requested.uri &&
-        (current.tag as _Track).item.id == initial.id;
+        (current.tag as _Track).item.id == selected.id;
     final existing = _player.sequence;
     final sameQueue =
         existing.length == sources.length &&
