@@ -115,8 +115,12 @@ class PlaylistDetailScreen extends ConsumerWidget {
           : ReorderableListView.builder(
               padding: const EdgeInsets.all(CassetteSpace.lg),
               itemCount: items.length,
-              onReorderItem: (oldIndex, newIndex) =>
-                  notifier.reorder(current.id, oldIndex, newIndex),
+              onReorderItem: (oldIndex, newIndex) => notifier.reorder(
+                current.id,
+                oldIndex,
+                newIndex,
+                visibleIds: items.map((item) => item.id).toList(),
+              ),
               itemBuilder: (context, index) {
                 final item = items[index];
                 return Card(
@@ -189,6 +193,14 @@ class PlaylistDetailScreen extends ConsumerWidget {
     Playlist playlist,
     List<MediaItem> library,
   ) async {
+    if (library.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Import some tapes before adding them to a mixtape.'),
+        ),
+      );
+      return;
+    }
     final existing = playlist.itemIds.toSet();
     if (library.every((item) => existing.contains(item.id))) {
       ScaffoldMessenger.of(context).showSnackBar(
