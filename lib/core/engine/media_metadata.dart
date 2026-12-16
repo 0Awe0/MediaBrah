@@ -180,7 +180,11 @@ class MediaMetadata {
     final result =
         formats
             .where((format) => format.hasVideo)
-            .where((format) => seen.add('${format.height}-${format.ext}'))
+            .where(
+              (format) => seen.add(
+                '${format.height}-${format.ext}-${format.videoCodec ?? ''}',
+              ),
+            )
             .toList()
           ..sort((a, b) => (b.height ?? 0).compareTo(a.height ?? 0));
     return result;
@@ -235,5 +239,19 @@ Set<String> _captionLanguages(Object? value) {
 
 String? _idFromUrl(Uri? url) {
   if (url == null) return null;
-  return url.queryParameters['v'];
+  final fromQuery = url.queryParameters['v'];
+  if (fromQuery != null && fromQuery.trim().isNotEmpty) return fromQuery;
+  final segments = url.pathSegments
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+  final host = url.host.toLowerCase();
+  if ((host == 'youtu.be' || host.endsWith('.youtu.be')) &&
+      segments.isNotEmpty) {
+    return segments.first;
+  }
+  if (segments.length >= 2 &&
+      const {'shorts', 'live', 'embed'}.contains(segments.first)) {
+    return segments[1];
+  }
+  return null;
 }

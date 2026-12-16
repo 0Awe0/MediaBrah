@@ -213,15 +213,21 @@ class AndroidDownloadEngine implements DownloadEngine {
       if (response.statusCode != 200) {
         throw EngineException('Failed to fetch: HTTP ${response.statusCode}');
       }
-      await response.drain();
+      // Only the headers are needed; abort the body instead of downloading
+      // the whole file just to inspect it.
+      await response.listen(null, onError: (_) {}).cancel();
 
       final contentType = response.headers.contentType?.mimeType ?? '';
       final isAudio = contentType.startsWith('audio/');
       final ext = p.extension(url.path).replaceFirst('.', '').toLowerCase();
+      final segments = url.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .toList();
+      final name = segments.isEmpty ? url.host : segments.last;
 
       return MediaMetadata(
         id: url.toString(),
-        title: Uri.decodeComponent(url.pathSegments.last),
+        title: name.trim().isEmpty ? url.toString() : name,
         thumbnailUrl: null,
         webpageUrl: url,
         duration: null,
@@ -244,11 +250,22 @@ class AndroidDownloadEngine implements DownloadEngine {
   }
 
   String? _extractVideoId(Uri url) {
-    if (url.host.contains('youtu.be')) {
-      return url.pathSegments.firstOrNull;
+    final host = url.host.toLowerCase();
+    if (host == 'youtu.be' || host.endsWith('.youtu.be')) {
+      return url.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .firstOrNull;
     }
-    if (url.host.contains('youtube.com')) {
-      return url.queryParameters['v'];
+    if (host == 'youtube.com' || host.endsWith('.youtube.com')) {
+      final v = url.queryParameters['v'];
+      if (v != null && v.isNotEmpty) return v;
+      final segments = url.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .toList();
+      if (segments.length >= 2 &&
+          const {'shorts', 'live', 'embed'}.contains(segments.first)) {
+        return segments[1];
+      }
     }
     return null;
   }
@@ -1196,9 +1213,14 @@ class _AndroidDirectSession implements DownloadSession {
   }
 
   Future<DownloadResult?> _attempt() async {
-    final rawName = Uri.decodeComponent(job.url.pathSegments.last);
+    // Uri.pathSegments is already percent-decoded; decoding again corrupts
+    // names such as `a%2520b.mp4` and throws on literal percent signs.
+    final segments = job.url.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    final rawName = segments.isEmpty ? '' : segments.last;
     final extension = p.extension(rawName).replaceFirst('.', '').toLowerCase();
-    final fileName = p.basename(rawName).isEmpty
+    final fileName = p.basename(rawName).trim().isEmpty
         ? 'MediaBrah download'
         : p.basename(rawName);
     final filePath = p.join(_baseDirectory(job.outputTemplate), fileName);
@@ -1211,13 +1233,13 @@ class _AndroidDirectSession implements DownloadSession {
     final response = await request.close();
 
     if (response.statusCode == 403 || response.statusCode == 410) {
-      await response.drain();
+      await response.listen(null, onError: (_) {}).cancel();
       _client?.close(force: true);
       _client = null;
       return null;
     }
     if (response.statusCode != 200) {
-      await response.drain();
+      await response.listen(null, onError: (_) {}).cancel();
       return DownloadResult(
         exitCode: response.statusCode,
         error: _httpError(response.statusCode, isYouTube: false),

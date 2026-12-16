@@ -151,10 +151,10 @@ class YtDlpEngine implements DownloadEngine {
         decoded.cast<String, dynamic>(),
         fallbackUrl: url,
       );
-    } on FormatException catch (error) {
+    } catch (error) {
       throw EngineException(
         'The engine sent something I could not read.',
-        details: error.message,
+        details: error.toString(),
       );
     }
   }
@@ -293,7 +293,9 @@ class YtDlpOutputParser {
       final total =
           _num(decoded['total_bytes']) ?? _num(decoded['total_bytes_estimate']);
       final downloaded = _num(decoded['downloaded_bytes']);
-      var fraction = _num(decoded['_percent'])?.toDouble();
+      // yt-dlp reports `_percent` on a 0-100 scale, not a 0-1 fraction.
+      final percent = _num(decoded['_percent']);
+      var fraction = percent == null ? null : percent / 100;
       if (fraction == null &&
           total != null &&
           total > 0 &&

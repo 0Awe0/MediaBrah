@@ -44,10 +44,19 @@ void main() {
     test('clamps out-of-range percentages', () {
       final parser = YtDlpOutputParser();
       final progress = parser.parse(
-        'MBPROG:${jsonEncode({'status': 'downloading', 'downloaded_bytes': 500, 'total_bytes': 100, '_percent': 5.0})}',
+        'MBPROG:${jsonEncode({'status': 'downloading', 'downloaded_bytes': 500, 'total_bytes': 100, '_percent': 500.0})}',
       );
 
       expect(progress!.fraction, 1.0);
+    });
+
+    test('treats yt-dlp percentages as whole-number values', () {
+      final parser = YtDlpOutputParser();
+      final progress = parser.parse(
+        'MBPROG:${jsonEncode({'status': 'downloading', 'downloaded_bytes': 512, 'total_bytes': 1024, '_percent': 50.0})}',
+      );
+
+      expect(progress!.fraction, 0.5);
     });
 
     test('treats finished downloads as processing', () {

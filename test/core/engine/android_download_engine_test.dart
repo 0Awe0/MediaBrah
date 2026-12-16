@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -115,6 +116,59 @@ void main() {
       same(muxed),
     );
     expect(selectAndroidVideoStream(StreamManifest([hd, uhd]), 'b'), isNull);
+  });
+
+  test('inspecting a direct URL reads headers without downloading the body', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final hold = Completer<void>();
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType('audio', 'mpeg');
+      request.response.add(List<int>.filled(1024 * 64, 1));
+      await request.response.flush();
+      await hold.future;
+      await request.response.close();
+    });
+    addTearDown(() async {
+      if (!hold.isCompleted) hold.complete();
+      await server.close(force: true);
+    });
+
+    final metadata = await AndroidDownloadEngine()
+        .fetchMetadata(
+          Uri.parse(
+            'http://127.0.0.1:${server.port}/100%25%20tape.mp3',
+          ),
+        )
+        .timeout(const Duration(seconds: 2));
+
+    expect(metadata.title, '100% tape.mp3');
+    expect(metadata.formats.single.ext, 'mp3');
+  });
+
+  test('direct downloads keep percent-decoded filenames intact', () async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-direct-');
+    addTearDown(() => temp.delete(recursive: true));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response.add(List<int>.filled(2048, 7));
+      await request.response.close();
+    });
+
+    final session = await AndroidDownloadEngine().startDownload(
+      DownloadJob(
+        url: Uri.parse(
+          'http://127.0.0.1:${server.port}/100%25%20tape.mp3',
+        ),
+        formatSelector: 'b',
+        outputTemplate: DownloadPaths.outputTemplate(temp.path),
+      ),
+    );
+    final result = await session.done;
+
+    expect(result.isSuccess, isTrue, reason: result.error);
+    expect(p.basename(result.filePath!), '100% tape.mp3');
+    expect(await File(result.filePath!).length(), 2048);
   });
 
   test(
