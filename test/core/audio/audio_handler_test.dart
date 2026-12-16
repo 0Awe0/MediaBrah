@@ -13,6 +13,7 @@ import 'package:mediabrah/core/audio/audio_provider.dart';
 import 'package:mediabrah/core/models/media_item.dart';
 import 'package:mediabrah/core/models/audio_tags.dart';
 import 'package:mediabrah/core/player/deck_playback.dart';
+import 'package:mediabrah/core/player/sleep_timer.dart';
 import 'package:mediabrah/core/settings/player_preferences.dart';
 import 'package:mediabrah/features/player/music_player_screen.dart';
 import 'package:mediabrah/features/player/now_playing_bar.dart';
@@ -578,6 +579,61 @@ void main() {
       unawaited(handler.skipToNext());
       await tester.pump();
       expect(handler.mediaItem.value?.title, 'Two');
+    },
+  );
+
+  testWidgets(
+    'sleep timer keeps counting after the player route closes',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      final container = ProviderContainer(
+        overrides: [audioHandlerProvider.overrideWithValue(handler)],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          MusicPlayerScreen(item: tapes.first, queue: tapes),
+                    ),
+                  ),
+                  child: const Text('Open player'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open player'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+
+      await tester.tap(find.byTooltip('Sleep timer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 minutes'));
+      await tester.pumpAndSettle();
+      expect(container.read(sleepTimerProvider).minutes, 15);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicPlayerScreen), findsNothing);
+      expect(player.playing, isTrue);
+
+      await tester.pump(const Duration(minutes: 15));
+      await tester.pumpAndSettle();
+      expect(player.playing, isFalse);
+      expect(container.read(sleepTimerProvider).isActive, isFalse);
     },
   );
 
