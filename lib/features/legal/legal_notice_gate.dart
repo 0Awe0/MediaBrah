@@ -21,6 +21,8 @@ class LegalNoticeGate extends ConsumerStatefulWidget {
 }
 
 class _LegalNoticeGateState extends ConsumerState<LegalNoticeGate> {
+  String? _error;
+
   @override
   Widget build(BuildContext context) {
     final accepted =
@@ -41,32 +43,50 @@ class _LegalNoticeGateState extends ConsumerState<LegalNoticeGate> {
               const Expanded(child: Text('Before we tape')),
             ],
           ),
-          content: const SingleChildScrollView(
+          content: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                const Text(
                   'MediaBrah is for personal use with content you own, have '
                   'permission to download, or that is Creative Commons / '
                   'public domain.',
                 ),
-                SizedBox(height: 12),
-                Text(
+                const SizedBox(height: 12),
+                const Text(
                   'You are responsible for following each site\'s terms and '
                   'your local copyright law.',
                 ),
-                SizedBox(height: 12),
-                Text('MediaBrah does not circumvent DRM-protected content.'),
+                const SizedBox(height: 12),
+                const Text(
+                  'MediaBrah does not circumvent DRM-protected content.',
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
           actions: [
             FilledButton(
               onPressed: () async {
-                await ref
-                    .read(appPreferencesProvider.notifier)
-                    .acceptLegalNotice();
+                try {
+                  await ref
+                      .read(appPreferencesProvider.notifier)
+                      .acceptLegalNotice();
+                } catch (_) {
+                  if (!mounted) return;
+                  setState(() {
+                    _error = 'Could not save your acknowledgement. Please try again.';
+                  });
+                }
               },
               child: const Text('Got it, let\'s tape'),
             ),

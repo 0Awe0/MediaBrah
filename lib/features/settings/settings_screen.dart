@@ -51,6 +51,17 @@ class SettingsScreen extends ConsumerWidget {
     );
     final storageUsage = ref.watch(_storageUsageProvider);
     final usage = storageUsage.value;
+    Future<void> savePreference(Future<void> Function() save) async {
+      try {
+        await save();
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not save that setting.')),
+          );
+        }
+      }
+    }
 
     return PageLayout(
       maxWidth: 820,
@@ -201,9 +212,11 @@ class SettingsScreen extends ConsumerWidget {
                         }
                       } else {
                         await AppLock.instance.disable();
-                        await ref
-                            .read(appPreferencesProvider.notifier)
-                            .setBiometricsEnabled(false);
+                        await savePreference(
+                          () => ref
+                              .read(appPreferencesProvider.notifier)
+                              .setBiometricsEnabled(false),
+                        );
                         await ref.read(lockProvider.notifier).refresh();
                       }
                     },
@@ -220,9 +233,11 @@ class SettingsScreen extends ConsumerWidget {
                       value: prefs.biometricsEnabled,
                       onChanged: (value) async {
                         if (!value) {
-                          await ref
-                              .read(appPreferencesProvider.notifier)
-                              .setBiometricsEnabled(false);
+                          await savePreference(
+                            () => ref
+                                .read(appPreferencesProvider.notifier)
+                                .setBiometricsEnabled(false),
+                          );
                           return;
                         }
                         final available = await Biometrics.isAvailable();
@@ -245,9 +260,11 @@ class SettingsScreen extends ConsumerWidget {
                           );
                           return;
                         }
-                        await ref
-                            .read(appPreferencesProvider.notifier)
-                            .setBiometricsEnabled(true);
+                        await savePreference(
+                          () => ref
+                              .read(appPreferencesProvider.notifier)
+                              .setBiometricsEnabled(true),
+                        );
                       },
                       title: const Text('Biometric unlock'),
                       subtitle: const Text(
@@ -287,9 +304,11 @@ class SettingsScreen extends ConsumerWidget {
                   );
                   if (path == null || !context.mounted) return;
                   final target = path.isEmpty ? null : path;
-                  await ref
-                      .read(appPreferencesProvider.notifier)
-                      .setDownloadDirectory(target);
+                  await savePreference(
+                    () => ref
+                        .read(appPreferencesProvider.notifier)
+                        .setDownloadDirectory(target),
+                  );
                 },
               ),
               const Divider(height: 1),
@@ -333,18 +352,22 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                   onChanged: (value) {
                     if (value == null) return;
-                    ref
-                        .read(appPreferencesProvider.notifier)
-                        .setAutoCleanDays(value);
+                    savePreference(
+                      () => ref
+                          .read(appPreferencesProvider.notifier)
+                          .setAutoCleanDays(value),
+                    );
                   },
                 ),
               ),
               if (prefs.autoCleanDays > 0)
                 SwitchListTile(
                   value: prefs.autoCleanKeepFavorites,
-                  onChanged: (value) => ref
-                      .read(appPreferencesProvider.notifier)
-                      .setAutoCleanKeepFavorites(value),
+                  onChanged: (value) => savePreference(
+                    () => ref
+                        .read(appPreferencesProvider.notifier)
+                        .setAutoCleanKeepFavorites(value),
+                  ),
                   title: const Text('Keep favorites'),
                   subtitle: const Text('Never auto-clean a loved tape'),
                   secondary: Icon(

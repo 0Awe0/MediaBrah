@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../storage/storage_paths.dart';
@@ -69,7 +70,11 @@ class AppPreferences {
 /// Synchronous read/write so providers can hydrate during `build`, mirroring
 /// how the library and app lock already load their JSON.
 abstract final class AppPreferencesStore {
+  @visibleForTesting
+  static File? fileOverride;
+
   static File get _file =>
+      fileOverride ??
       File(p.join(StoragePaths.appDataDirSync().path, 'settings.json'));
 
   static AppPreferences read() {
@@ -84,14 +89,26 @@ abstract final class AppPreferencesStore {
     return const AppPreferences();
   }
 
-  static Future<void> write(AppPreferences preferences) async {
-    try {
+  static Future<void> _pendingWrite = Future<void>.value();
+
+  static Future<void> write(AppPreferences preferences) {
+    final encoded = jsonEncode(preferences.toJson());
+    final result = _pendingWrite.then((_) async {
       final file = _file;
-      if (!file.parent.existsSync()) {
+      if (!await file.parent.exists()) {
         await file.parent.create(recursive: true);
       }
-      await file.writeAsString(jsonEncode(preferences.toJson()));
-    } catch (_) {}
+      final stage = await file.parent.createTemp('.settings-');
+      try {
+        final staged = File(p.join(stage.path, 'settings.json'));
+        await staged.writeAsString(encoded, flush: true);
+        await staged.rename(file.path);
+      } finally {
+        if (await stage.exists()) await stage.delete(recursive: true);
+      }
+    });
+    _pendingWrite = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
   }
 }
 
@@ -99,34 +116,40 @@ class AppPreferencesNotifier extends Notifier<AppPreferences> {
   @override
   AppPreferences build() => AppPreferencesStore.read();
 
-  Future<void> setDownloadDirectory(String? path) async {
+  Future<void> _save(AppPreferences next) async {
+    final previous = state;
+    state = next;
+    try {
+      await AppPreferencesStore.write(next);
+    } catch (_) {
+      if (identical(state, next)) state = previous;
+      rethrow;
+    }
+  }
+
+  Future<void> setDownloadDirectory(String? path) {
     final trimmed = path?.trim();
     final next = (trimmed == null || trimmed.isEmpty)
         ? state.copyWith(clearDownloadDirectory: true)
         : state.copyWith(downloadDirectory: trimmed);
-    state = next;
-    await AppPreferencesStore.write(next);
+    return _save(next);
   }
 
-  Future<void> setAutoCleanDays(int days) async {
-    state = state.copyWith(autoCleanDays: days < 0 ? 0 : days);
-    await AppPreferencesStore.write(state);
+  Future<void> setAutoCleanDays(int days) {
+    return _save(state.copyWith(autoCleanDays: days < 0 ? 0 : days));
   }
 
-  Future<void> setAutoCleanKeepFavorites(bool value) async {
-    state = state.copyWith(autoCleanKeepFavorites: value);
-    await AppPreferencesStore.write(state);
+  Future<void> setAutoCleanKeepFavorites(bool value) {
+    return _save(state.copyWith(autoCleanKeepFavorites: value));
   }
 
-  Future<void> setBiometricsEnabled(bool value) async {
-    state = state.copyWith(biometricsEnabled: value);
-    await AppPreferencesStore.write(state);
+  Future<void> setBiometricsEnabled(bool value) {
+    return _save(state.copyWith(biometricsEnabled: value));
   }
 
   Future<void> acceptLegalNotice() async {
     if (state.legalAccepted) return;
-    state = state.copyWith(legalAccepted: true);
-    await AppPreferencesStore.write(state);
+    await _save(state.copyWith(legalAccepted: true));
   }
 }
 
