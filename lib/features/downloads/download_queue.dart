@@ -110,6 +110,9 @@ class DownloadQueueState {
 /// stays plain data that is easy to test and, later, persist.
 class DownloadQueue extends Notifier<DownloadQueueState> {
   final Map<String, DownloadSession> _sessions = <String, DownloadSession>{};
+  // Tasks paused by pauseAll(). Manually paused tasks are intentionally not
+  // resumed by resumeAll().
+  final Set<String> _queuePaused = <String>{};
   // Includes engines still starting or stopping. A task must never have two
   // sessions writing to the same output after a fast pause/resume.
   final Set<String> _inFlight = <String>{};
@@ -231,6 +234,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   Future<void> pause(String id) async {
     final task = state.taskById(id);
     if (task == null || !task.canPause) return;
+    _queuePaused.remove(id);
 
     _replace(id, (task) => task.copyWith(status: DownloadStatus.paused));
     await _sessions[id]?.stop();
@@ -240,6 +244,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   void resume(String id) {
     final task = state.taskById(id);
     if (task == null || !task.canResume) return;
+    _queuePaused.remove(id);
 
     _replace(id, (task) => task.copyWith(status: DownloadStatus.queued));
     _pump();
@@ -249,6 +254,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   Future<void> cancel(String id) async {
     final task = state.taskById(id);
     if (task == null || !task.canCancel) return;
+    _queuePaused.remove(id);
     _rateLimitRetries.remove(id);
 
     _replace(
@@ -294,6 +300,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
 
   /// Removes a task. Running tasks are stopped first.
   Future<void> remove(String id) async {
+    _queuePaused.remove(id);
     _rateLimitRetries.remove(id);
     await _sessions.remove(id)?.stop();
     _set(
@@ -317,12 +324,19 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   /// Stops every running task and holds the queue.
   Future<void> pauseAll() async {
     if (state.isPaused) return;
+    _queuePaused
+      ..clear()
+      ..addAll(
+        state.tasks
+            .where((task) => task.isRunning || task.isQueued)
+            .map((task) => task.id),
+      );
     _set(
       state.copyWith(
         isPaused: true,
         tasks: [
           for (final task in state.tasks)
-            if (task.isRunning || task.isQueued)
+            if (_queuePaused.contains(task.id))
               task.copyWith(status: DownloadStatus.paused)
             else
               task,
@@ -332,15 +346,17 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
     await Future.wait(_sessions.values.map((session) => session.stop()));
   }
 
-  /// Releases the queue and resumes everything that was paused by [pauseAll].
+  /// Releases the queue and resumes only tasks paused by [pauseAll].
   void resumeAll() {
     if (!state.isPaused) return;
+    final resumable = Set<String>.of(_queuePaused);
+    _queuePaused.clear();
     _set(
       state.copyWith(
         isPaused: false,
         tasks: [
           for (final task in state.tasks)
-            if (task.isPaused)
+            if (resumable.contains(task.id) && task.isPaused)
               task.copyWith(status: DownloadStatus.queued)
             else
               task,
@@ -552,7 +568,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
       if (limited) deferYouTube();
       if (result.isSuccess) {
         _rateLimitRetries.remove(task.id);
-        if (youtube && !limited && !state.youtubeCoolingDown) {
+        if (youtube && !limited) {
           _consecutiveLimits = 0;
         }
         final finishedPath = result.filePath ?? task.filePath;

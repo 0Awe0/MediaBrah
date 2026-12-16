@@ -186,6 +186,57 @@ void main() {
     }
   });
 
+  testWidgets('YouTube backoff resets after a successful download', (
+    tester,
+  ) async {
+    final engine = FakeEngine();
+    final container = ProviderContainer(
+      overrides: [
+        downloadEngineProvider.overrideWithValue(engine),
+        libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+      ],
+    );
+    try {
+      final queue = container.read(downloadQueueProvider.notifier);
+      queue.setMaxConcurrent(1);
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/abcdefghijk'),
+        title: 'First',
+        preset: DownloadPreset.audioMp3,
+      );
+      await tester.pump();
+      expect(engine.jobs, hasLength(1));
+
+      engine.sessions.last.fail('HTTP Error 429');
+      await tester.pump();
+      expect(container.read(downloadQueueProvider).youtubeCoolingDown, isTrue);
+      await tester.pump(const Duration(minutes: 1, seconds: 1));
+      await tester.pump();
+      expect(engine.jobs, hasLength(2));
+
+      engine.sessions.last.complete(filePath: 'first.mp3');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      queue.enqueue(
+        url: Uri.parse('https://youtu.be/lmnopqrstuv'),
+        title: 'Second',
+        preset: DownloadPreset.audioMp3,
+      );
+      await tester.pump();
+      expect(engine.jobs, hasLength(3));
+
+      engine.sessions.last.fail('HTTP 429');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 59));
+      expect(engine.jobs, hasLength(3));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(engine.jobs, hasLength(4));
+    } finally {
+      container.dispose();
+    }
+  });
+
   test('changing or resetting the folder preserves queued tapes', () async {
     final container = ProviderContainer.test(
       overrides: [appPreferencesProvider.overrideWith(_FolderPreferences.new)],
@@ -651,6 +702,53 @@ void main() {
       expect(state.isPaused, isFalse);
       expect(state.runningCount, 2);
       expect(engine.jobs, hasLength(4));
+    });
+
+    test('resumeAll leaves manually paused tasks paused', () async {
+      final engine = FakeEngine();
+      final container = ProviderContainer.test(
+        overrides: [
+          downloadEngineProvider.overrideWithValue(engine),
+          libraryRepositoryProvider.overrideWithValue(_FakeLibraryRepo()),
+        ],
+      );
+      final queue = container.read(downloadQueueProvider.notifier);
+
+      final manual = queue.enqueue(
+        url: Uri.parse('https://example.com/manual.mp4'),
+        title: 'Manual',
+        preset: DownloadPreset.videoBest,
+      );
+      final automatic = queue.enqueue(
+        url: Uri.parse('https://example.com/auto.mp4'),
+        title: 'Automatic',
+        preset: DownloadPreset.videoBest,
+      );
+      await settle();
+      expect(engine.sessions, hasLength(2));
+
+      await queue.pause(manual);
+      await settle();
+      await queue.pauseAll();
+      await settle();
+      expect(
+        container.read(downloadQueueProvider).taskById(manual)!.isPaused,
+        isTrue,
+      );
+      expect(
+        container.read(downloadQueueProvider).taskById(automatic)!.isPaused,
+        isTrue,
+      );
+
+      queue.resumeAll();
+      await settle();
+
+      final state = container.read(downloadQueueProvider);
+      expect(state.isPaused, isFalse);
+      expect(state.taskById(manual)!.status, DownloadStatus.paused);
+      expect(state.taskById(automatic)!.status, DownloadStatus.running);
+      expect(engine.jobs, hasLength(3));
+      expect(engine.jobs.last.url, engine.jobs[1].url);
     });
 
     test('clears completed tasks but keeps the rest', () async {
