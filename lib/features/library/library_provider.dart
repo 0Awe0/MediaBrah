@@ -313,6 +313,22 @@ class LibraryNotifier extends Notifier<LibraryState> {
     await _load();
   }
 
+  /// Clears the saved index while leaving media files on disk.
+  Future<void> clearAll() async {
+    final repo = ref.read(libraryRepositoryProvider);
+    await repo.saveAll(const <MediaItem>[]);
+    _writeIgnoredPaths(<String>{});
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      items: const <MediaItem>[],
+      loading: false,
+      clearChannel: true,
+      clearFormat: true,
+      clearSelection: true,
+      vaultUnlocked: false,
+    );
+  }
+
   Future<void> toggleFavorite(String id) async {
     final repo = ref.read(libraryRepositoryProvider);
     final item = state.items.firstWhere((e) => e.id == id);
@@ -454,7 +470,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
     _refreshingKnownFiles = refreshKnownFiles;
     return _activeScan = _scanDownloads(refreshKnownFiles: refreshKnownFiles)
-        .whenComplete(() => _activeScan = null);
+        .whenComplete(() {
+          _activeScan = null;
+          _refreshingKnownFiles = false;
+        });
   }
 
   Future<int> _scanDownloads({required bool refreshKnownFiles}) async {
@@ -632,6 +651,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     'wav',
     'opus',
     'mp4',
+    'm4v',
     'mkv',
     'webm',
     'mov',
