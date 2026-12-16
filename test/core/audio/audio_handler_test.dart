@@ -745,6 +745,43 @@ void main() {
   );
 
   test(
+    'vaulting the current tape pauses playback and takes it out of the native queue',
+    () async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await handler.loadQueue(
+        tapes,
+        initial: tapes[1],
+        shuffle: false,
+        repeat: LoopMode.off,
+      );
+      await player.play();
+
+      await handler.hidePrivateTracks({'Two'}, includeCurrent: true);
+
+      expect(player.playing, isFalse);
+      expect(handler.queue.value.map((item) => item.title), ['One', 'Three']);
+      expect(handler.currentItem?.title, isNot('Two'));
+    },
+  );
+
+  test('removing a tape from the Windows deck queue drops its shuffle slot', () {
+    final deck = DeckPlayback();
+    addTearDown(deck.dispose);
+    deck.setSkipHandlers(
+      enabled: false,
+      queue: tapes,
+      shuffledOrder: const ['Three', 'One', 'Two'],
+    );
+
+    deck.removeFromQueue('Two');
+
+    expect(deck.queue.map((item) => item.title), ['One', 'Three']);
+    expect(deck.shuffledOrder, ['Three', 'One']);
+  });
+
+  test(
     'vault relock takes private upcoming tracks out of the native queue',
     () async {
       final player = _NativePlayer();

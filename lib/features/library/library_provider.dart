@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../core/audio/audio_provider.dart';
 import '../../core/engine/download_paths.dart';
 import '../../core/engine/local_media_info.dart';
 import '../../core/models/media_item.dart';
+import '../../core/player/deck_playback.dart';
 import '../../core/settings/app_preferences.dart';
 import '../../core/settings/ui_preferences.dart';
 import '../../core/storage/json_library_repository.dart';
@@ -339,6 +341,23 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<void> setPrivate(String id, bool value) async {
     final repo = ref.read(libraryRepositoryProvider);
     await repo.setPrivate(id, value);
+    if (value) {
+      // A vaulted tape must leave every active queue, not just the shelf.
+      try {
+        final audio = ref.read(audioHandlerProvider);
+        if (audio != null) {
+          await audio.hidePrivateTracks({id}, includeCurrent: true);
+        }
+        final deck = ref.read(deckPlaybackProvider);
+        if (deck.current?.id == id) {
+          await deck.stop();
+        } else {
+          deck.removeFromQueue(id);
+        }
+      } catch (_) {
+        // The visibility change below still hides the tape from the shelf.
+      }
+    }
     await _load();
   }
 
