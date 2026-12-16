@@ -47,6 +47,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Timer? _gestureTimer;
   List<SubtitleCue> _cues = const <SubtitleCue>[];
   bool _captionsOn = false;
+  bool _leaving = false;
   final _caption = ValueNotifier<String?>(null);
   final _seekPreview = ValueNotifier<Duration?>(null);
   Size _videoSize = Size.zero;
@@ -65,8 +66,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _init() async {
     try {
       final file = File(widget.item.localPath);
-      final isLocal = await file.exists();
-      if (!mounted) return;
+      final isLocal = file.existsSync();
       VideoPlayerController controller;
       if (isLocal) {
         controller = VideoPlayerController.file(file);
@@ -84,6 +84,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       await controller.setPlaybackSpeed(_speed);
       if (!mounted) return;
       await controller.setVolume(_volume);
+      if (!mounted) return;
+      final saved = widget.item.positionSeconds;
+      if (saved > 0) {
+        final total = controller.value.duration;
+        final target = Duration(seconds: saved);
+        final atEnd =
+            total > Duration.zero &&
+            target >= total - const Duration(seconds: 2);
+        if (!atEnd) {
+          try {
+            await controller.seekTo(target);
+          } catch (_) {
+            // Resuming is a nicety; a failed seek must not block playback.
+          }
+        }
+      }
       if (!mounted) return;
       controller.addListener(_onTick);
       setState(() {
@@ -152,10 +168,34 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Future<void> _saveProgress() async {
     final c = _controller;
-    if (c == null) return;
+    if (c == null || !_ready) return;
     final pos = c.value.position.inSeconds;
-    final repo = ref.read(libraryRepositoryProvider);
-    await repo.updateProgress(widget.item.id, pos);
+    try {
+      await ref.read(libraryProvider.notifier).updateProgress(
+        widget.item.id,
+        pos < 0 ? 0 : pos,
+      );
+    } catch (_) {
+      // Leaving the player must still work if the index cannot be saved.
+    }
+  }
+
+  /// Saves the video position before any exit, including system back and
+  /// handing off to the audio player.
+  Future<void> _leave({bool playAsAudio = false}) async {
+    if (_leaving) return;
+    _leaving = true;
+    await _saveProgress();
+    if (!mounted) return;
+    if (playAsAudio) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => MusicPlayerScreen(item: widget.item),
+        ),
+      );
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   void _togglePlay() {
@@ -239,9 +279,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   void _playAsAudio() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => MusicPlayerScreen(item: widget.item)),
-    );
+    unawaited(_leave(playAsAudio: true));
   }
 
   void _enterPip() {
@@ -251,7 +289,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
-    return PlayerKeyboardSurface(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_leave());
+      },
+      child: PlayerKeyboardSurface(
       onRevealControls: () {
         if (!_showControls) setState(() => _showControls = true);
       },
@@ -297,7 +340,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       ),
                       const SizedBox(height: 12),
                       TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () => unawaited(_leave()),
                         child: const Text('Go back'),
                       ),
                     ],
@@ -350,6 +393,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 ),
         ),
       ),
+    ),
     );
   }
 
@@ -430,12 +474,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     Icons.arrow_back_rounded,
                     color: Colors.white,
                   ),
-                  onPressed: () {
-                    final nav = Navigator.of(context);
-                    _saveProgress().then((_) {
-                      if (mounted) nav.pop();
-                    });
-                  },
+                  onPressed: () => unawaited(_leave()),
                 ),
                 Expanded(
                   child: Text(

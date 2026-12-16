@@ -73,6 +73,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   bool _shuffle = false;
   LoopMode _repeat = LoopMode.off;
   bool _miniPlayer = false;
+  bool _miniPlayerBusy = false;
   AndroidEqualizer? _equalizer;
   late List<MediaItem> _queue;
   List<String>? _shuffledOrder;
@@ -104,6 +105,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _preferences = PlayerPreferences();
     _shuffle = _preferences.shuffle;
     _repeat = LoopMode.values.byName(_preferences.repeat);
+    _miniPlayer = Platform.isWindows && MiniPlayerWindow.isActive;
     _queue = widget.queue == null || widget.queue!.isEmpty
         ? <MediaItem>[widget.item]
         : List<MediaItem>.of(widget.queue!);
@@ -529,8 +531,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _queueSub?.cancel();
     _errorSub?.cancel();
     _deck?.setSkipHandlers(enabled: false);
-    if (_miniPlayer) {
-      MiniPlayerWindow.exit();
+    if (MiniPlayerWindow.isActive) {
+      unawaited(MiniPlayerWindow.exit());
     }
     if (_ownsPlayer) {
       _player.dispose();
@@ -539,13 +541,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   Future<void> _toggleMiniPlayer() async {
-    if (!Platform.isWindows) return;
-    if (_miniPlayer) {
-      await MiniPlayerWindow.exit();
-    } else {
-      await MiniPlayerWindow.enter();
+    if (!Platform.isWindows || _miniPlayerBusy) return;
+    _miniPlayerBusy = true;
+    try {
+      if (MiniPlayerWindow.isActive) {
+        await MiniPlayerWindow.exit();
+      } else {
+        await MiniPlayerWindow.enter();
+      }
+    } finally {
+      _miniPlayerBusy = false;
     }
-    if (mounted) setState(() => _miniPlayer = !_miniPlayer);
+    if (mounted) {
+      setState(() => _miniPlayer = MiniPlayerWindow.isActive);
+    }
   }
 
   void _showLyrics() {
@@ -896,10 +905,50 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           stream: _handler == null ? null : _player.sequenceStateStream,
           builder: (context, snapshot) {
             final sequence = snapshot.data;
-            final queue = sequence == null
+            final nativeQueue = sequence == null
                 ? _queue
                 : _handler!.itemsIn(sequence);
             final current = sequence?.currentIndex ?? _index;
+            final List<({MediaItem item, int index})> entries;
+            var canReorder = true;
+            if (_handler != null) {
+              final order = _player.shuffleModeEnabled
+                  ? _player.effectiveIndices
+                  : null;
+              final validOrder =
+                  order != null &&
+                  order.length == nativeQueue.length &&
+                  order.toSet().length == nativeQueue.length &&
+                  order.every((i) => i >= 0 && i < nativeQueue.length);
+              if (validOrder) {
+                entries = [
+                  for (final i in order)
+                    (item: nativeQueue[i], index: i),
+                ];
+                canReorder = false;
+              } else {
+                entries = [
+                  for (var i = 0; i < nativeQueue.length; i++)
+                    (item: nativeQueue[i], index: i),
+                ];
+              }
+            } else {
+              final order = _shuffle ? _desktopOrder : null;
+              if (order != null && order.length == _queue.length) {
+                entries = [
+                  for (final id in order)
+                    if (_queue.indexWhere((entry) => entry.id == id)
+                        case final i when i >= 0)
+                      (item: _queue[i], index: i),
+                ];
+                canReorder = false;
+              } else {
+                entries = [
+                  for (var i = 0; i < _queue.length; i++)
+                    (item: _queue[i], index: i),
+                ];
+              }
+            }
             return DraggableScrollableSheet(
               expand: false,
               initialChildSize: 0.6,
@@ -925,10 +974,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Up next (${queue.length})',
+                            'Up next (${entries.length})',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          if (queue.length > 1)
+                          if (entries.length > 1)
                             TextButton.icon(
                               icon: const Icon(Icons.shuffle_rounded, size: 18),
                               label: const Text('Shuffle all'),
@@ -946,6 +995,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       child: ReorderableListView.builder(
                         header: null,
                         footer: null,
+                        buildDefaultDragHandles: canReorder,
                         padding: EdgeInsets.zero,
                         proxyDecorator: (child, index, animation) {
                           return Material(
@@ -954,8 +1004,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                             child: child,
                           );
                         },
-                        onReorderItem: queue.length > 1
+                        onReorderItem: entries.length > 1
                             ? (oldIndex, newIndex) {
+                                if (!canReorder) return;
                                 if (_handler != null) {
                                   unawaited(
                                     _handler
@@ -982,19 +1033,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                                 refresh(() {});
                               }
                             : null,
-                        itemCount: queue.length,
+                        itemCount: entries.length,
                         itemBuilder: (context, index) {
-                          final item = queue[index];
-                          final isCurrent = index == current;
+                          final entry = entries[index];
+                          final item = entry.item;
+                          final isCurrent = entry.index == current;
                           return _QueueTile(
                             key: ValueKey(item.id),
                             item: item,
                             isCurrent: isCurrent,
                             onTap: () {
-                              unawaited(_playAt(index));
+                              unawaited(_playAt(entry.index));
                               Navigator.of(context).pop();
                             },
-                            onRemove: queue.length > 1
+                            onRemove: entries.length > 1
                                 ? () {
                                     if (_handler != null) {
                                       unawaited(
@@ -1014,7 +1066,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                       ),
                     ),
                     // Clear queue button
-                    if (queue.length > 1)
+                    if (entries.length > 1)
                       Padding(
                         padding: const EdgeInsets.all(16),
                         child: FilledButton.tonalIcon(
