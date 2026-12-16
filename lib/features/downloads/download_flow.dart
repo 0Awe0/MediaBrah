@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/engine/download_engine.dart';
+import 'download_presets.dart';
 import 'download_service.dart';
 import 'download_sheet.dart';
 
@@ -11,14 +12,19 @@ import 'download_sheet.dart';
 Future<bool> inspectAndDownload(
   BuildContext context,
   WidgetRef ref,
-  String input,
-) async {
+  String input, {
+  DownloadPreset? initialPreset,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final inspected = await ref.read(downloadServiceProvider).inspect(input);
     if (!context.mounted) return false;
 
-    final queued = await showDownloadSheet(context, inspected);
+    final queued = await showDownloadSheet(
+      context,
+      inspected,
+      initialPreset: initialPreset,
+    );
     if (queued != true || !context.mounted) return false;
 
     messenger.showSnackBar(
