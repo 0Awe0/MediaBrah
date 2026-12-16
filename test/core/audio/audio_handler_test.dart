@@ -583,6 +583,60 @@ void main() {
   );
 
   testWidgets(
+    'native queue sheet follows shuffle order and plays the tapped tape',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      PlayerPreferences().saveMusic(shuffle: true, repeat: 'off');
+      addTearDown(
+        () => PlayerPreferences().saveMusic(shuffle: false, repeat: 'off'),
+      );
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [audioHandlerProvider.overrideWithValue(handler)],
+          child: MaterialApp(
+            home: MusicPlayerScreen(item: tapes.first, queue: tapes),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(player.effectiveIndices, [0, 2, 1]);
+      await tester.tap(find.byTooltip('Queue'));
+      await tester.pumpAndSettle();
+
+      final sheet = find.byType(BottomSheet);
+      final tiles = find.descendant(
+        of: sheet,
+        matching: find.byType(ListTile),
+      );
+      expect(
+        tester
+            .widgetList<ListTile>(tiles)
+            .map((tile) => (tile.title as Text).data)
+            .toList(),
+        ['One', 'Three', 'Two'],
+      );
+      expect(
+        tester
+            .widget<ReorderableListView>(find.byType(ReorderableListView))
+            .buildDefaultDragHandles,
+        isFalse,
+      );
+
+      await tester.tap(
+        find.descendant(of: sheet, matching: find.text('Three')),
+      );
+      await tester.pumpAndSettle();
+      expect(handler.currentItem?.title, 'Three');
+      expect(player.currentIndex, 2);
+    },
+  );
+
+  testWidgets(
     'sleep timer keeps counting after the player route closes',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1000);

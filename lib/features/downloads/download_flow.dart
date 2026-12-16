@@ -51,6 +51,12 @@ Future<bool> inspectAndDownload(
               ),
       ),
     );
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Could not inspect that link right now.'),
+      ),
+    );
   }
   return false;
 }

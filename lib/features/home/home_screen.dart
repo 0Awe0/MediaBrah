@@ -201,10 +201,12 @@ class _PasteBarState extends ConsumerState<_PasteBar> {
     }
 
     setState(() => _busy = true);
-    final queued = await inspectAndDownload(context, ref, link);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (queued) _controller.clear();
+    try {
+      final queued = await inspectAndDownload(context, ref, link);
+      if (mounted && queued) _controller.clear();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _say(String message) {
