@@ -17,6 +17,7 @@ import '../../core/util/app_version.dart';
 import '../../core/util/formatters.dart';
 import '../downloads/download_queue.dart';
 import '../library/library_provider.dart';
+import '../playlists/playlist_provider.dart';
 import '../lock/lock_provider.dart';
 import '../../core/theme/theme_settings.dart';
 import '../../widgets/accent_picker.dart';
@@ -432,22 +433,52 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 title: const Text('Clear library data'),
                 subtitle: const Text(
-                  'Removes the saved library index (files stay)',
+                  'Removes the library index and mixtapes (files stay)',
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () async {
-                  final dir = StoragePaths.appDataDirSync();
-                  for (final name in [
-                    'library.json',
-                    'playlists.json',
-                    'history.json',
-                  ]) {
-                    final f = File('${dir.path}/$name');
-                    if (f.existsSync()) f.deleteSync();
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Library index cleared.')),
+                  final messenger = ScaffoldMessenger.of(context);
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('Clear library data?'),
+                      content: const Text(
+                        'This removes the saved library index and all '
+                        'mixtapes. Downloaded and imported files stay on '
+                        'this device.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ),
                   );
+                  if (confirmed != true) return;
+                  try {
+                    await ref.read(libraryProvider.notifier).clearAll();
+                    await ref.read(playlistProvider.notifier).clearAll();
+                    final legacyHistory = File(
+                      '${StoragePaths.appDataDirSync().path}/history.json',
+                    );
+                    if (legacyHistory.existsSync()) legacyHistory.deleteSync();
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('Library data cleared.')),
+                    );
+                  } catch (error) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('Could not clear library data: $error'),
+                      ),
+                    );
+                  }
                 },
               ),
             ],

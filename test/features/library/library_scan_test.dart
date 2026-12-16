@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediabrah/core/models/media_item.dart';
+import 'package:mediabrah/core/models/playlist.dart';
 import 'package:mediabrah/core/storage/json_library_repository.dart';
+import 'package:mediabrah/core/storage/playlist_repository.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
+import 'package:mediabrah/features/playlists/playlist_provider.dart';
 import 'package:path/path.dart' as p;
 
 class _LibraryWithoutStartupScan extends LibraryNotifier {
@@ -53,6 +56,47 @@ void main() {
     expect(await repo.loadAll(), isEmpty);
   });
 
+  test('clearing library data resets providers and saved indexes', () async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-clear-');
+    addTearDown(() => temp.delete(recursive: true));
+    final libraryRepo = JsonLibraryRepository(
+      file: File(p.join(temp.path, 'library.json')),
+    );
+    final playlistRepo = JsonPlaylistRepository(
+      file: File(p.join(temp.path, 'playlists.json')),
+    );
+    await libraryRepo.upsert(
+      MediaItem(
+        id: 'keep-file',
+        title: 'Keep file',
+        localPath: p.join(temp.path, 'keep.mp3'),
+        kind: MediaKind.audio,
+        format: 'mp3',
+        createdAt: DateTime(2026),
+      ),
+    );
+    await playlistRepo.upsert(
+      Playlist(id: 'mix', name: 'Mix', createdAt: DateTime(2026)),
+    );
+    final container = ProviderContainer.test(
+      overrides: [
+        libraryRepositoryProvider.overrideWithValue(libraryRepo),
+        playlistRepositoryProvider.overrideWithValue(playlistRepo),
+        libraryScanDirectoriesProvider.overrideWith((ref) async => <String>{}),
+      ],
+    );
+    expect(container.read(libraryProvider).items, hasLength(1));
+    expect(container.read(playlistProvider).playlists, hasLength(1));
+
+    await container.read(libraryProvider.notifier).clearAll();
+    await container.read(playlistProvider.notifier).clearAll();
+
+    expect(container.read(libraryProvider).items, isEmpty);
+    expect(container.read(playlistProvider).playlists, isEmpty);
+    expect(await libraryRepo.loadAll(), isEmpty);
+    expect(await playlistRepo.loadAll(), isEmpty);
+  });
+
   test('auto-clean keeps library entries on disconnected storage', () async {
     final temp = await Directory.systemTemp.createTemp('mediabrah-autoclean-');
     addTearDown(() => temp.delete(recursive: true));
@@ -94,6 +138,7 @@ void main() {
       expect(_isMediaExt('wav'), isTrue);
       expect(_isMediaExt('opus'), isTrue);
       expect(_isMediaExt('mp4'), isTrue);
+      expect(_isMediaExt('m4v'), isTrue);
       expect(_isMediaExt('mkv'), isTrue);
       expect(_isMediaExt('webm'), isTrue);
       expect(_isMediaExt('mov'), isTrue);
@@ -136,6 +181,7 @@ bool _isMediaExt(String ext) => const {
   'wav',
   'opus',
   'mp4',
+  'm4v',
   'mkv',
   'webm',
   'mov',

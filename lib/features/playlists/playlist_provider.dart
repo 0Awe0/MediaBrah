@@ -70,6 +70,14 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     await refresh();
   }
 
+  /// Clears saved mixtapes without touching the media library or its files.
+  Future<void> clearAll() async {
+    final repo = ref.read(playlistRepositoryProvider);
+    await repo.saveAll(const <Playlist>[]);
+    if (!ref.mounted) return;
+    state = state.copyWith(playlists: const <Playlist>[], loading: false);
+  }
+
   Future<void> delete(String id) async {
     final repo = ref.read(playlistRepositoryProvider);
     final cover = state.playlists.firstWhere((p) => p.id == id).coverPath;
