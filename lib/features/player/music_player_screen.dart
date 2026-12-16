@@ -25,6 +25,7 @@ import 'eq_band_slider.dart';
 import '../../widgets/waveform_seek_bar.dart';
 import '../../core/settings/equalizer_preferences.dart';
 import '../../core/settings/player_preferences.dart';
+import '../library/library_provider.dart';
 import 'music_keyboard_controls.dart';
 
 class MusicPlayerScreen extends ConsumerStatefulWidget {
@@ -83,6 +84,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   StreamSubscription<PlayerException>? _errorSub;
   bool _advancing = false;
   late final PlayerPreferences _preferences;
+  LibraryNotifier? _library;
+  Timer? _progressTimer;
+  double _speed = 1;
+  String? _resumeItemId;
+  Duration? _resumeAt;
 
   MediaItem get _item {
     if (_queue.isEmpty) return widget.item;
@@ -105,6 +111,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _preferences = PlayerPreferences();
     _shuffle = _preferences.shuffle;
     _repeat = LoopMode.values.byName(_preferences.repeat);
+    _speed = _preferences.musicSpeed;
+    if (ref.read(libraryProvider.exists)) {
+      _library = ref.read(libraryProvider.notifier);
+    }
+    _resumeItemId = widget._attachToSession ? null : widget.item.id;
+    _resumeAt = widget._attachToSession
+        ? null
+        : widget.startAt ?? _savedResume(widget.item);
+    _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_player.playing) unawaited(_saveCurrentProgress());
+    });
     _miniPlayer = Platform.isWindows && MiniPlayerWindow.isActive;
     _queue = widget.queue == null || widget.queue!.isEmpty
         ? <MediaItem>[widget.item]
@@ -189,14 +206,68 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     });
   }
 
+  Duration? _savedResume(MediaItem item) {
+    final saved = item.positionSeconds;
+    if (saved <= 0) return null;
+    return _boundedResume(Duration(seconds: saved), item);
+  }
+
+  Duration? _boundedResume(Duration? target, MediaItem item) {
+    if (target == null || target <= Duration.zero) return null;
+    final seconds = item.durationSeconds;
+    if (seconds != null && seconds > 0) {
+      final total = Duration(seconds: seconds);
+      if (target >= total - const Duration(seconds: 2)) return null;
+      if (target > total) return total;
+    }
+    return target;
+  }
+
+  Duration? _consumeResume(MediaItem item) {
+    final target = item.id == _resumeItemId ? _resumeAt : null;
+    _resumeItemId = null;
+    _resumeAt = null;
+    return _boundedResume(target, item);
+  }
+
+  Future<void> _seekResume(Duration target) async {
+    if (target <= Duration.zero) return;
+    var sought = target;
+    final total = _player.duration;
+    if (total != null && total > Duration.zero) {
+      if (target >= total - const Duration(seconds: 2)) return;
+      if (target > total) sought = total;
+    }
+    try {
+      await _player.seek(sought);
+    } catch (_) {
+      // Resuming is a convenience; a failed seek must not block playback.
+    }
+  }
+
+  Future<void> _saveCurrentProgress({int? seconds}) async {
+    final library = _library;
+    if (library == null) return;
+    if (seconds == null && (!_ready || _error)) return;
+    final item = _item;
+    final value = seconds ?? _player.position.inSeconds;
+    final position = value < 0 ? 0 : value;
+    try {
+      await library.updateProgress(item.id, position);
+    } catch (_) {
+      // Playback must keep working if saved progress cannot be written.
+    }
+  }
+
   Future<void> _onCompleted() async {
+    await _saveCurrentProgress(seconds: 0);
     // Repeat-all used to replay the exact same shuffled rotation every cycle.
     // Draw a brand new pass whenever the current one wraps instead.
     if (_shuffle &&
         _repeat == LoopMode.all &&
         _queue.length > 1 &&
         _item.id == _desktopOrder.last) {
-      await _startFreshPass();
+      await _startFreshPass(saveCurrent: false);
       return;
     }
     final action = PlaybackOrder.nextAction(
@@ -220,6 +291,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       await _playAt(
         _queue.indexWhere((item) => item.id == next),
         automatic: true,
+        saveCurrent: false,
       );
     }
   }
@@ -235,6 +307,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         }
       } else if (!await _loadSource()) {
         return;
+      }
+      try {
+        await _player.setSpeed(_speed);
+      } catch (_) {
+        // Playback speed is optional; keep the saved value if unsupported.
       }
       if (_eq != null) {
         try {
@@ -285,23 +362,21 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     }
     if (!mounted) return false;
     final item = _item;
+    final resumeAt = _consumeResume(item);
     if (_handler != null) {
       await _handler.loadQueue(
         _queue,
         initial: item,
         shuffle: _shuffle,
         repeat: _repeat,
-        startAt: widget.startAt,
+        startAt: resumeAt,
       );
     } else if (_deck != null) {
       if (!_deck!.isLoaded(item)) {
         await _deck!.load(item);
-      } else if (!_startApplied && widget.startAt != null) {
-        final total = _player.duration;
-        final target = total != null && widget.startAt! > total
-            ? total
-            : widget.startAt!;
-        await _player.seek(target);
+        if (resumeAt != null) await _seekResume(resumeAt);
+      } else if (!_startApplied && resumeAt != null) {
+        await _seekResume(resumeAt);
       }
       _startApplied = true;
     } else {
@@ -314,6 +389,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       } else {
         throw StateError('No source');
       }
+      if (resumeAt != null) await _seekResume(resumeAt);
     }
     return true;
   }
@@ -323,6 +399,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     bool automatic = false,
     bool replacingCurrent = false,
     bool autoPlay = true,
+    bool saveCurrent = true,
   }) async {
     if ((!_ready && !_error) ||
         (_advancing && !automatic) ||
@@ -331,6 +408,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
         (index == _index && !replacingCurrent)) {
       return;
     }
+    if (saveCurrent) await _saveCurrentProgress();
     if (_handler != null) {
       await _handler.skipToQueueItem(index).catchError(_showPlaybackError);
       return;
@@ -391,6 +469,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     try {
       if (_player.playing) {
         await _player.pause();
+        await _saveCurrentProgress();
       } else {
         if (_player.processingState == ProcessingState.completed) {
           await _player.seek(Duration.zero);
@@ -473,7 +552,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   /// Draws a new shuffled pass that does not start with the finished tape.
-  Future<void> _startFreshPass() async {
+  Future<void> _startFreshPass({bool saveCurrent = true}) async {
     if (_queue.length < 2) return;
     final ids = _queue.map((item) => item.id).toList(growable: false);
     final pass = PlaybackOrder.newPass(ids, after: _item.id);
@@ -481,7 +560,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     setState(() => _shuffledOrder = pass);
     _syncSkipHandlers();
     final first = _queue.indexWhere((item) => item.id == pass.first);
-    if (first >= 0) await _playAt(first, automatic: true);
+    if (first >= 0) {
+      await _playAt(first, automatic: true, saveCurrent: saveCurrent);
+    }
   }
 
   bool _removeDesktopTrack(String id) {
@@ -500,6 +581,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           )
         : current;
     final wasPlaying = _player.playing;
+    if (removingCurrent) unawaited(_saveCurrentProgress());
     setState(() {
       _queue.removeAt(index);
       if (!removingCurrent) {
@@ -513,6 +595,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
           next < 0 ? index.clamp(0, _queue.length - 1) : next,
           replacingCurrent: true,
           autoPlay: wasPlaying,
+          saveCurrent: false,
         ),
       );
     }
@@ -520,8 +603,25 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     return true;
   }
 
+  Future<void> _setSpeed(double speed) async {
+    if (!PlayerPreferences.speeds.contains(speed)) return;
+    setState(() => _speed = speed);
+    _preferences.saveMusic(speed: speed);
+    try {
+      await _player.setSpeed(speed);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not change playback speed.')),
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
+    _progressTimer?.cancel();
+    unawaited(_saveCurrentProgress());
     if (_ownsPlayer) {
       // Only this route owns its player; background/deck playback keeps its
       // timer armed after the screen closes.
@@ -922,8 +1022,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                   order.every((i) => i >= 0 && i < nativeQueue.length);
               if (validOrder) {
                 entries = [
-                  for (final i in order)
-                    (item: nativeQueue[i], index: i),
+                  for (final i in order) (item: nativeQueue[i], index: i),
                 ];
                 canReorder = false;
               } else {
@@ -1237,6 +1336,29 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 LoopMode.one => Icons.repeat_one_rounded,
               }, color: _repeat == LoopMode.off ? c.inkMuted : c.accent),
               onPressed: _cycleRepeat,
+            ),
+            PopupMenuButton<double>(
+              tooltip: 'Playback speed',
+              initialValue: _speed,
+              onSelected: _setSpeed,
+              itemBuilder: (_) => [
+                for (final speed in PlayerPreferences.speeds)
+                  PopupMenuItem<double>(value: speed, child: Text('${speed}x')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.speed_rounded,
+                      color: _speed == 1 ? c.inkMuted : c.accent,
+                    ),
+                    const SizedBox(width: 4),
+                    Text('${_speed}x'),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

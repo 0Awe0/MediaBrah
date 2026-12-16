@@ -29,6 +29,13 @@ void main() {
     music.saveMusic(repeat: 'one');
     expect(restored.shuffle, isTrue);
     expect(restored.repeat, 'one');
+
+    music.saveMusic(speed: 1.25);
+    video.saveVideo(speed: 1.5);
+    music.saveMusic(speed: 3);
+    final independent = PlayerPreferences(store: UiPreferences(file: file));
+    expect(independent.musicSpeed, 1.25);
+    expect(independent.speed, 1.5);
   });
 
   test('missing and malformed values restore safe defaults', () {
@@ -46,6 +53,8 @@ void main() {
     expect(preferences.fit, 'contain');
     expect(preferences.shuffle, isFalse);
     expect(preferences.repeat, 'off');
+    store.write('musicPlayer', {'speed': 3});
+    expect(preferences.musicSpeed, 1);
     file.writeAsStringSync('broken json');
     expect(preferences.speed, 1);
     preferences.saveMusic(shuffle: true);
