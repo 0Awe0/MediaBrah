@@ -21,9 +21,10 @@ import '../subtitles/subtitle_writer.dart';
 /// transcoded with FFmpeg Kit so the MP3 preset produces a real `.mp3` file.
 /// For other platforms, falls back to UnavailableEngine.
 class AndroidDownloadEngine implements DownloadEngine {
-  AndroidDownloadEngine();
+  AndroidDownloadEngine({YoutubeExplode? youtube})
+    : _yt = youtube ?? YoutubeExplode();
 
-  final YoutubeExplode _yt = YoutubeExplode();
+  final YoutubeExplode _yt;
 
   @override
   Future<String> version() async => 'youtube_explode_dart 3.1.0';
@@ -105,7 +106,9 @@ class AndroidDownloadEngine implements DownloadEngine {
             await Future<void>.delayed(const Duration(seconds: 1));
           }
           final manifest = await _inspectManifest(video.id.value);
-          final audioFormat = _bestAudioStream(manifest);
+          final audioFormat = manifest == null
+              ? null
+              : _bestAudioStream(manifest);
 
           entries.add(
             MediaMetadata(
@@ -118,6 +121,9 @@ class AndroidDownloadEngine implements DownloadEngine {
               webpageUrl: Uri.parse('https://youtu.be/${video.id.value}'),
               duration: video.duration,
               isLive: video.isLive,
+              downloadUnavailableReason: manifest == null
+                  ? _missingYouTubeStreamMessage
+                  : null,
               formats: [
                 if (audioFormat != null)
                   MediaFormat(
@@ -126,7 +132,8 @@ class AndroidDownloadEngine implements DownloadEngine {
                     audioCodec: audioFormat.audioCodec,
                     audioBitrate: audioFormat.bitrate.bitsPerSecond.toDouble(),
                   ),
-                ..._videoChoices(manifest).map(_videoFormat),
+                if (manifest != null)
+                  ..._videoChoices(manifest).map(_videoFormat),
               ],
               entries: const [],
             ),
@@ -147,8 +154,6 @@ class AndroidDownloadEngine implements DownloadEngine {
 
         final video = await _yt.videos.get(videoId);
         final manifest = await _inspectManifest(videoId);
-        final audioFormats = _audioStreams(manifest);
-        final videoFormats = _videoChoices(manifest);
 
         return MediaMetadata(
           id: videoId,
@@ -160,16 +165,20 @@ class AndroidDownloadEngine implements DownloadEngine {
           webpageUrl: url,
           duration: video.duration,
           isLive: video.isLive,
+          downloadUnavailableReason: manifest == null
+              ? _missingYouTubeStreamMessage
+              : null,
           formats: [
-            ...audioFormats.map(
-              (f) => MediaFormat(
-                formatId: 'audio_${f.bitrate}',
-                ext: _audioExtension(f.container),
-                audioCodec: f.audioCodec,
-                audioBitrate: f.bitrate.bitsPerSecond.toDouble(),
-              ),
-            ),
-            ...videoFormats.map(_videoFormat),
+            if (manifest != null) ...[
+              for (final f in _audioStreams(manifest))
+                MediaFormat(
+                  formatId: 'audio_${f.bitrate}',
+                  ext: _audioExtension(f.container),
+                  audioCodec: f.audioCodec,
+                  audioBitrate: f.bitrate.bitsPerSecond.toDouble(),
+                ),
+              ..._videoChoices(manifest).map(_videoFormat),
+            ],
           ],
           entries: const [],
         );
@@ -188,7 +197,7 @@ class AndroidDownloadEngine implements DownloadEngine {
     }
   }
 
-  Future<StreamManifest> _inspectManifest(String videoId) async {
+  Future<StreamManifest?> _inspectManifest(String videoId) async {
     final client = _yt.videos.streamsClient;
     try {
       return await client.getManifest(
@@ -199,7 +208,17 @@ class AndroidDownloadEngine implements DownloadEngine {
       if (_isYouTubeRateLimited(error)) {
         throw const YouTubeRateLimitException();
       }
-      return client.getManifest(videoId, ytClients: [YoutubeApiClient.tv]);
+    }
+    try {
+      return await client.getManifest(
+        videoId,
+        ytClients: [YoutubeApiClient.tv],
+      );
+    } on ArgumentError catch (error) {
+      // The extractor can fail its stream check when YouTube gives it a
+      // hostless media URI. The video details are still valid in this case.
+      if (_isMissingYouTubeStreamUrl(error)) return null;
+      rethrow;
     }
   }
 
@@ -1485,6 +1504,7 @@ const _userAgent =
     '(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 
 String _friendlyYouTubeError(Object error) {
+  if (_isMissingYouTubeStreamUrl(error)) return _missingYouTubeStreamMessage;
   if (error is TimeoutException) {
     return 'YouTube did not respond after two attempts. Please retry on another '
         'network or try again later.';
@@ -1510,6 +1530,14 @@ String _friendlyYouTubeError(Object error) {
   }
   return text;
 }
+
+const _missingYouTubeStreamMessage =
+    'No downloadable streams for this video on Android. Try again later or '
+    'try the Windows version.';
+
+bool _isMissingYouTubeStreamUrl(Object error) =>
+    error is ArgumentError &&
+    '${error.message}'.startsWith('No host specified in URI');
 
 bool _isYouTubeRateLimited(Object error) =>
     error is RequestLimitExceededException ||

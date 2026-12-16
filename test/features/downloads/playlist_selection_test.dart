@@ -14,21 +14,25 @@ class _Engine extends UnavailableEngine {
   _Engine() : super('Downloads disabled in this test');
   Uri? requested;
   bool fail = false;
+  bool firstUnavailable = false;
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
     requested = url;
     expect(playlist, isTrue);
     if (fail) throw const EngineException('offline');
-    return MediaMetadata.fromJson({
-      'id': 'PLtest',
-      'title': 'Set',
-      '_type': 'playlist',
-      'entries': [
-        {'id': 'abcdefghijk', 'title': 'First tape'},
-        {'id': 'lmnopqrstuv', 'title': 'Second tape'},
+    return MediaMetadata(
+      id: 'PLtest',
+      title: 'Set',
+      entries: [
+        MediaMetadata(
+          id: 'abcdefghijk',
+          title: 'First tape',
+          downloadUnavailableReason: firstUnavailable ? 'No streams' : null,
+        ),
+        const MediaMetadata(id: 'lmnopqrstuv', title: 'Second tape'),
       ],
-    });
+    );
   }
 }
 
@@ -129,6 +133,27 @@ void main() {
     expect(tasks.single.url.queryParameters['v'], 'lmnopqrstuv');
     expect(tasks.single.playlist, isFalse);
   });
+
+  testWidgets(
+    'All never queues a playlist entry without downloadable streams',
+    (tester) async {
+      final container = await open(tester, _Engine()..firstUnavailable = true);
+      final first = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'First tape'),
+      );
+      expect(first.value, isFalse);
+      expect(first.onChanged, isNull);
+      await tester.tap(find.widgetWithText(TextButton, 'All'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Record 1 tape'));
+      await tester.tap(find.text('Record 1 tape'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(downloadQueueProvider).tasks.single.title,
+        'Second tape',
+      );
+    },
+  );
 
   testWidgets('playlist downloads ignore trim and get independent extras', (
     tester,
