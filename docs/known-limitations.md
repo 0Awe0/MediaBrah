@@ -72,14 +72,16 @@ and the player loads the primary track automatically. Android subtitle fetching
 supports YouTube, not direct media URLs. Embedding is not implemented. Missing
 captions or caption-fetch failures do not fail the media download.
 
-Both platforms accept a start/end clip. Windows asks yt-dlp to download only
-the section. Android downloads the whole stream first and cuts it with FFmpeg
-Kit using a stream copy, so cuts land on the nearest keyframe and the full
-stream still consumes data. Cuts are keyframe-limited rather than frame-exact.
-A failed Android cut deletes the untrimmed result
-instead of silently keeping the whole tape. Subtitle cues are shifted and
-clipped to the requested section; timing may differ from the actual
-keyframe-aligned cut. Native synchronization still needs verification.
+Both platforms accept a start/end clip for a single tape; playlists queue their
+entries untrimmed. Windows asks yt-dlp to download only the section. Android
+downloads the whole stream first and cuts it with FFmpeg Kit, re-encoding the
+selected section so clip boundaries are exact. The full stream still consumes
+data and trimming takes extra processing time. MP4 video cuts use MPEG-4 video
+with AAC audio because the Android FFmpeg Kit audio build does not include
+x264. A failed Android cut deletes the untrimmed result instead of silently
+keeping the whole tape; pausing or stopping during the cut keeps the completed
+untrimmed output. Subtitle cues are shifted and clipped to the requested
+section. Native execution still needs device verification.
 
 ## Windows system media controls
 
@@ -231,6 +233,14 @@ All**, and **Repeat One**. With Shuffle on and Repeat Off, it plays one shuffled
 pass and stops. The Now Playing bar can pause or resume the current tape and
 reopen the queue; automatic queue advancement and repeat require the full
 player to stay open on Windows.
+
+The music player has persistent 0.5x to 2.0x playback speed presets and resumes
+a tape from its saved library position when opened. While the full player is
+open, position is saved every few seconds during playback and on pause, track
+changes and leaving the player. A completed tape resets to the start, and
+positions within two seconds of the end are treated as finished. Resume on
+non-Windows desktop players and native Android playback still need runtime
+verification.
 
 ## Local MP3 tags
 

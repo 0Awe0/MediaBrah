@@ -28,7 +28,11 @@ class MediaItem {
 
   final String id;
   final String _title;
-  String get title => audioTags?.title ?? _title;
+  String get title {
+    final tagged = audioTags?.title;
+    return tagged == null || tagged.trim().isEmpty ? _title : tagged;
+  }
+
   final String localPath;
   final MediaKind kind;
   final String format;
@@ -42,8 +46,12 @@ class MediaItem {
   final AudioTags? audioTags;
 
   bool get isMp3 => kind == MediaKind.audio && format.toLowerCase() == 'mp3';
-  String? get artistLabel =>
-      audioTags?.artist ?? audioTags?.albumArtist ?? channel;
+  String? get artistLabel {
+    for (final value in [audioTags?.artist, audioTags?.albumArtist, channel]) {
+      if (value != null && value.trim().isNotEmpty) return value;
+    }
+    return null;
+  }
 
   /// Matches a lowercase search query against the searchable library fields.
   bool matchesSearch(String query) => [

@@ -15,6 +15,25 @@ void main() {
     expect(lines[2].time, const Duration(minutes: 1));
   });
 
+  test('a line with several leading timestamps repeats the text', () {
+    const content = '''
+[00:10.00][01:05.50]Chorus line
+[ar:Artist]
+[00:50.250]Bridge
+''';
+    final lines = LrcParser.parse(content);
+    expect(lines.map((line) => line.text), [
+      'Chorus line',
+      'Bridge',
+      'Chorus line',
+    ]);
+    expect(lines.map((line) => line.time), [
+      const Duration(seconds: 10),
+      const Duration(seconds: 50, milliseconds: 250),
+      const Duration(minutes: 1, seconds: 5, milliseconds: 500),
+    ]);
+  });
+
   test('companion path swaps extension', () {
     expect(LrcParser.companionPath('/music/song.mp3'), '/music/song.lrc');
   });

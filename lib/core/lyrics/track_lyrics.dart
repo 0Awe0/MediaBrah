@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../models/media_item.dart';
 import 'lrc_parser.dart';
 
@@ -26,16 +28,21 @@ abstract final class TrackLyrics {
     return item.audioTags?.lyrics;
   }
 
+  static String? _clean(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
   /// An exact lookup sends only track metadata to LRCLIB.
   static Uri? lookupUri(MediaItem item) {
-    var title = item.title.trim();
-    var artist = item.audioTags?.artist ?? item.audioTags?.albumArtist;
+    final tags = item.audioTags;
+    final channel = _clean(item.channel);
+    var title = _clean(tags?.title) ?? item.title.trim();
+    var artist = _clean(tags?.artist) ?? _clean(tags?.albumArtist);
     final sourceTitle =
         item.sourceUrl != null &&
-        (item.audioTags?.title == null ||
-            artist == null ||
-            artist == item.channel);
-    if (sourceTitle || (artist == null && item.audioTags?.title == null)) {
+        (tags?.title == null || artist == null || artist == channel);
+    if (sourceTitle || (artist == null && tags?.title == null)) {
       title = title
           .replaceFirst(
             RegExp(
@@ -46,20 +53,23 @@ abstract final class TrackLyrics {
           )
           .trim();
       final separator = title.indexOf(' - ');
-      if (separator > 0 && (artist == null || artist == item.channel)) {
+      if (separator > 0 && (artist == null || artist == channel)) {
         artist = title.substring(0, separator).trim();
         title = title.substring(separator + 3).trim();
       }
     }
-    artist ??= item.channel;
-    artist = artist?.replaceFirst(RegExp(r' - Topic$'), '').trim();
+    artist ??= channel;
+    // `- Topic` is a YouTube channel suffix, not part of a tagged artist.
+    if (artist != null && _clean(tags?.artist) == null) {
+      artist = artist.replaceFirst(RegExp(r' - Topic$'), '').trim();
+    }
     if (title.isEmpty ||
         artist == null ||
         artist.isEmpty ||
         artist == 'Unknown channel') {
       return null;
     }
-    final album = item.audioTags?.album;
+    final album = _clean(tags?.album);
     final duration = item.durationSeconds;
     return Uri.https('lrclib.net', '/api/get', {
       'track_name': title,
@@ -126,17 +136,31 @@ abstract final class TrackLyrics {
     final path = LrcParser.companionPath(item.localPath);
     if (path == null || !await File(item.localPath).exists()) return;
     final file = File(path);
-    try {
-      await file.create(exclusive: true);
-    } on FileSystemException {
-      if (await file.exists()) return;
-      rethrow;
+    if (await file.exists()) {
+      try {
+        // Never replace existing lyrics, but let a new lookup fill an empty
+        // sidecar left by an interrupted or empty file.
+        if ((await file.readAsString()).trim().isNotEmpty) return;
+      } on FileSystemException {
+        return;
+      }
     }
+    final stage = await file.parent.createTemp('.mediabrah-lyrics-');
     try {
-      await file.writeAsString(text, flush: true);
-    } catch (_) {
-      await file.delete();
-      rethrow;
+      final staged = File(p.join(stage.path, p.basename(path)));
+      await staged.writeAsString(text, flush: true);
+      if (await file.exists()) {
+        try {
+          if ((await file.readAsString()).trim().isNotEmpty) return;
+        } on FileSystemException {
+          return;
+        }
+      }
+      await staged.rename(path);
+    } finally {
+      try {
+        if (await stage.exists()) await stage.delete(recursive: true);
+      } catch (_) {}
     }
   }
 }

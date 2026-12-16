@@ -143,9 +143,11 @@ abstract final class MobileFfmpeg {
 
   /// Cuts [inputPath] to the requested section and replaces it in place.
   ///
-  /// Android downloads the whole stream first, so the clip is applied with a
-  /// stream copy afterwards. Returns null when FFmpeg cannot produce a valid
-  /// trimmed file; the original is left untouched in that case.
+  /// Android downloads the whole stream first, so the clip is applied with
+  /// FFmpeg afterwards. Stream-copied cuts can only begin at a keyframe, so
+  /// clips are re-encoded to make the requested boundaries accurate. Returns
+  /// null when FFmpeg cannot produce a valid trimmed file or playback is being
+  /// stopped; the original is left untouched in that case.
   static Future<String?> trimClip(
     String inputPath, {
     Duration? start,
@@ -157,6 +159,7 @@ abstract final class MobileFfmpeg {
     final from = start ?? Duration.zero;
     if (from <= Duration.zero && end == null) return inputPath;
     if (end != null && end <= from) return null;
+    if (isStopped()) return null;
 
     Directory? staging;
     try {
@@ -210,16 +213,56 @@ abstract final class MobileFfmpeg {
   }) {
     final from = start ?? Duration.zero;
     final length = end == null ? null : end - from;
+    final extension = p.extension(output).replaceFirst('.', '').toLowerCase();
+    final audioCodec = switch (extension) {
+      'mp3' => 'libmp3lame',
+      'm4a' || 'aac' || 'mp4' || 'm4v' || 'mov' => 'aac',
+      'opus' || 'webm' => 'libopus',
+      'ogg' || 'oga' => 'libvorbis',
+      'flac' => 'flac',
+      'wav' => 'pcm_s16le',
+      _ => 'aac',
+    };
+    final lossyAudio = const {
+      'mp3',
+      'm4a',
+      'aac',
+      'mp4',
+      'm4v',
+      'mov',
+      'opus',
+      'webm',
+      'ogg',
+      'oga',
+    }.contains(extension);
+    final videoContainer = const {'mp4', 'm4v', 'mov'}.contains(extension);
     return [
       '-y',
       if (from > Duration.zero) ...['-ss', _seconds(from)],
       '-i',
       input,
       if (length != null && length > Duration.zero) ...['-t', _seconds(length)],
-      '-c',
-      'copy',
-      '-avoid_negative_ts',
-      'make_zero',
+      '-map',
+      '0:v:0?',
+      '-map',
+      '0:a:0?',
+      '-sn',
+      '-dn',
+      // The Android FFmpeg Kit audio build does not ship x264, so MPEG-4
+      // video is used when a cut includes a video stream.
+      if (videoContainer) ...[
+        '-c:v',
+        'mpeg4',
+        '-q:v',
+        '4',
+        '-pix_fmt',
+        'yuv420p',
+      ],
+      '-c:a',
+      audioCodec,
+      if (lossyAudio) ...['-b:a', '192k'],
+      if (extension == 'mp4') ...['-movflags', '+faststart'],
+      if (extension == 'aac') ...['-f', 'adts'],
       output,
     ];
   }
@@ -300,9 +343,17 @@ abstract final class MobileFfmpeg {
   }) async {
     if (!Platform.isAndroid) return null;
     final normalized = format.toLowerCase();
-    final outputPath = '${p.withoutExtension(inputPath)}.$normalized';
-    if (p.equals(inputPath, outputPath) && bitrateKbps == null) {
+    final base = p.withoutExtension(inputPath);
+    if (p.equals(inputPath, '$base.$normalized') && bitrateKbps == null) {
       return inputPath;
+    }
+    // Never replace an unrelated file that happens to share the stem.
+    var outputPath = '$base.$normalized';
+    if (!p.equals(inputPath, outputPath)) {
+      var suffix = 1;
+      while (await File(outputPath).exists()) {
+        outputPath = '$base ($suffix++).$normalized';
+      }
     }
 
     // FFmpeg cannot overwrite its input. Stage on the same filesystem so a
@@ -375,74 +426,16 @@ abstract final class MobileFfmpeg {
     int bitrateKbps = 320,
     String? title,
     String? artist,
-  }) async {
-    if (!Platform.isAndroid) return null;
-
-    final outputPath = '${p.withoutExtension(inputPath)}.mp3';
-    final safeBitrate = bitrateKbps.clamp(96, 320);
-    final args = <String>[
-      '-y',
-      '-i',
-      inputPath,
-      '-vn',
-      '-c:a',
-      'libmp3lame',
-      '-b:a',
-      '${safeBitrate}k',
-      if (title != null && title.trim().isNotEmpty) ...[
-        '-metadata',
-        'title=${title.trim()}',
-      ],
-      if (artist != null && artist.trim().isNotEmpty) ...[
-        '-metadata',
-        'artist=${artist.trim()}',
-      ],
-      outputPath,
-    ];
-
-    try {
-      final session = await FFmpegKit.executeWithArguments(args);
-      final returnCode = await session.getReturnCode();
-      if (!ReturnCode.isSuccess(returnCode)) return null;
-      if (!await File(outputPath).exists()) return null;
-      if (!p.equals(inputPath, outputPath)) {
-        try {
-          await File(inputPath).delete();
-        } catch (_) {}
-      }
-      return outputPath;
-    } catch (_) {
-      return null;
-    }
-  }
+  }) => convertToFormat(
+    inputPath,
+    format: 'mp3',
+    bitrateKbps: bitrateKbps.clamp(96, 320),
+    title: title,
+    artist: artist,
+  );
 
   /// Copies audio into an M4A container when the selected stream is WebM/Opus
   /// but the user picked an M4A preset. Returns null when conversion fails.
-  static Future<String?> convertToM4a(String inputPath) async {
-    if (!Platform.isAndroid) return null;
-    final outputPath = '${p.withoutExtension(inputPath)}.m4a';
-    if (p.equals(inputPath, outputPath)) return inputPath;
-    try {
-      final session = await FFmpegKit.executeWithArguments([
-        '-y',
-        '-i',
-        inputPath,
-        '-vn',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        outputPath,
-      ]);
-      final returnCode = await session.getReturnCode();
-      if (!ReturnCode.isSuccess(returnCode)) return null;
-      if (!await File(outputPath).exists()) return null;
-      try {
-        await File(inputPath).delete();
-      } catch (_) {}
-      return outputPath;
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<String?> convertToM4a(String inputPath) =>
+      convertToFormat(inputPath, format: 'm4a', bitrateKbps: 192);
 }

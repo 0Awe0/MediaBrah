@@ -12,6 +12,11 @@ class PlayerPreferences {
     return value is num && speeds.contains(value) ? value.toDouble() : 1;
   }
 
+  double get musicSpeed {
+    final value = _store.read('musicPlayer')['speed'];
+    return value is num && speeds.contains(value) ? value.toDouble() : 1;
+  }
+
   double get volume {
     final value = _store.read('videoPlayer')['volume'];
     return value is num && value.isFinite ? value.toDouble().clamp(0, 1) : 1;
@@ -42,11 +47,12 @@ class PlayerPreferences {
     });
   }
 
-  void saveMusic({bool? shuffle, String? repeat}) {
+  void saveMusic({bool? shuffle, String? repeat, double? speed}) {
     _store.write('musicPlayer', {
       ..._store.read('musicPlayer'),
       'shuffle': ?shuffle,
       'repeat': ?repeat,
+      if (speed != null && speeds.contains(speed)) 'speed': speed,
     });
   }
 }

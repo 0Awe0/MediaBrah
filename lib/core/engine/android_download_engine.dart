@@ -528,12 +528,90 @@ String _baseDirectory(String outputTemplate) {
   return directory;
 }
 
-String _safeFileName(String title, String extension) {
+String _safeStem(String title) {
   final cleaned = title
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
       .trim();
-  final name = cleaned.isEmpty ? 'MediaBrah tape' : cleaned;
-  return '$name.$extension';
+  return cleaned.isEmpty ? 'MediaBrah tape' : cleaned;
+}
+
+/// Stems currently reserved by sessions in this process. A stem covers every
+/// extension and its subtitle sidecars, so concurrent downloads with the same
+/// title cannot overwrite each other's media or captions.
+final Set<String> _reservedStems = <String>{};
+
+String _stemKey(String directory, String stem) =>
+    '${p.canonicalize(directory).toLowerCase()}|${stem.toLowerCase()}';
+
+bool _stemsOverlap(String a, String b) =>
+    a == b || a.startsWith('$b.') || b.startsWith('$a.');
+
+bool _stemInUse(String directory, String stem) {
+  final candidate = stem.toLowerCase();
+  final prefix = '${p.canonicalize(directory).toLowerCase()}|';
+  for (final key in _reservedStems) {
+    if (!key.startsWith(prefix)) continue;
+    if (_stemsOverlap(key.substring(prefix.length), candidate)) return true;
+  }
+  final dir = Directory(directory);
+  if (!dir.existsSync()) return false;
+  for (final entity in dir.listSync(followLinks: false)) {
+    if (entity is! File) continue;
+    final name = p.basename(entity.path).toLowerCase();
+    final existingStem = p.basenameWithoutExtension(name);
+    if (_stemsOverlap(existingStem, candidate)) return true;
+    // `title.en.srt` and `title.en.auto.srt` share the media stem `title`.
+    if (name.endsWith('.srt') &&
+        (existingStem == candidate ||
+            existingStem.startsWith('$candidate.') ||
+            candidate.startsWith('$existingStem.'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Picks a collision-free stem in [directory] and reserves it until released.
+String _reserveStem(String directory, String desired) {
+  var suffix = 0;
+  while (true) {
+    final candidate = suffix == 0 ? desired : '$desired ($suffix)';
+    if (!_stemInUse(directory, candidate)) {
+      _reservedStems.add(_stemKey(directory, candidate));
+      return candidate;
+    }
+    suffix++;
+  }
+}
+
+void _releaseStem(String directory, String stem) {
+  _reservedStems.remove(_stemKey(directory, stem));
+}
+
+Future<void> _writeFileAtomically(String path, String contents) async {
+  final target = File(path);
+  final parent = target.parent;
+  await parent.create(recursive: true);
+  final stage = await parent.createTemp('.mediabrah-sidecar-');
+  try {
+    final staged = File(p.join(stage.path, p.basename(path)));
+    await staged.writeAsString(contents, flush: true);
+    await staged.rename(path);
+  } finally {
+    try {
+      if (await stage.exists()) await stage.delete(recursive: true);
+    } catch (_) {}
+  }
+}
+
+/// A post-download failure (such as a rejected conversion) that should be
+/// reported immediately instead of restarting the whole network transfer.
+class _ProcessingFailure implements Exception {
+  const _ProcessingFailure(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// Converts the downloaded audio to the preset's container/bitrate. Returns the
@@ -559,7 +637,7 @@ Future<String> _finalizeAudio({
     artist: artist,
   );
   if (converted == null) {
-    throw StateError(
+    throw const _ProcessingFailure(
       'Audio conversion failed. The source was kept; retry this tape.',
     );
   }
@@ -568,7 +646,6 @@ Future<String> _finalizeAudio({
 
 /// YouTube download session using youtube_explode_dart.
 class _AndroidYouTubeSession implements DownloadSession {
-  static final _publishingPaths = <String>{};
   _AndroidYouTubeSession(this.job, this.yt) {
     _controller = StreamController<DownloadProgress>.broadcast();
     _done = _download();
@@ -649,6 +726,9 @@ class _AndroidYouTubeSession implements DownloadSession {
         } catch (error) {
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
+          }
+          if (error is _ProcessingFailure) {
+            return DownloadResult(exitCode: 1, error: error.message);
           }
           if (_isYouTubeRateLimited(error)) {
             return DownloadResult(
@@ -765,85 +845,100 @@ class _AndroidYouTubeSession implements DownloadSession {
         'mediabrah-audio-',
       );
     }
+    final outputDirectory = _baseDirectory(job.outputTemplate);
+    String? reservedStem;
+    if (!muxedAudio) {
+      await Directory(outputDirectory).create(recursive: true);
+      reservedStem = _reserveStem(outputDirectory, _safeStem(video.title));
+    }
     final filePath = muxedAudio
         ? p.join(_fallbackDirectory!.path, 'source.mp4')
-        : p.join(
-            _baseDirectory(job.outputTemplate),
-            _safeFileName(video.title, extension),
-          );
+        : p.join(outputDirectory, '$reservedStem.$extension');
     await Directory(p.dirname(filePath)).create(recursive: true);
 
-    _emit(
-      DownloadProgress(
-        stage: DownloadStage.starting,
-        message: muxedAudio
-            ? 'Audio fallback: downloading video (uses more data)…'
-            : 'Connecting to the media server…',
-        filePath: filePath,
-      ),
-    );
-
-    final totalBytes = selected.size.totalBytes;
-    final downloadedBytes = await _downloadStream(
-      selected,
-      filePath,
-      totalBytes: totalBytes,
-      progressPath: filePath,
-      message: muxedAudio ? 'Audio fallback · extra data' : null,
-    );
-    if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
-
-    var finalPath = filePath;
-    if (isAudio) {
+    try {
       _emit(
         DownloadProgress(
-          stage: DownloadStage.processing,
-          message: muxedAudio ? 'Extracting audio from fallback video…' : null,
-          fraction: 1,
-          downloadedBytes: downloadedBytes,
-          totalBytes: totalBytes > 0 ? totalBytes : downloadedBytes,
+          stage: DownloadStage.starting,
+          message: muxedAudio
+              ? 'Audio fallback: downloading video (uses more data)…'
+              : 'Connecting to the media server…',
           filePath: filePath,
         ),
       );
-      if (muxedAudio) {
-        final extracted = await MobileFfmpeg.extractAudio(
-          filePath,
-          format: requestedFormat,
-          bitrateKbps: requestedBitrate,
-          title: video.title,
-          artist: video.author,
-          isStopped: () => _stopped,
-          onSession: (id) => _extractionSessionId = id,
+
+      final totalBytes = selected.size.totalBytes;
+      final downloadedBytes = await _downloadStream(
+        selected,
+        filePath,
+        totalBytes: totalBytes,
+        progressPath: filePath,
+        message: muxedAudio ? 'Audio fallback · extra data' : null,
+      );
+      if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+
+      var finalPath = filePath;
+      if (isAudio) {
+        _emit(
+          DownloadProgress(
+            stage: DownloadStage.processing,
+            message: muxedAudio
+                ? 'Extracting audio from fallback video…'
+                : null,
+            fraction: 1,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes > 0 ? totalBytes : downloadedBytes,
+            filePath: filePath,
+          ),
         );
-        if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
-        final published = await _publishDownload(extracted, video.title);
-        if (published == null) {
-          return const DownloadResult(exitCode: 0, stopped: true);
+        if (muxedAudio) {
+          final extracted = await MobileFfmpeg.extractAudio(
+            filePath,
+            format: requestedFormat,
+            bitrateKbps: requestedBitrate,
+            title: video.title,
+            artist: video.author,
+            isStopped: () => _stopped,
+            onSession: (id) => _extractionSessionId = id,
+          );
+          if (_stopped) return const DownloadResult(exitCode: 0, stopped: true);
+          final published = await _publishDownload(extracted, video.title);
+          if (published == null) {
+            return const DownloadResult(exitCode: 0, stopped: true);
+          }
+          finalPath = published;
+        } else {
+          finalPath = await _finalizeAudio(
+            filePath: filePath,
+            nativeExtension: extension,
+            requestedFormat: requestedFormat,
+            bitrateKbps: requestedBitrate,
+            title: video.title,
+            artist: video.author,
+          );
         }
-        finalPath = published;
-      } else {
-        finalPath = await _finalizeAudio(
-          filePath: filePath,
-          nativeExtension: extension,
-          requestedFormat: _requestedAudioFormat(job),
-          bitrateKbps: _requestedAudioBitrate(job),
-          title: video.title,
-          artist: video.author,
+      }
+
+      final trimmed = await _applyClip(finalPath);
+      if (_stopped) {
+        // Pausing during a cut must not discard the downloaded output.
+        return const DownloadResult(exitCode: 0, stopped: true);
+      }
+      if (trimmed == null) {
+        try {
+          await File(finalPath).delete();
+        } catch (_) {}
+        return const DownloadResult(
+          exitCode: 1,
+          error: 'Trimming failed. The tape was not saved.',
         );
       }
+      return await _finish(videoId, trimmed);
+    } finally {
+      if (reservedStem != null) {
+        _releaseStem(outputDirectory, reservedStem);
+      }
     }
-
-    final trimmed = await _applyClip(finalPath);
-    if (trimmed == null) {
-      try {
-        await File(finalPath).delete();
-      } catch (_) {}
-      return const DownloadResult(
-        exitCode: 1,
-        error: 'Trimming failed. The tape was not saved.',
-      );
-    }
-    return _finish(videoId, trimmed);
   }
 
   Future<DownloadResult> _downloadAdaptiveVideo(
@@ -893,6 +988,14 @@ class _AndroidYouTubeSession implements DownloadSession {
       await File(videoPath).delete();
       await File(audioPath).delete();
       final trimmed = await _applyClip(output);
+      if (_stopped) {
+        // Keep the completed media when paused during the cut instead of
+        // dropping the temporary output in cleanup.
+        try {
+          await _publishDownload(output, title, evenIfStopped: true);
+        } catch (_) {}
+        return const DownloadResult(exitCode: 0, stopped: true);
+      }
       if (trimmed == null) {
         return const DownloadResult(
           exitCode: 1,
@@ -903,35 +1006,34 @@ class _AndroidYouTubeSession implements DownloadSession {
       if (path == null) return const DownloadResult(exitCode: 0, stopped: true);
       return await _finish(videoId, path);
     } finally {
-      await temp.delete(recursive: true);
+      try {
+        await temp.delete(recursive: true);
+      } catch (_) {}
     }
   }
 
-  Future<String?> _publishDownload(String source, String title) async {
+  Future<String?> _publishDownload(
+    String source,
+    String title, {
+    bool evenIfStopped = false,
+  }) async {
+    if (_stopped && !evenIfStopped) return null;
     final directory = _baseDirectory(job.outputTemplate);
     final destination = await Directory(directory).create(recursive: true);
-    final name = _safeFileName(title, p.extension(source).substring(1));
+    final extension = p.extension(source).replaceFirst('.', '').toLowerCase();
+    final stem = _reserveStem(directory, _safeStem(title));
+    final target = p.join(directory, '$stem.$extension');
     final temp = await destination.createTemp('.mediabrah-publish-');
     try {
       final staging = await File(source).copy(p.join(temp.path, 'media.part'));
-      if (_stopped) return null;
-      var target = p.join(directory, name);
-      var suffix = 1;
-      while (_publishingPaths.contains(target) || File(target).existsSync()) {
-        target = p.join(
-          directory,
-          '${p.basenameWithoutExtension(name)} (${suffix++})${p.extension(name)}',
-        );
-      }
-      _publishingPaths.add(target);
-      try {
-        await staging.rename(target);
-        return target;
-      } finally {
-        _publishingPaths.remove(target);
-      }
+      if (_stopped && !evenIfStopped) return null;
+      await staging.rename(target);
+      return target;
     } finally {
-      await temp.delete(recursive: true);
+      _releaseStem(directory, stem);
+      try {
+        await temp.delete(recursive: true);
+      } catch (_) {}
     }
   }
 
@@ -1103,10 +1205,10 @@ class _AndroidYouTubeSession implements DownloadSession {
         if (sliced.isEmpty) continue;
 
         final path = '$base.${captionSuffix(track)}.srt';
-        final file = await File(path)
-            .writeAsString(SubtitleWriter.toSrt(sliced), flush: true);
+        final content = SubtitleWriter.toSrt(sliced);
+        await _writeFileAtomically(path, content);
         if (!saved) {
-          await file.copy('$base.srt');
+          await _writeFileAtomically('$base.srt', content);
           saved = true;
         }
       }
@@ -1198,6 +1300,9 @@ class _AndroidDirectSession implements DownloadSession {
           if (_stopped) {
             return const DownloadResult(exitCode: 0, stopped: true);
           }
+          if (error is _ProcessingFailure) {
+            return DownloadResult(exitCode: 1, error: error.message);
+          }
           if (attempt == 2) {
             return DownloadResult(exitCode: 1, error: error.toString());
           }
@@ -1223,8 +1328,7 @@ class _AndroidDirectSession implements DownloadSession {
     final fileName = p.basename(rawName).trim().isEmpty
         ? 'MediaBrah download'
         : p.basename(rawName);
-    final filePath = p.join(_baseDirectory(job.outputTemplate), fileName);
-    await Directory(p.dirname(filePath)).create(recursive: true);
+    final outputDirectory = _baseDirectory(job.outputTemplate);
 
     _client = HttpClient();
     final request = await _client!.getUrl(job.url);
@@ -1246,109 +1350,128 @@ class _AndroidDirectSession implements DownloadSession {
       );
     }
 
-    final totalBytes = response.contentLength > 0
-        ? response.contentLength
-        : null;
-    final file = File(filePath);
-    final sink = file.openWrite();
-    var downloadedBytes = 0;
-
+    await Directory(outputDirectory).create(recursive: true);
+    final stem = _reserveStem(
+      outputDirectory,
+      p.basenameWithoutExtension(fileName),
+    );
+    final suffix = p.extension(fileName);
+    final filePath = p.join(
+      outputDirectory,
+      extension.isEmpty ? stem : '$stem$suffix',
+    );
     try {
-      await for (final chunk in response) {
-        if (_stopped) break;
-        downloadedBytes += chunk.length;
-        sink.add(chunk);
-        if (totalBytes != null) {
-          _emit(
-            DownloadProgress(
-              stage: DownloadStage.downloading,
-              fraction: (downloadedBytes / totalBytes).clamp(0, 1),
-              downloadedBytes: downloadedBytes,
-              totalBytes: totalBytes,
-              filePath: filePath,
-            ),
+      final totalBytes = response.contentLength > 0
+          ? response.contentLength
+          : null;
+      final file = File(filePath);
+      final sink = file.openWrite();
+      var downloadedBytes = 0;
+
+      try {
+        await for (final chunk in response) {
+          if (_stopped) break;
+          downloadedBytes += chunk.length;
+          sink.add(chunk);
+          if (totalBytes != null) {
+            _emit(
+              DownloadProgress(
+                stage: DownloadStage.downloading,
+                fraction: (downloadedBytes / totalBytes).clamp(0, 1),
+                downloadedBytes: downloadedBytes,
+                totalBytes: totalBytes,
+                filePath: filePath,
+              ),
+            );
+          }
+        }
+      } finally {
+        await sink.flush();
+        await sink.close();
+        _client?.close(force: true);
+        _client = null;
+      }
+
+      if (_stopped) {
+        try {
+          await file.delete();
+        } catch (_) {}
+        return const DownloadResult(exitCode: 0, stopped: true);
+      }
+
+      var finalPath = filePath;
+      final requested = _requestedAudioFormat(job);
+      if (_isAudioJob(job) && requested != null) {
+        final sourceExtension = extension.isEmpty ? 'mp4' : extension;
+        _emit(
+          DownloadProgress(
+            stage: DownloadStage.processing,
+            fraction: 1,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes ?? downloadedBytes,
+            filePath: filePath,
+          ),
+        );
+        finalPath = await _finalizeAudio(
+          filePath: filePath,
+          nativeExtension: sourceExtension,
+          requestedFormat: requested,
+          bitrateKbps: _requestedAudioBitrate(job),
+          title: p.basenameWithoutExtension(fileName),
+        );
+      }
+
+      if (!_clip.isEmpty) {
+        _emit(
+          DownloadProgress(
+            stage: DownloadStage.processing,
+            message: 'Trimming the tape…',
+            filePath: finalPath,
+          ),
+        );
+        final trimmed = await MobileFfmpeg.trimClip(
+          finalPath,
+          start: _clip.start,
+          end: _clip.end,
+          isStopped: () => _stopped,
+          onSession: (id) => _trimSessionId = id,
+        );
+        if (_stopped) {
+          // Leave the completed download in place when the user pauses/stop
+          // during the cut instead of deleting it as a trim failure.
+          return const DownloadResult(exitCode: 0, stopped: true);
+        }
+        if (trimmed == null) {
+          try {
+            await File(finalPath).delete();
+          } catch (_) {}
+          return const DownloadResult(
+            exitCode: 1,
+            error: 'Trimming failed. The tape was not saved.',
           );
         }
+        finalPath = trimmed;
       }
-    } finally {
-      await sink.flush();
-      await sink.close();
-      _client?.close(force: true);
-      _client = null;
-    }
 
-    if (_stopped) {
-      try {
-        await file.delete();
-      } catch (_) {}
-      return const DownloadResult(exitCode: 0, stopped: true);
-    }
+      if (_stopped) {
+        return const DownloadResult(exitCode: 0, stopped: true);
+      }
 
-    var finalPath = filePath;
-    final requested = _requestedAudioFormat(job);
-    if (_isAudioJob(job) && requested != null) {
-      final sourceExtension = extension.isEmpty ? 'mp4' : extension;
+      final finalSize = await File(finalPath).length();
       _emit(
         DownloadProgress(
-          stage: DownloadStage.processing,
+          stage: DownloadStage.completed,
           fraction: 1,
-          downloadedBytes: downloadedBytes,
-          totalBytes: totalBytes ?? downloadedBytes,
-          filePath: filePath,
-        ),
-      );
-      finalPath = await _finalizeAudio(
-        filePath: filePath,
-        nativeExtension: sourceExtension,
-        requestedFormat: requested,
-        bitrateKbps: _requestedAudioBitrate(job),
-        title: p.basenameWithoutExtension(fileName),
-      );
-    }
-
-    if (!_clip.isEmpty) {
-      _emit(
-        DownloadProgress(
-          stage: DownloadStage.processing,
-          message: 'Trimming the tape…',
+          downloadedBytes: finalSize,
+          totalBytes: finalSize,
           filePath: finalPath,
         ),
       );
-      final trimmed = await MobileFfmpeg.trimClip(
-        finalPath,
-        start: _clip.start,
-        end: _clip.end,
-        isStopped: () => _stopped,
-        onSession: (id) => _trimSessionId = id,
-      );
-      if (trimmed == null) {
-        try {
-          await File(finalPath).delete();
-        } catch (_) {}
-        return const DownloadResult(
-          exitCode: 1,
-          error: 'Trimming failed. The tape was not saved.',
-        );
-      }
-      finalPath = trimmed;
+
+      return DownloadResult(exitCode: 0, filePath: finalPath);
+    } finally {
+      _releaseStem(outputDirectory, stem);
     }
-
-    if (_stopped) {
-      return const DownloadResult(exitCode: 0, stopped: true);
-    }
-
-    final finalSize = await File(finalPath).length();
-    _emit(
-      DownloadProgress(
-        stage: DownloadStage.completed,
-        fraction: 1,
-        downloadedBytes: finalSize,
-        totalBytes: finalSize,
-        filePath: finalPath,
-      ),
-    );
-
-    return DownloadResult(exitCode: 0, filePath: finalPath);
   }
 
   void _emit(DownloadProgress progress) {

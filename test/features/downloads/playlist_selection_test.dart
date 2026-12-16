@@ -130,6 +130,37 @@ void main() {
     expect(tasks.single.playlist, isFalse);
   });
 
+  testWidgets('playlist downloads ignore trim and get independent extras', (
+    tester,
+  ) async {
+    final container = await open(tester, _Engine(), selectPlaylist: false);
+    await tester.ensureVisible(find.text('Trim this tape'));
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Trim this tape'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Start'), '0:10');
+    await tester.enterText(find.widgetWithText(TextField, 'End'), '0:20');
+    await tester.ensureVisible(find.text('Whole playlist'));
+    await tester.tap(find.text('Whole playlist'));
+    await tester.pumpAndSettle();
+    expect(find.text('Available for single tapes only'), findsOneWidget);
+    await tester.ensureVisible(find.text('Record 2 tapes'));
+    await tester.tap(find.text('Record 2 tapes'));
+    await tester.pumpAndSettle();
+
+    final tasks = container.read(downloadQueueProvider).tasks;
+    expect(tasks, hasLength(2));
+    expect(
+      tasks.every(
+        (task) => !task.extraArguments.contains('--download-sections'),
+      ),
+      isTrue,
+    );
+    expect(
+      identical(tasks[0].extraArguments, tasks[1].extraArguments),
+      isFalse,
+    );
+  });
+
   testWidgets('failed playlist lookup can retry or return to single tape', (
     tester,
   ) async {

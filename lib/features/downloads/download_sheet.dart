@@ -163,7 +163,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   }
 
   void _togglePlaylist(bool value) {
-    setState(() => _playlist = value);
+    setState(() {
+      _playlist = value;
+      // A clip range applies to one tape, not every entry in a set.
+      if (value) _trimEnabled = false;
+    });
     if (value && _entries.isEmpty) _loadPlaylist();
   }
 
@@ -250,7 +254,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         _inspected.link.isYouTube) {
       extras.add('--write-auto-subs');
     }
-    if (_trimEnabled) {
+    if (_trimEnabled && !_playlist) {
       final start = _trimStartController.text.trim();
       final end = _trimEndController.text.trim();
       if (start.isNotEmpty || end.isNotEmpty) {
@@ -280,7 +284,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   void _queue() {
     final preset = _availablePreset(_presets);
     final extras = _buildExtras();
-    if (_trimEnabled) {
+    if (_trimEnabled && !_playlist) {
       final start = _trimStartController.text.trim();
       final end = _trimEndController.text.trim();
       if (parseDownloadSections('*$start-$end').isEmpty) {
@@ -333,7 +337,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                 entry.thumbnailUrl ?? _inspected.metadata.thumbnailUrl,
             channel: entry.channelLabel,
             duration: entry.duration,
-            extraArguments: extras,
+            extraArguments: List<String>.of(extras),
             fetchLyrics:
                 _kind == DownloadKind.audio && _fetchLyrics && !_trimEnabled,
           );
@@ -593,12 +597,18 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   value: _trimEnabled,
-                  onChanged: (value) => setState(() => _trimEnabled = value),
+                  onChanged: _playlist
+                      ? null
+                      : (value) => setState(() => _trimEnabled = value),
                   title: const Text('Trim this tape'),
-                  subtitle: const Text('Cut a section by timestamps'),
+                  subtitle: Text(
+                    _playlist
+                        ? 'Available for single tapes only'
+                        : 'Cut a section by timestamps',
+                  ),
                   secondary: Icon(Icons.content_cut_rounded, color: c.inkMuted),
                 ),
-                if (_trimEnabled) ...[
+                if (_trimEnabled && !_playlist) ...[
                   const SizedBox(height: CassetteSpace.xs),
                   Row(
                     children: [
@@ -626,10 +636,11 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                     ],
                   ),
                 ],
-                if (_trimEnabled && Platform.isAndroid)
+                if (_trimEnabled && !_playlist && Platform.isAndroid)
                   Text(
-                    'Android downloads the full stream, then cuts at keyframes. '
-                    'Clip boundaries and subtitle timing may be approximate.',
+                    'Android downloads the full stream, then re-encodes the '
+                    'cut so clip boundaries are exact. Trimming takes extra '
+                    'time.',
                     style: CassetteTypography.monoStyle(
                       size: 10,
                       color: c.inkMuted,
