@@ -15,6 +15,7 @@ import '../../core/subtitles/subtitle_parser.dart';
 import '../../core/subtitles/subtitle_sidecars.dart';
 import '../../core/player/deck_playback.dart';
 import '../../core/player/playback_order.dart';
+import '../../core/player/sleep_timer.dart';
 import '../../core/services/mini_player_window.dart';
 import '../../core/models/media_item.dart';
 import '../../core/theme/cassette_theme.dart';
@@ -71,8 +72,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   String? _errorMessage;
   bool _shuffle = false;
   LoopMode _repeat = LoopMode.off;
-  Timer? _sleepTimer;
-  int? _sleepMinutes;
   bool _miniPlayer = false;
   AndroidEqualizer? _equalizer;
   late List<MediaItem> _queue;
@@ -521,7 +520,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   @override
   void dispose() {
-    _sleepTimer?.cancel();
+    if (_ownsPlayer) {
+      // Only this route owns its player; background/deck playback keeps its
+      // timer armed after the screen closes.
+      ref.read(sleepTimerProvider.notifier).cancel();
+    }
     _stateSub?.cancel();
     _queueSub?.cancel();
     _errorSub?.cancel();
@@ -739,24 +742,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   }
 
   void _startSleepTimer(int minutes) {
-    _sleepTimer?.cancel();
-    _sleepMinutes = minutes;
-    _sleepTimer = Timer(Duration(minutes: minutes), () {
-      _player.pause();
+    ref.read(sleepTimerProvider.notifier).start(minutes, () async {
+      await _player.pause();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Sleep timer: paused. Goodnight!')),
         );
       }
-      setState(() => _sleepMinutes = null);
     });
-    setState(() {});
   }
 
   void _cancelSleepTimer() {
-    _sleepTimer?.cancel();
-    _sleepTimer = null;
-    setState(() => _sleepMinutes = null);
+    ref.read(sleepTimerProvider.notifier).cancel();
   }
 
   Future<void> _showEq() async {
@@ -1121,6 +1118,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
 
   Widget _playbackControls(BuildContext context) {
     final c = context.cassette;
+    final sleepActive = ref.watch(sleepTimerProvider).isActive;
     return Column(
       children: [
         Row(
@@ -1167,7 +1165,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               tooltip: 'Sleep timer',
               icon: Icon(
                 Icons.bedtime_outlined,
-                color: _sleepMinutes == null ? c.inkMuted : c.accent,
+                color: sleepActive ? c.accent : c.inkMuted,
               ),
               onPressed: _showSleepTimer,
             ),
