@@ -18,6 +18,20 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   return JsonLibraryRepository();
 });
 
+/// Folders searched for importable media: the platform default, Android app
+/// folders and any folder picked in Settings.
+final libraryScanDirectoriesProvider = FutureProvider<Set<String>>((ref) async {
+  final dirs = <String>{};
+  final defaultDir = DownloadPaths.defaultDirectory;
+  if (defaultDir != null && defaultDir.isNotEmpty) dirs.add(defaultDir);
+  dirs.addAll(await DownloadPaths.androidScanDirectories());
+  final prefDir = ref.watch(
+    appPreferencesProvider.select((preferences) => preferences.downloadDirectory),
+  );
+  if (prefDir != null && prefDir.isNotEmpty) dirs.add(prefDir);
+  return dirs;
+});
+
 class LibraryState {
   const LibraryState({
     this.items = const <MediaItem>[],
@@ -258,14 +272,43 @@ class LibraryNotifier extends Notifier<LibraryState> {
     await _load();
   }
 
+  static const _ignoredSection = 'libraryIgnoredPaths';
+
+  static String _pathKey(String path) {
+    final normalized = p.normalize(path);
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  static Set<String> _readIgnoredPaths() {
+    final raw = UiPreferences().read(_ignoredSection)['paths'];
+    if (raw is! List) return <String>{};
+    return raw.whereType<String>().toSet();
+  }
+
+  static void _writeIgnoredPaths(Set<String> paths) {
+    final sorted = paths.toList()..sort();
+    UiPreferences().write(_ignoredSection, {'paths': sorted});
+  }
+
   Future<void> add(MediaItem item) async {
     final repo = ref.read(libraryRepositoryProvider);
+    if (item.localPath.trim().isNotEmpty) {
+      final ignored = _readIgnoredPaths()
+        ..remove(_pathKey(item.localPath));
+      _writeIgnoredPaths(ignored);
+    }
     await repo.upsert(item);
     await _load();
   }
 
   Future<void> remove(String id) async {
     final repo = ref.read(libraryRepositoryProvider);
+    final item = state.items.where((entry) => entry.id == id).firstOrNull;
+    if (item != null && item.localPath.trim().isNotEmpty) {
+      final ignored = _readIgnoredPaths()
+        ..add(_pathKey(item.localPath));
+      _writeIgnoredPaths(ignored);
+    }
     await repo.delete(id);
     await _load();
   }
@@ -416,21 +459,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   Future<int> _scanDownloads({required bool refreshKnownFiles}) async {
     final repo = ref.read(libraryRepositoryProvider);
-    final prefs = AppPreferencesStore.read();
     final existingByPath = {
       for (final item in state.items)
         if (item.localPath.isNotEmpty) item.localPath: item,
     };
+    final ignored = _readIgnoredPaths();
 
     // Collect every folder that can contain MediaBrah media: the platform
     // default, Android's app-specific folders (current and legacy), and any
     // folder the user picked in Settings.
-    final dirsToScan = <String>{};
-    final defaultDir = DownloadPaths.defaultDirectory;
-    if (defaultDir != null && defaultDir.isNotEmpty) dirsToScan.add(defaultDir);
-    dirsToScan.addAll(await DownloadPaths.androidScanDirectories());
-    final prefDir = prefs.downloadDirectory;
-    if (prefDir != null && prefDir.isNotEmpty) dirsToScan.add(prefDir);
+    final dirsToScan = await ref.read(libraryScanDirectoriesProvider.future);
 
     var changed = 0;
     final scannedPaths = <String>{};
@@ -445,6 +483,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
               .toLowerCase()
               .replaceFirst('.', '');
           if (!_isMediaExt(ext)) continue;
+          if (ignored.contains(_pathKey(entity.path))) continue;
           if (!refreshKnownFiles && existingByPath.containsKey(entity.path)) {
             continue;
           }
@@ -462,6 +501,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     for (final item
         in refreshKnownFiles ? existingByPath.values : const <MediaItem>[]) {
       if (!item.isMp3 || !scannedPaths.add(item.localPath)) continue;
+      if (ignored.contains(_pathKey(item.localPath))) continue;
       try {
         if (await _importOrRepair(File(item.localPath), existingByPath, repo)) {
           changed++;
@@ -511,6 +551,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
         }
 
         if (existingByPath.containsKey(targetPath)) continue;
+        final ignored = _readIgnoredPaths();
+        if (ignored.remove(_pathKey(targetPath))) _writeIgnoredPaths(ignored);
         final info = await extractLocalMediaInfo(targetPath);
         final item = await _itemForFile(File(targetPath), ext, info);
         await repo.upsert(item);
