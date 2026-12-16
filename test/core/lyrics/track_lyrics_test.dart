@@ -65,6 +65,58 @@ void main() {
     expect(TrackLyrics.lookupUri(track(title: 'filename')), isNull);
   });
 
+  test('lookup preserves tagged artist and ignores blank tags', () {
+    final tagged = track(
+      title: 'Uploader - Ignored',
+      sourceUrl: 'https://youtu.be/abcdefghijk',
+      channel: 'Uploader',
+      tags: const AudioTags(
+        title: 'Tagged Title',
+        artist: 'Band - Topic',
+        albumArtist: 'Album Artist',
+      ),
+    );
+    expect(TrackLyrics.lookupUri(tagged)?.queryParameters, {
+      'track_name': 'Tagged Title',
+      'artist_name': 'Band - Topic',
+      'duration': '213',
+    });
+
+    final blank = track(
+      title: 'Song',
+      channel: 'Channel',
+      tags: const AudioTags(title: ' ', artist: '', album: ' '),
+    );
+    expect(TrackLyrics.lookupUri(blank)?.queryParameters, {
+      'track_name': 'Song',
+      'artist_name': 'Channel',
+      'duration': '213',
+    });
+
+    final albumArtist = track(
+      title: 'Song',
+      tags: const AudioTags(artist: ' ', albumArtist: 'Album Artist'),
+    );
+    expect(
+      TrackLyrics.lookupUri(albumArtist)?.queryParameters['artist_name'],
+      'Album Artist',
+    );
+  });
+
+  test('save fills an empty sidecar left by an interrupted write', () async {
+    final dir = await Directory.systemTemp.createTemp('mediabrah-lyrics-');
+    addTearDown(() => dir.delete(recursive: true));
+    final audio = await File(p.join(dir.path, 'song.mp3')).create();
+    final sidecar = File(LrcParser.companionPath(audio.path)!);
+    await sidecar.writeAsString('  \n');
+    final item = track(title: 'Song', path: audio.path);
+
+    await TrackLyrics.save(item, '[00:02.00]Line');
+    expect(await TrackLyrics.read(item), '[00:02.00]Line');
+    await TrackLyrics.save(item, 'Replacement');
+    expect(await TrackLyrics.read(item), '[00:02.00]Line');
+  });
+
   test(
     'sidecar takes precedence; embedded and plain lyrics stay readable',
     () async {
