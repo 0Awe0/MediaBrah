@@ -654,9 +654,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   ],
                   if (_trimEnabled && !_playlist && Platform.isAndroid)
                     Text(
-                      'Android downloads the full stream, then re-encodes the '
-                      'cut so clip boundaries are exact. Trimming takes extra '
-                      'time.',
+                      'Android re-encodes the cut for accurate clip boundaries. '
+                      'Trimming can take extra time.',
                       style: CassetteTypography.monoStyle(
                         size: 10,
                         color: c.inkMuted,

@@ -667,6 +667,7 @@ class DownloadQueue extends Notifier<DownloadQueueState> {
   DownloadJob _jobFor(DownloadTask task, String directory) {
     return DownloadJob(
       url: task.url,
+      taskId: task.id,
       formatSelector: task.preset.formatSelector,
       outputTemplate: DownloadPaths.outputTemplate(
         directory,

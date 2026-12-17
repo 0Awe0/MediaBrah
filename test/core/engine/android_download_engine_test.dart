@@ -7,8 +7,27 @@ import 'package:mediabrah/core/engine/download_engine.dart';
 import 'package:mediabrah/core/engine/download_extras.dart';
 import 'package:mediabrah/core/engine/download_job.dart';
 import 'package:mediabrah/core/engine/download_paths.dart';
+import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+
+class _BundledYouTube extends UnavailableEngine {
+  _BundledYouTube() : super('not implemented');
+
+  @override
+  Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
+      MediaMetadata(id: 'test', title: playlist ? 'Playlist' : 'Video');
+
+  DownloadJob? requestedJob;
+
+  @override
+  Future<DownloadSession> startDownload(DownloadJob job) async {
+    requestedJob = job;
+    return _Session();
+  }
+}
+
+class _Session extends Fake implements DownloadSession {}
 
 class _YouTube extends Fake implements YoutubeExplode {
   _YouTube(StreamClient streams) : videos = _Videos(streams);
@@ -84,6 +103,43 @@ MuxedStreamInfo _stream({
 
 void main() {
   final youtubeUrl = Uri.parse('https://www.youtube.com/watch?v=abcdefghijk');
+
+  test(
+    'Android uses the bundled engine for YouTube inspection and recording',
+    () async {
+      final bundled = _BundledYouTube();
+      final engine = AndroidDownloadEngine(
+        prepareYouTubeEngine: () async => bundled,
+      );
+      final directory = await Directory.systemTemp.createTemp('yt-dlp-route-');
+      addTearDown(() => directory.delete(recursive: true));
+      final metadata = await engine.fetchMetadata(youtubeUrl, playlist: true);
+      expect(metadata.title, 'Playlist');
+
+      final session = await engine.startDownload(
+        DownloadJob(
+          url: youtubeUrl,
+          formatSelector: 'bv*+ba/b',
+          taskId: 'download-1',
+          outputTemplate: DownloadPaths.outputTemplate(directory.path),
+          extraArguments: ['--write-subs'],
+        ),
+      );
+      final job = bundled.requestedJob!;
+      expect(session, isA<_Session>());
+      expect(p.basename(job.outputTemplate), '%(title)s [download-1].%(ext)s');
+      expect(job.formatSelector, 'bv*+ba/b');
+      expect(
+        job.extraArguments,
+        containsAll([
+          '--no-overwrites',
+          '--remux-video',
+          'mp4',
+          '--write-subs',
+        ]),
+      );
+    },
+  );
 
   test('hostless stream URLs do not discard YouTube video details', () async {
     final engine = AndroidDownloadEngine(

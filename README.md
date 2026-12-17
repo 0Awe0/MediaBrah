@@ -23,8 +23,7 @@ the app yourself.
 
 ### Android
 
-1. Download the signed release APK, for example
-   `MediaBrah-v1.0.3-android-release-build47.apk`.
+1. Download the signed Android release APK from the latest release.
 2. Open it from your downloads. If Android asks, allow your browser or file
    manager to install the APK, then tap **Install**.
 3. Open MediaBrah and accept the first-launch notice. If you have an older

@@ -45,11 +45,15 @@ class DownloadJob {
     required this.url,
     required this.formatSelector,
     required this.outputTemplate,
+    this.taskId,
     this.playlist = false,
     this.extraArguments = const <String>[],
   });
 
   final Uri url;
+
+  /// Stable queue identity for engines that keep partial files between attempts.
+  final String? taskId;
 
   /// yt-dlp format expression, e.g. `bv*+ba/b` or `137+140`.
   final String formatSelector;

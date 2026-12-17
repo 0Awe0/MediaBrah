@@ -15,28 +15,40 @@ import 'mobile_ffmpeg.dart';
 import '../subtitles/subtitle_parser.dart';
 import '../subtitles/subtitle_writer.dart';
 
-/// Android implementation using youtube_explode_dart for YouTube URLs.
+/// Android downloader for YouTube and direct media URLs.
 ///
 /// Supports YouTube video/audio extraction and direct media URLs. Audio is
 /// transcoded with FFmpeg Kit so the MP3 preset produces a real `.mp3` file.
 /// For other platforms, falls back to UnavailableEngine.
 class AndroidDownloadEngine implements DownloadEngine {
-  AndroidDownloadEngine({YoutubeExplode? youtube})
+  AndroidDownloadEngine({YoutubeExplode? youtube, this.prepareYouTubeEngine})
     : _yt = youtube ?? YoutubeExplode();
 
   final YoutubeExplode _yt;
+  final Future<DownloadEngine> Function()? prepareYouTubeEngine;
 
   @override
-  Future<String> version() async => 'youtube_explode_dart 3.1.0';
+  Future<String> version() async {
+    final prepare = prepareYouTubeEngine;
+    if (prepare == null) return 'youtube_explode_dart 3.1.0';
+    return (await prepare()).version();
+  }
 
   @override
   Future<String> updateEngine() async {
+    if (prepareYouTubeEngine != null) {
+      return 'The Android download engine updates with the app.';
+    }
     return 'Using youtube_explode_dart (pure Dart, no native update needed)';
   }
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
     if (_isYouTube(url)) {
+      final prepare = prepareYouTubeEngine;
+      if (prepare != null) {
+        return (await prepare()).fetchMetadata(url, playlist: playlist);
+      }
       return _fetchYouTubeMetadata(url, playlist: playlist);
     }
     if (_isDirectMediaUrl(url)) {
@@ -63,6 +75,35 @@ class AndroidDownloadEngine implements DownloadEngine {
       );
     }
     if (_isYouTube(job.url)) {
+      final prepare = prepareYouTubeEngine;
+      if (prepare != null) {
+        final audio = _isAudioJob(job);
+        final taskId = job.taskId?.replaceAll(RegExp(r'[^a-zA-Z0-9-]'), '');
+        final suffix = taskId == null || taskId.isEmpty ? '%(id)s' : taskId;
+        return (await prepare()).startDownload(
+          DownloadJob(
+            url: job.url,
+            formatSelector: job.formatSelector,
+            outputTemplate: job.outputTemplate.replaceFirst(
+              '.%(ext)s',
+              ' [$suffix].%(ext)s',
+            ),
+            playlist: job.playlist,
+            extraArguments: [
+              '--no-overwrites',
+              if (audio && !job.extraArguments.contains('--extract-audio'))
+                '--extract-audio',
+              if (!audio) ...[
+                '--merge-output-format',
+                'mp4',
+                '--remux-video',
+                'mp4',
+              ],
+              ...job.extraArguments,
+            ],
+          ),
+        );
+      }
       // Each session owns its client so pause/cancel can close the sockets
       // without affecting other queued downloads.
       return _AndroidYouTubeSession(job, YoutubeExplode());
