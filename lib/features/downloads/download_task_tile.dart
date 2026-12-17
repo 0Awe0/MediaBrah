@@ -33,7 +33,7 @@ class DownloadTaskTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
     final statusColor = _statusColor(task, c);
-    final fraction = _fraction(task);
+    final fraction = _fraction(task).clamp(0.0, 1.0);
 
     final content = Padding(
       padding: EdgeInsets.all(
@@ -93,35 +93,39 @@ class DownloadTaskTile extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: CassetteSpace.sm),
-                TapeProgressBar(
-                  value: fraction,
-                  height: compact ? 6 : 8,
-                  fillColor: statusColor,
-                  semanticsLabel: 'Download progress for ${task.title}',
-                ),
-                const SizedBox(height: CassetteSpace.xs),
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '${task.preset.label.toUpperCase()} · '
-                        '${task.isAudio ? 'AUDIO' : 'VIDEO'}',
-                        style: CassetteTypography.monoStyle(
-                          size: 9,
-                          color: c.inkMuted,
-                          letterSpacing: 0.5,
-                        ),
+                      child: TapeProgressBar(
+                        value: fraction,
+                        height: compact ? 6 : 8,
+                        fillColor: statusColor,
+                        semanticsLabel: 'Download progress for ${task.title}',
                       ),
                     ),
-                    if (task.fraction != null && !task.isFinished)
-                      Text(
-                        '${(task.fraction! * 100).round()}%',
-                        style: CassetteTypography.monoStyle(
-                          size: 9,
-                          color: c.inkMuted,
+                    if (task.fraction != null && !task.isFinished) ...[
+                      const SizedBox(width: CassetteSpace.xs),
+                      ExcludeSemantics(
+                        child: Text(
+                          '${(fraction * 100).round().toString().padLeft(3)}%',
+                          style: CassetteTypography.monoStyle(
+                            size: 10.5,
+                            color: statusColor,
+                          ),
                         ),
                       ),
+                    ],
                   ],
+                ),
+                const SizedBox(height: CassetteSpace.xs),
+                Text(
+                  '${task.preset.label.toUpperCase()} · '
+                  '${task.isAudio ? 'AUDIO' : 'VIDEO'}',
+                  style: CassetteTypography.monoStyle(
+                    size: 9,
+                    color: c.inkMuted,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ],
             ),
@@ -276,7 +280,7 @@ class _KindTag extends StatelessWidget {
   }
 }
 
-/// `42% · 3.4 MB / 8.1 MB · 1.2 MB/s · ETA 0:04`, or a state message.
+/// `3.4 MB / 8.1 MB · 1.2 MB/s · ETA 0:04`, or a state message.
 String downloadStatusLine(DownloadTask task) {
   final progress = task.progress;
 
@@ -286,15 +290,9 @@ String downloadStatusLine(DownloadTask task) {
       DownloadStage.starting => progress.message ?? 'Warming up the deck…',
       DownloadStage.processing => progress.message ?? 'Merging and converting…',
       DownloadStage.completed => 'Taping the label…',
-      DownloadStage.downloading => [
-        if (progress.message != null) progress.message!,
-        _downloadingLine(progress),
-      ].join(' · '),
+      DownloadStage.downloading => _downloadingLine(progress),
     },
-    DownloadStatus.paused =>
-      task.fraction == null
-          ? 'Paused'
-          : 'Paused at ${(task.fraction! * 100).round()}%',
+    DownloadStatus.paused => 'Paused',
     DownloadStatus.completed => progress.message ?? _completedLine(task),
     DownloadStatus.failed => task.error ?? 'The tape snapped. Try again.',
     DownloadStatus.cancelled => 'Cancelled — partial file kept',
@@ -302,11 +300,8 @@ String downloadStatusLine(DownloadTask task) {
 }
 
 String _downloadingLine(DownloadProgress progress) {
-  final parts = <String>[];
+  final parts = <String>[if (progress.message != null) progress.message!];
 
-  if (progress.fraction != null) {
-    parts.add('${(progress.fraction! * 100).round()}%');
-  }
   if (progress.totalBytes != null) {
     parts.add(
       '${formatBytes(progress.downloadedBytes)} / '

@@ -106,18 +106,64 @@ class _BottomNavItem extends StatelessWidget {
                   color: selected ? c.accent : Colors.transparent,
                   borderRadius: BorderRadius.circular(CassetteRadii.sm),
                 ),
-                child: Badge.count(
-                  count: count,
-                  isLabelVisible: count > 0,
-                  child: Icon(
-                    selected ? destination.selectedIcon : destination.icon,
-                    size: 22,
-                    color: selected ? c.onAccent : c.inkMuted,
-                  ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(
+                      selected ? destination.selectedIcon : destination.icon,
+                      size: 22,
+                      color: selected ? c.onAccent : c.inkMuted,
+                    ),
+                    if (count > 0)
+                      Positioned(
+                        top: -4,
+                        right: 4,
+                        child: _NavCountBadge(
+                          key: ValueKey('nav-count-${destination.path}'),
+                          count: count,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The small count that sits on the corner of the Downloads icon. It is
+/// anchored to the icon rather than the tab pill so it always reads as part
+/// of the tab instead of floating in the gap between destinations.
+class _NavCountBadge extends StatelessWidget {
+  const _NavCountBadge({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cassette;
+
+    return Container(
+      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.ink,
+        shape: BoxShape.rectangle,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.surface, width: 1.5),
+      ),
+      child: Text(
+        count > 9 ? '9+' : '$count',
+        style: CassetteTypography.monoStyle(
+          size: 9,
+          weight: FontWeight.w700,
+          color: c.surface,
+          letterSpacing: 0,
         ),
       ),
     );
