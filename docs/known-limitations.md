@@ -17,36 +17,17 @@ Re-run `fetch_engine.ps1` if downloads start failing after a YouTube change.
 
 ## Android YouTube audio fallback
 
-Audio-only streams are tried first. If both bounded attempts fail, MediaBrah
-downloads the smallest available muxed MP4 stream and extracts audio locally.
-MP3 is encoded; compatible M4A audio is copied only when no bitrate is requested;
-Original preserves the source
-audio codec in a compatible audio container.
-
-**Cost:** this fallback transfers video bytes that are discarded afterward.
-The actual overhead depends on the selected stream size, plus bytes already
-transferred by failed attempts. The temporary video also needs disk space
-during extraction. Progress labels identify when this fallback is active.
-
-### Follow-up: reduce fallback data usage
-
-- Investigate a maintained Android yt-dlp integration with current YouTube
-  challenge support, to restore reliable audio-only downloads.
-- Surface the actual muxed stream size and expected additional data before
-  fallback; consider a configurable fallback/data-budget preference.
-- Measure audio-only versus muxed transfer sizes on real Android devices.
-- Keep fallback optional if a reliable low-data alternative becomes available.
-
-No fixed download-size estimate is guaranteed. Private, unavailable, or
-restricted videos may still fail with either approach.
+Android YouTube downloads use the packaged yt-dlp, QuickJS and FFmpeg tools.
+Audio presets prefer audio-only streams. When YouTube only offers a combined
+video-and-audio stream, extracting the audio requires transferring the video
+too. The runtime needs extra app storage and is unpacked on its first use.
+Private, unavailable, or restricted videos may still fail.
 
 ## Android video resolution and container
 
-The Windows downloader uses yt-dlp and FFmpeg for resolution and container
-presets. Android can combine separate MP4 video and AAC audio streams when
-YouTube offers them, but it does not convert video to other containers. Audio
-presets are converted locally with FFmpeg Kit, including MP3, M4A, AAC, OPUS,
-WAV and FLAC.
+Both platforms use yt-dlp and FFmpeg for YouTube resolution presets. Android
+merges or remuxes YouTube video to MP4. Its direct file downloader and local
+audio converter still use FFmpeg Kit.
 
 Windows can download and convert videos, but the built-in player has no
 Windows video backend in this release.
@@ -54,8 +35,8 @@ Windows video backend in this release.
 ## Android playlist downloads
 
 Playlist entries are queued as individual jobs so each tape gets independent
-progress, retry handling and a reliable library import. This also avoids the
-Android engine's single-video limitation.
+progress, retry handling and a library import. Resolution choices can be
+limited when the playlist listing does not provide per-entry formats.
 
 ## Subtitles, clips and the desktop deck
 
@@ -73,15 +54,10 @@ supports YouTube, not direct media URLs. Embedding is not implemented. Missing
 captions or caption-fetch failures do not fail the media download.
 
 Both platforms accept a start/end clip for a single tape; playlists queue their
-entries untrimmed. Windows asks yt-dlp to download only the section. Android
-downloads the whole stream first and cuts it with FFmpeg Kit, re-encoding the
-selected section so clip boundaries are exact. The full stream still consumes
-data and trimming takes extra processing time. MP4 video cuts use MPEG-4 video
-with AAC audio because the Android FFmpeg Kit audio build does not include
-x264. A failed Android cut deletes the untrimmed result instead of silently
-keeping the whole tape; pausing or stopping during the cut keeps the completed
-untrimmed output. Subtitle cues are shifted and clipped to the requested
-section. Native execution still needs device verification.
+entries untrimmed. YouTube clips use yt-dlp's section download with re-encoding
+at the cuts. Android direct links download the entire file first and cut it
+with FFmpeg Kit. If the direct-file cut fails, the untrimmed result is deleted;
+pausing or stopping during the cut keeps the completed untrimmed file.
 
 ## Windows system media controls
 

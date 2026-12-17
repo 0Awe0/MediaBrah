@@ -21,7 +21,12 @@ class YtDlpEngine implements DownloadEngine {
     this.ffmpegPath,
     List<String> jsRuntimeArguments = const <String>[],
     EngineProcessRunner? runner,
+    Future<Process> Function(List<String>)? startProcess,
+    this._stopProcess,
   }) : jsRuntimeArguments = List<String>.unmodifiable(jsRuntimeArguments),
+       _startProcess =
+           startProcess ??
+           ((arguments) => Process.start(executablePath, arguments)),
        _runner =
            runner ??
            ((arguments) => Process.run(
@@ -65,9 +70,8 @@ class YtDlpEngine implements DownloadEngine {
     var usable = false;
     try {
       final result = Process.runSync('node', const ['--version']);
-      final match = RegExp(
-        r'^v(\d+)\.',
-      ).firstMatch(result.stdout.toString().trim());
+      final match = RegExp(r'^v(\d+)\.')
+          .firstMatch(result.stdout.toString().trim());
       usable =
           result.exitCode == 0 &&
           match != null &&
@@ -80,6 +84,8 @@ class YtDlpEngine implements DownloadEngine {
 
   static bool? _nodeUsable;
   final EngineProcessRunner _runner;
+  final Future<Process> Function(List<String>) _startProcess;
+  final Future<void> Function(Process)? _stopProcess;
 
   @override
   Future<String> version() async {
@@ -191,14 +197,11 @@ class YtDlpEngine implements DownloadEngine {
     ];
 
     try {
-      final process = await Process.start(
-        executablePath,
-        arguments,
-        runInShell: false,
-      );
+      final process = await _startProcess(arguments);
       return _YtDlpSession(
         process,
         youtube: MediaLinkParser.isYouTubeHost(job.url.host),
+        stopProcess: _stopProcess,
       );
     } on ProcessException catch (error) {
       throw EngineException(
@@ -323,7 +326,7 @@ class YtDlpOutputParser {
 }
 
 class _YtDlpSession implements DownloadSession {
-  _YtDlpSession(this._process, {required bool youtube}) {
+  _YtDlpSession(this._process, {required bool youtube, this._stopProcess}) {
     final parser = YtDlpOutputParser();
     void handleLine(String line) {
       final update = parser.parse(line);
@@ -342,6 +345,7 @@ class _YtDlpSession implements DownloadSession {
   }
 
   final Process _process;
+  final Future<void> Function(Process)? _stopProcess;
   final StreamController<DownloadProgress> _controller =
       StreamController<DownloadProgress>();
   late final Future<void> _stdoutDone;
@@ -376,7 +380,12 @@ class _YtDlpSession implements DownloadSession {
   Future<void> stop() async {
     if (_stopped) return;
     _stopped = true;
-    _process.kill();
+    final stopProcess = _stopProcess;
+    if (stopProcess == null) {
+      _process.kill();
+    } else {
+      await stopProcess(_process);
+    }
   }
 }
 

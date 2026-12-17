@@ -33,8 +33,18 @@ compatible Node.js (22 or newer) is installed, MediaBrah prefers Node instead.
 
 ## Android
 
-The Android engine uses `youtube_explode_dart` for YouTube extraction and
-`ffmpeg_kit_flutter_new_audio` 2.0.0 for local audio conversion and trimming.
+YouTube downloads on Android run a standalone [yt-dlp 2026.12.06](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06)
+process with [yt-dlp-ejs 0.9.0](https://pypi.org/project/yt-dlp-ejs/0.9.0/).
+The CPython, QuickJS and FFmpeg Android executables and runtime archives come
+from the pinned [youtubedl-android 0.18.1](https://github.com/yausername/youtubedl-android/tree/0.18.1)
+artifacts. The Gradle build extracts the standalone tools and does not link
+the wrapper's application code. The standalone FFmpeg build includes GPL
+components; its [build instructions](https://github.com/yausername/youtubedl-android/blob/0.18.1/BUILD_FFMPEG.md)
+identify the upstream distribution. Include the corresponding sources and
+license notices when distributing those binaries.
+
+Direct downloads and local conversion use
+`ffmpeg_kit_flutter_new_audio` 2.0.0 for audio conversion and trimming.
 The APK pins [FFmpeg Kit Audio 2.3.0](https://central.sonatype.com/artifact/com.antonkarpenko/ffmpeg-kit-audio/2.3.0)
 strictly in `android/app/build.gradle.kts`; it ships native FFmpeg 8.1.3.
 Consult the [FFmpeg Kit upstream project](https://github.com/sk3llo/ffmpeg_kit_flutter)

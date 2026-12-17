@@ -68,6 +68,19 @@ class MainActivity : AudioServiceFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "prepareDownloader" -> {
+                        val context = applicationContext
+                        Thread {
+                            val prepared = runCatching { AndroidDownloader.prepare(context) }
+                            runOnUiThread {
+                                prepared.fold(
+                                    onSuccess = { result.success(it) },
+                                    onFailure = { result.error("downloader_init", it.message, null) },
+                                )
+                            }
+                        }.start()
+                    }
+
                     "readMp3Cover" -> {
                         val path = call.arguments as? String
                         if (path.isNullOrBlank()) {

@@ -4,18 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'download_engine.dart';
 import 'android_download_engine.dart';
+import 'android_yt_dlp.dart';
 import 'yt_dlp_engine.dart';
 
 /// The extraction engine for the current platform.
 ///
-/// Windows runs the bundled yt-dlp binary. Android uses youtube_explode_dart
-/// for YouTube and direct media URLs.
+/// Both platforms use yt-dlp for supported YouTube links. Android handles
+/// direct files through its local downloader.
 final downloadEngineProvider = Provider<DownloadEngine>((ref) {
   if (Platform.isWindows) {
     return YtDlpEngine.bundled();
   }
   if (Platform.isAndroid) {
-    return AndroidDownloadEngine();
+    return AndroidDownloadEngine(prepareYouTubeEngine: prepareAndroidYtDlp);
   }
   return const UnavailableEngine(
     'This platform does not have a download engine yet.',
