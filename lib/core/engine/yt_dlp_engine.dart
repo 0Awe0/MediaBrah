@@ -14,11 +14,19 @@ typedef EngineProcessRunner = Future<ProcessResult> Function(
   List<String> arguments,
 );
 
-/// Windows implementation: spawns the bundled `yt-dlp.exe`.
+typedef _YouTubeInspection = ({
+  MediaMetadata metadata,
+  String json,
+  DateTime expiresAt,
+});
+
+/// Runs yt-dlp for metadata and download jobs.
 class YtDlpEngine implements DownloadEngine {
   YtDlpEngine({
     required this.executablePath,
     this.ffmpegPath,
+    this.paceYouTubeRequests = true,
+    this.reuseYouTubeInspection = false,
     List<String> jsRuntimeArguments = const <String>[],
     EngineProcessRunner? runner,
     Future<Process> Function(List<String>)? startProcess,
@@ -48,6 +56,18 @@ class YtDlpEngine implements DownloadEngine {
 
   final String executablePath;
   final String? ffmpegPath;
+  final bool paceYouTubeRequests;
+  final bool reuseYouTubeInspection;
+  final _inspections = <Uri, _YouTubeInspection>{};
+
+  _YouTubeInspection? _recentInspection(Uri url) {
+    final inspection = _inspections[url];
+    if (inspection != null && !inspection.expiresAt.isAfter(DateTime.now())) {
+      _inspections.remove(url);
+      return null;
+    }
+    return inspection;
+  }
 
   /// Flags that let yt-dlp solve YouTube's JavaScript challenges.
   ///
@@ -114,13 +134,18 @@ class YtDlpEngine implements DownloadEngine {
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
+    final youtube = MediaLinkParser.isYouTubeHost(url.host);
+    final canReuse = reuseYouTubeInspection && youtube && !playlist;
+    final recent = canReuse ? _recentInspection(url) : null;
+    if (recent != null) return recent.metadata;
+
     final arguments = <String>[
       '--dump-single-json',
       '--no-warnings',
       '--ignore-config',
       '--no-colors',
       ...jsRuntimeArguments,
-      if (MediaLinkParser.isYouTubeHost(url.host)) ...['--sleep-requests', '1'],
+      if (paceYouTubeRequests && youtube) ...['--sleep-requests', '1'],
       if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
       if (playlist) '--flat-playlist' else '--no-playlist',
       url.toString(),
@@ -129,12 +154,10 @@ class YtDlpEngine implements DownloadEngine {
     final result = await _runner(arguments);
     if (result.exitCode != 0) {
       final stderr = result.stderr.toString();
-      if (MediaLinkParser.isYouTubeHost(url.host) &&
-          YouTubeBotCheckException.matches(stderr)) {
+      if (youtube && YouTubeBotCheckException.matches(stderr)) {
         throw const YouTubeBotCheckException();
       }
-      if (MediaLinkParser.isYouTubeHost(url.host) &&
-          YouTubeRateLimitException.matches(stderr)) {
+      if (youtube && YouTubeRateLimitException.matches(stderr)) {
         throw const YouTubeRateLimitException();
       }
       throw EngineException(
@@ -153,10 +176,25 @@ class YtDlpEngine implements DownloadEngine {
       if (decoded is! Map) {
         throw const FormatException('Expected a JSON object.');
       }
-      return MediaMetadata.fromJson(
+      final metadata = MediaMetadata.fromJson(
         decoded.cast<String, dynamic>(),
         fallbackUrl: url,
       );
+      if (canReuse &&
+          !metadata.isLive &&
+          metadata.formats.any(
+            (format) => format.hasAudio || format.hasVideo,
+          )) {
+        if (_inspections.length >= 4) {
+          _inspections.remove(_inspections.keys.first);
+        }
+        _inspections[url] = (
+          metadata: metadata,
+          json: stdout,
+          expiresAt: DateTime.now().add(const Duration(seconds: 90)),
+        );
+      }
+      return metadata;
     } catch (error) {
       throw EngineException(
         'The engine sent something I could not read.',
@@ -167,6 +205,8 @@ class YtDlpEngine implements DownloadEngine {
 
   @override
   Future<DownloadSession> startDownload(DownloadJob job) async {
+    final inspection = job.playlist ? null : _recentInspection(job.url);
+    final youtube = MediaLinkParser.isYouTubeHost(job.url.host);
     final arguments = <String>[
       '--newline',
       '--progress',
@@ -177,10 +217,7 @@ class YtDlpEngine implements DownloadEngine {
       '--no-colors',
       '--continue',
       ...jsRuntimeArguments,
-      if (MediaLinkParser.isYouTubeHost(job.url.host)) ...[
-        '--sleep-requests',
-        '1',
-      ],
+      if (paceYouTubeRequests && youtube) ...['--sleep-requests', '1'],
       '--no-simulate',
       '--progress-template',
       'download:${YtDlpOutputParser.progressPrefix}%(progress)j',
@@ -193,16 +230,28 @@ class YtDlpEngine implements DownloadEngine {
       '-o',
       job.outputTemplate,
       ...job.extraArguments,
-      job.url.toString(),
+      if (inspection != null) ...[
+        '--load-info-json',
+        '-',
+      ] else
+        job.url.toString(),
     ];
 
     try {
       final process = await _startProcess(arguments);
-      return _YtDlpSession(
+      final session = _YtDlpSession(
         process,
-        youtube: MediaLinkParser.isYouTubeHost(job.url.host),
+        youtube: youtube,
         stopProcess: _stopProcess,
       );
+      if (inspection != null) {
+        // Reuse the format URLs once. yt-dlp can re-extract the public link
+        // itself if these URLs no longer work.
+        _inspections.remove(job.url);
+        process.stdin.add(utf8.encode(inspection.json));
+        unawaited(process.stdin.close().catchError((Object _) {}));
+      }
+      return session;
     } on ProcessException catch (error) {
       throw EngineException(
         'The download engine could not start. Re-run tool/fetch_engine.ps1.',

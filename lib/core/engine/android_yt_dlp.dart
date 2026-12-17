@@ -37,6 +37,8 @@ Future<YtDlpEngine> prepareAndroidYtDlp() async {
   return YtDlpEngine(
     executablePath: python,
     ffmpegPath: paths['ffmpeg'],
+    paceYouTubeRequests: false,
+    reuseYouTubeInspection: true,
     jsRuntimeArguments: ['--js-runtimes', 'quickjs:${paths['quickjs']}'],
     runner: (arguments) => Process.run(
       python,
