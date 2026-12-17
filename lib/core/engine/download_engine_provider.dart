@@ -16,7 +16,14 @@ final downloadEngineProvider = Provider<DownloadEngine>((ref) {
     return YtDlpEngine.bundled();
   }
   if (Platform.isAndroid) {
-    return AndroidDownloadEngine(prepareYouTubeEngine: prepareAndroidYtDlp);
+    Future<YtDlpEngine>? prepared;
+    return AndroidDownloadEngine(
+      prepareYouTubeEngine: () =>
+          prepared ??= prepareAndroidYtDlp().onError<Object>((error, stack) {
+            prepared = null;
+            Error.throwWithStackTrace(error, stack);
+          }),
+    );
   }
   return const UnavailableEngine(
     'This platform does not have a download engine yet.',

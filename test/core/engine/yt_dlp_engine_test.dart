@@ -3,7 +3,33 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediabrah/core/engine/download_engine.dart';
+import 'package:mediabrah/core/engine/download_job.dart';
 import 'package:mediabrah/core/engine/yt_dlp_engine.dart';
+
+class _TestStdin extends Fake implements IOSink {
+  final bytes = <int>[];
+  bool closed = false;
+
+  @override
+  void add(List<int> data) => bytes.addAll(data);
+
+  @override
+  Future<void> close() async => closed = true;
+}
+
+class _TestDownloadProcess extends Fake implements Process {
+  @override
+  final _TestStdin stdin = _TestStdin();
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  Future<int> get exitCode async => 0;
+}
 
 void main() {
   group('YtDlpEngine', () {
@@ -37,12 +63,54 @@ void main() {
       expect(arguments, contains('--dump-single-json'));
       expect(arguments, contains('--ignore-config'));
       expect(arguments, contains('--no-playlist'));
+      expect(arguments, containsAllInOrder(['--sleep-requests', '1']));
       expect(
         arguments,
         containsAllInOrder(['--ffmpeg-location', r'C:\engine\ffmpeg.exe']),
       );
       expect(arguments.last, 'https://youtu.be/abc12345678');
     });
+
+    test(
+      'Android-style YouTube requests omit the extra per-request delay',
+      () async {
+        final calls = <List<String>>[];
+        final engine = YtDlpEngine(
+          executablePath: 'yt-dlp',
+          paceYouTubeRequests: false,
+          runner: (arguments) async {
+            calls.add(arguments);
+            return ProcessResult(
+              0,
+              0,
+              '{"id":"abc12345678","title":"Test tape"}',
+              '',
+            );
+          },
+          startProcess: (arguments) async {
+            calls.add(arguments);
+            throw ProcessException('yt-dlp', arguments);
+          },
+        );
+        final url = Uri.parse('https://youtu.be/abc12345678');
+        final metadata = await engine.fetchMetadata(url);
+        expect(metadata.title, 'Test tape');
+        await expectLater(
+          engine.startDownload(
+            DownloadJob(
+              url: url,
+              formatSelector: 'ba/b',
+              outputTemplate: '%(title)s.%(ext)s',
+            ),
+          ),
+          throwsA(isA<EngineException>()),
+        );
+        expect(calls, hasLength(2));
+        for (final arguments in calls) {
+          expect(arguments, isNot(contains('--sleep-requests')));
+        }
+      },
+    );
 
     test('keeps playlists when asked', () async {
       final calls = <List<String>>[];
@@ -75,6 +143,60 @@ void main() {
       expect(calls.single, isNot(contains('--ffmpeg-location')));
       expect(metadata.isPlaylist, isTrue);
     });
+
+    test(
+      'reuses a fresh YouTube inspection once when starting a download',
+      () async {
+        final url = Uri.parse('https://www.youtube.com/watch?v=abc12345678');
+        final json = jsonEncode({
+          'id': 'abc12345678',
+          'title': 'Test video',
+          'webpage_url': url.toString(),
+          'formats': [
+            {'format_id': '18', 'vcodec': 'avc1', 'acodec': 'aac'},
+          ],
+        });
+        var inspections = 0;
+        final calls = <List<String>>[];
+        final processes = <_TestDownloadProcess>[];
+        final engine = YtDlpEngine(
+          executablePath: 'yt-dlp',
+          reuseYouTubeInspection: true,
+          runner: (_) async {
+            inspections++;
+            return ProcessResult(0, 0, json, '');
+          },
+          startProcess: (arguments) async {
+            calls.add(arguments);
+            final process = _TestDownloadProcess();
+            processes.add(process);
+            return process;
+          },
+        );
+        final first = await engine.fetchMetadata(url);
+        expect(await engine.fetchMetadata(url), same(first));
+        expect(inspections, 1);
+
+        final job = DownloadJob(
+          url: url,
+          formatSelector: 'ba/b',
+          outputTemplate: '%(title)s.%(ext)s',
+        );
+        final session = await engine.startDownload(job);
+        expect(calls.first, containsAllInOrder(['--load-info-json', '-']));
+        expect(calls.first, isNot(contains(url.toString())));
+        expect(utf8.decode(processes.first.stdin.bytes), json);
+        expect(processes.first.stdin.closed, isTrue);
+        await session.progress.drain<void>();
+        await session.done;
+
+        final retried = await engine.startDownload(job);
+        expect(calls.last.last, url.toString());
+        expect(calls.last, isNot(contains('--load-info-json')));
+        await retried.progress.drain<void>();
+        await retried.done;
+      },
+    );
 
     test('surfaces stderr when the engine fails', () async {
       final engine = YtDlpEngine(
@@ -130,9 +252,7 @@ void main() {
         },
       );
 
-      await engine.fetchMetadata(
-        Uri.parse('https://youtu.be/abc12345678'),
-      );
+      await engine.fetchMetadata(Uri.parse('https://youtu.be/abc12345678'));
 
       final arguments = calls.single;
       expect(
