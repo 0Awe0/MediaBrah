@@ -59,6 +59,7 @@ class YtDlpEngine implements DownloadEngine {
   final bool paceYouTubeRequests;
   final bool reuseYouTubeInspection;
   final _inspections = <Uri, _YouTubeInspection>{};
+  final _inspectionsInFlight = <Uri, Future<MediaMetadata>>{};
 
   _YouTubeInspection? _recentInspection(Uri url) {
     final inspection = _inspections[url];
@@ -136,9 +137,26 @@ class YtDlpEngine implements DownloadEngine {
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
     final youtube = MediaLinkParser.isYouTubeHost(url.host);
     final canReuse = reuseYouTubeInspection && youtube && !playlist;
-    final recent = canReuse ? _recentInspection(url) : null;
+    if (!canReuse) {
+      return _fetchMetadata(url, playlist: playlist, youtube: youtube);
+    }
+    final recent = _recentInspection(url);
     if (recent != null) return recent.metadata;
+    return _inspectionsInFlight.putIfAbsent(
+      url,
+      () => _fetchMetadata(url, playlist: false, youtube: true, cache: true)
+          .whenComplete(() {
+            _inspectionsInFlight.remove(url);
+          }),
+    );
+  }
 
+  Future<MediaMetadata> _fetchMetadata(
+    Uri url, {
+    required bool playlist,
+    required bool youtube,
+    bool cache = false,
+  }) async {
     final arguments = <String>[
       '--dump-single-json',
       '--no-warnings',
@@ -180,7 +198,7 @@ class YtDlpEngine implements DownloadEngine {
         decoded.cast<String, dynamic>(),
         fallbackUrl: url,
       );
-      if (canReuse &&
+      if (cache &&
           !metadata.isLive &&
           metadata.formats.any(
             (format) => format.hasAudio || format.hasVideo,
@@ -205,6 +223,8 @@ class YtDlpEngine implements DownloadEngine {
 
   @override
   Future<DownloadSession> startDownload(DownloadJob job) async {
+    final lookup = job.playlist ? null : _inspectionsInFlight[job.url];
+    if (lookup != null) await lookup;
     final inspection = job.playlist ? null : _recentInspection(job.url);
     final youtube = MediaLinkParser.isYouTubeHost(job.url.host);
     final arguments = <String>[

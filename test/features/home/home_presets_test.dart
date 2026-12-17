@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,10 +12,13 @@ import 'package:mediabrah/features/downloads/download_service.dart';
 import 'package:mediabrah/features/home/home_screen.dart';
 
 class _Engine extends UnavailableEngine {
-  _Engine() : super('Downloads disabled in this test');
+  _Engine({this.pending}) : super('Downloads disabled in this test');
+
+  final Future<MediaMetadata>? pending;
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
+    if (pending != null) return pending!;
     return MediaMetadata.fromJson({
       'id': 'abcdefghijk',
       'title': 'Preset test tape',
@@ -32,10 +37,9 @@ void main() {
   void mockClipboard(String? text) {
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
-      (call) async =>
-          call.method == 'Clipboard.getData' && text != null
-              ? {'text': text}
-              : null,
+      (call) async => call.method == 'Clipboard.getData' && text != null
+          ? {'text': text}
+          : null,
     );
   }
 
@@ -46,13 +50,19 @@ void main() {
     );
   });
 
-  Future<ProviderContainer> pumpHome(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(900, 1800);
+  Future<ProviderContainer> pumpHome(
+    WidgetTester tester, {
+    DownloadService? service,
+    Size size = const Size(900, 1800),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final container = ProviderContainer.test(
       overrides: [
-        downloadServiceProvider.overrideWithValue(DownloadService(_Engine())),
+        downloadServiceProvider.overrideWithValue(
+          service ?? DownloadService(_Engine()),
+        ),
       ],
     );
     final queue = container.read(downloadQueueProvider.notifier);
@@ -122,7 +132,68 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Copy a link first, then tap Best quality.'), findsOneWidget);
+    expect(
+      find.text('Copy a link first, then tap Best quality.'),
+      findsOneWidget,
+    );
     expect(find.text('SAVE AS'), findsNothing);
+  });
+
+  testWidgets('scrolling keeps pasted links and early recording controls', (
+    tester,
+  ) async {
+    final preview = Completer<MediaMetadata>();
+    final formats = Completer<MediaMetadata>();
+    final container = await pumpHome(
+      tester,
+      size: const Size(390, 650),
+      service: DownloadService(
+        _Engine(pending: formats.future),
+        previewYouTube: (_) => preview.future,
+      ),
+    );
+    const url = 'https://www.youtube.com/watch?v=abcdefghijk';
+    await tester.enterText(find.byType(TextField), url);
+    await tester.tap(find.text('Get'));
+    await tester.pump();
+
+    final homeScroll = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    homeScroll.position.jumpTo(homeScroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(find.byType(TextField).hitTestable(), findsNothing);
+
+    const metadata = MediaMetadata(id: 'abcdefghijk', title: 'Fast preview');
+    preview.complete(metadata);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    final record = find.text('Start recording');
+    final video = find.text('Fast preview');
+    expect(video.hitTestable(), findsOneWidget);
+    expect(record.hitTestable(), findsOneWidget);
+    final buttonPosition = tester.getCenter(record);
+    final options = find.byType(SingleChildScrollView).hitTestable();
+    await tester.drag(options, const Offset(0, 500));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.drag(options, const Offset(0, -500));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(tester.getCenter(record), buttonPosition);
+    expect(video.hitTestable(), findsOneWidget);
+
+    await tester.tap(record);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      container.read(downloadQueueProvider).tasks.single.title,
+      'Fast preview',
+    );
+    formats.complete(metadata);
+    await tester.pump();
   });
 }

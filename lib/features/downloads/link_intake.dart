@@ -101,8 +101,12 @@ class _LinkIntakeState extends ConsumerState<LinkIntake>
     final entry = _pending.first;
     setState(() => _busy = true);
     try {
-      await inspectAndDownload(context, ref, entry.link.uri.toString());
-      if (mounted) setState(() => _pending.remove(entry));
+      final queued = await inspectAndDownload(
+        context,
+        ref,
+        entry.link.uri.toString(),
+      );
+      if (mounted && queued) setState(() => _pending.remove(entry));
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not inspect this link. Try again.');

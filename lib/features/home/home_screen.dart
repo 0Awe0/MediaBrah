@@ -170,9 +170,13 @@ class _PasteBar extends ConsumerStatefulWidget {
   ConsumerState<_PasteBar> createState() => _PasteBarState();
 }
 
-class _PasteBarState extends ConsumerState<_PasteBar> {
+class _PasteBarState extends ConsumerState<_PasteBar>
+    with AutomaticKeepAliveClientMixin<_PasteBar> {
   final TextEditingController _controller = TextEditingController();
   bool _busy = false;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -216,6 +220,7 @@ class _PasteBarState extends ConsumerState<_PasteBar> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final c = context.cassette;
 
     return Container(
@@ -364,8 +369,12 @@ class _QuickPresets extends ConsumerStatefulWidget {
   ConsumerState<_QuickPresets> createState() => _QuickPresetsState();
 }
 
-class _QuickPresetsState extends ConsumerState<_QuickPresets> {
+class _QuickPresetsState extends ConsumerState<_QuickPresets>
+    with AutomaticKeepAliveClientMixin<_QuickPresets> {
   String? _busy;
+
+  @override
+  bool get wantKeepAlive => true;
 
   Future<void> _use(DownloadPreset preset, String title) async {
     if (_busy != null) return;
@@ -389,37 +398,41 @@ class _QuickPresetsState extends ConsumerState<_QuickPresets> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final c = context.cassette;
 
-    final presets = <({
-      DownloadPreset preset,
-      String title,
-      IconData icon,
-      Color color,
-      String meta,
-    })>[
-      (
-        preset: DownloadPreset.videoBest,
-        title: 'Best quality',
-        icon: Icons.auto_awesome_rounded,
-        color: c.mustard,
-        meta: 'Highest res available',
-      ),
-      (
-        preset: DownloadPreset.videoSmallest,
-        title: 'Smallest size',
-        icon: Icons.compress_rounded,
-        color: c.teal,
-        meta: 'Tiny file, still looks good',
-      ),
-      (
-        preset: DownloadPreset.audioMp3,
-        title: 'Audio only',
-        icon: Icons.headphones_rounded,
-        color: c.accentBright,
-        meta: 'MP3 320 · saves battery',
-      ),
-    ];
+    final presets =
+        <
+          ({
+            DownloadPreset preset,
+            String title,
+            IconData icon,
+            Color color,
+            String meta,
+          })
+        >[
+          (
+            preset: DownloadPreset.videoBest,
+            title: 'Best quality',
+            icon: Icons.auto_awesome_rounded,
+            color: c.mustard,
+            meta: 'Highest res available',
+          ),
+          (
+            preset: DownloadPreset.videoSmallest,
+            title: 'Smallest size',
+            icon: Icons.compress_rounded,
+            color: c.teal,
+            meta: 'Tiny file, still looks good',
+          ),
+          (
+            preset: DownloadPreset.audioMp3,
+            title: 'Audio only',
+            icon: Icons.headphones_rounded,
+            color: c.accentBright,
+            meta: 'MP3 320 · saves battery',
+          ),
+        ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -518,10 +531,7 @@ class _QuickPresetTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
+                    Text(title, style: Theme.of(context).textTheme.titleSmall),
                     Text(
                       meta,
                       style: CassetteTypography.monoStyle(
