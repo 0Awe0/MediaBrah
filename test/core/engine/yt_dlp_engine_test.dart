@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -145,7 +146,7 @@ void main() {
     });
 
     test(
-      'reuses a fresh YouTube inspection once when starting a download',
+      'a recording waits for and reuses the in-progress YouTube inspection',
       () async {
         final url = Uri.parse('https://www.youtube.com/watch?v=abc12345678');
         final json = jsonEncode({
@@ -157,6 +158,7 @@ void main() {
           ],
         });
         var inspections = 0;
+        final pending = Completer<ProcessResult>();
         final calls = <List<String>>[];
         final processes = <_TestDownloadProcess>[];
         final engine = YtDlpEngine(
@@ -164,7 +166,7 @@ void main() {
           reuseYouTubeInspection: true,
           runner: (_) async {
             inspections++;
-            return ProcessResult(0, 0, json, '');
+            return pending.future;
           },
           startProcess: (arguments) async {
             calls.add(arguments);
@@ -173,16 +175,20 @@ void main() {
             return process;
           },
         );
-        final first = await engine.fetchMetadata(url);
-        expect(await engine.fetchMetadata(url), same(first));
-        expect(inspections, 1);
+        final first = engine.fetchMetadata(url);
+        final repeat = engine.fetchMetadata(url);
 
         final job = DownloadJob(
           url: url,
           formatSelector: 'ba/b',
           outputTemplate: '%(title)s.%(ext)s',
         );
-        final session = await engine.startDownload(job);
+        final recording = engine.startDownload(job);
+        expect(inspections, 1);
+        expect(calls, isEmpty);
+        pending.complete(ProcessResult(0, 0, json, ''));
+        expect(await repeat, same(await first));
+        final session = await recording;
         expect(calls.first, containsAllInOrder(['--load-info-json', '-']));
         expect(calls.first, isNot(contains(url.toString())));
         expect(utf8.decode(processes.first.stdin.bytes), json);

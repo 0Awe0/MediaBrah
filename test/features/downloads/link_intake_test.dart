@@ -3,8 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mediabrah/core/engine/download_engine.dart';
+import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:mediabrah/core/theme/cassette_theme.dart';
+import 'package:mediabrah/features/downloads/download_service.dart';
 import 'package:mediabrah/features/downloads/link_intake.dart';
+
+class _PreviewEngine extends UnavailableEngine {
+  const _PreviewEngine() : super('Downloads disabled in this test');
+
+  @override
+  Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
+      const MediaMetadata(id: 'abcdefghijk', title: 'Shared tape');
+}
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,9 +30,13 @@ void main() {
     );
   });
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {DownloadService? service}) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          if (service != null)
+            downloadServiceProvider.overrideWithValue(service),
+        ],
         child: MaterialApp(
           theme: CassetteTheme.light(),
           home: const Scaffold(body: LinkIntake(child: Text('Shelf'))),
@@ -113,5 +128,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MaterialBanner), findsNothing);
     expect(find.text('Shelf'), findsOneWidget);
+  });
+
+  testWidgets('cancelling the recording options keeps the shared link', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      shares,
+      (_) async => ['https://youtu.be/abcdefghijk'],
+    );
+    await mount(tester, service: DownloadService(const _PreviewEngine()));
+    await tester.tap(find.text('Inspect link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shared tape'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shared link: youtube.com'), findsOneWidget);
+    expect(find.text('Inspect link'), findsOneWidget);
   });
 }

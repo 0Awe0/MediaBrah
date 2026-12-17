@@ -14,10 +14,12 @@ class CassetteBottomNav extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onSelected,
+    this.activeDownloads = 0,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelected;
+  final int activeDownloads;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +51,9 @@ class CassetteBottomNav extends StatelessWidget {
                     destination: kCassetteDestinations[i],
                     selected: i == currentIndex,
                     onTap: () => onSelected(i),
+                    count: kCassetteDestinations[i].path == '/downloads'
+                        ? activeDownloads
+                        : 0,
                   ),
                 ),
             ],
@@ -64,11 +69,13 @@ class _BottomNavItem extends StatelessWidget {
     required this.destination,
     required this.selected,
     required this.onTap,
+    required this.count,
   });
 
   final CassetteDestination destination;
   final bool selected;
   final VoidCallback onTap;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +85,7 @@ class _BottomNavItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: destination.semanticLabel,
+      value: count == 0 ? null : '$count active',
       excludeSemantics: true,
       child: Tooltip(
         message: destination.label,
@@ -98,10 +106,14 @@ class _BottomNavItem extends StatelessWidget {
                   color: selected ? c.accent : Colors.transparent,
                   borderRadius: BorderRadius.circular(CassetteRadii.sm),
                 ),
-                child: Icon(
-                  selected ? destination.selectedIcon : destination.icon,
-                  size: 22,
-                  color: selected ? c.onAccent : c.inkMuted,
+                child: Badge.count(
+                  count: count,
+                  isLabelVisible: count > 0,
+                  child: Icon(
+                    selected ? destination.selectedIcon : destination.icon,
+                    size: 22,
+                    color: selected ? c.onAccent : c.inkMuted,
+                  ),
                 ),
               ),
             ),

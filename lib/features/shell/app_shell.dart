@@ -1,14 +1,17 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/cassette_theme.dart';
 import '../../widgets/navigation/cassette_navigation.dart';
+import '../downloads/download_queue.dart';
+import '../downloads/download_task.dart';
 import '../downloads/link_intake.dart';
 import '../player/now_playing_bar.dart';
 
 /// Responsive shell: a floating bottom bar on phones, a slim cream rail on
 /// Windows and other wide layouts.
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
@@ -23,9 +26,21 @@ class AppShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.cassette;
     final isWide = MediaQuery.sizeOf(context).width >= wideBreakpoint;
+    final activeDownloads = isWide
+        ? 0
+        : ref.watch(
+            downloadQueueProvider.select(
+              (state) => state.tasks
+                  .where(
+                    (task) =>
+                        task.isRunning || task.status == DownloadStatus.queued,
+                  )
+                  .length,
+            ),
+          );
 
     return Scaffold(
       backgroundColor: c.background,
@@ -58,6 +73,7 @@ class AppShell extends StatelessWidget {
                 CassetteBottomNav(
                   currentIndex: navigationShell.currentIndex,
                   onSelected: _goBranch,
+                  activeDownloads: activeDownloads,
                 ),
               ],
             ),
