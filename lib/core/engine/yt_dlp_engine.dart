@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../links/media_link.dart';
 import 'download_engine.dart';
+import 'download_extras.dart';
 import 'download_job.dart';
 import 'engine_paths.dart';
 import 'media_metadata.dart';
@@ -224,7 +225,12 @@ class YtDlpEngine implements DownloadEngine {
   @override
   Future<DownloadSession> startDownload(DownloadJob job) async {
     final lookup = job.playlist ? null : _inspectionsInFlight[job.url];
-    if (lookup != null) await lookup;
+    if (lookup != null) {
+      // A failed preview should not prevent a fresh download attempt.
+      try {
+        await lookup;
+      } catch (_) {}
+    }
     final inspection = job.playlist ? null : _recentInspection(job.url);
     final youtube = MediaLinkParser.isYouTubeHost(job.url.host);
     final arguments = <String>[
@@ -246,7 +252,7 @@ class YtDlpEngine implements DownloadEngine {
       if (ffmpegPath != null) ...['--ffmpeg-location', ffmpegPath!],
       if (!job.playlist) '--no-playlist',
       '-f',
-      job.formatSelector,
+      ytDlpVideoSelector(job.formatSelector),
       '-o',
       job.outputTemplate,
       ...job.extraArguments,

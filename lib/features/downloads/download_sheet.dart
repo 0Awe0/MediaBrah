@@ -208,6 +208,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   List<DownloadPreset> get _presets {
     if (_kind == DownloadKind.audio) return DownloadPreset.audioPresets;
     if (_isAndroidDirectVideo) return const [DownloadPreset.videoBest];
+    if (!_playlist && (_loadingDetails || _detailsError != null)) {
+      return DownloadPreset.videoPresets;
+    }
     return DownloadPreset.videoPresetsFor(
       _playlist
           ? _selectedEntries.map((index) => _entries[index])
@@ -215,8 +218,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     );
   }
 
-  DownloadPreset _availablePreset(List<DownloadPreset> presets) =>
-      presets.contains(_preset) ? _preset : presets.first;
+  DownloadPreset? _availablePreset(List<DownloadPreset> presets) =>
+      presets.where((preset) => preset.id == _preset.id).firstOrNull ??
+      (_playlist || _isAndroidDirectVideo ? presets.first : null);
 
   String _videoQualityHint(List<DownloadPreset> presets) {
     if (Platform.isAndroid) {
@@ -317,6 +321,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
 
   void _queue() {
     final preset = _availablePreset(_presets);
+    if (preset == null) return;
     final extras = _buildExtras();
     if (_trimEnabled && !_playlist) {
       final start = _trimStartController.text.trim();
@@ -414,7 +419,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     final selectedPreset = _availablePreset(presets);
     final qualityDescription = _isAndroidDirectVideo
         ? 'Downloads the source file at its original quality.'
-        : selectedPreset.subtitle;
+        : selectedPreset?.subtitle ??
+              '${_preset.label} is unavailable. Choose another quality.';
     final link = _inspected.link;
 
     return Align(
@@ -532,7 +538,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                           ),
                         ),
                         if (!_playlist && _loadingDetails)
-                          const Text('Checking available qualities…'),
+                          const Text(
+                            'Checking which resolutions the source offers…',
+                          ),
                         if (!_playlist && _detailsError != null)
                           TextButton(
                             onPressed: _loadDetails,
@@ -833,6 +841,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                       child: FilledButton.icon(
                         onPressed:
                             unavailableReason != null ||
+                                selectedPreset == null ||
                                 (_playlist &&
                                     (_loadingPlaylist ||
                                         _selectedEntries.isEmpty))

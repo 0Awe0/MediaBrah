@@ -12,9 +12,10 @@ import 'package:mediabrah/features/player/video_player_screen.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 class _FakeVideoPlatform extends VideoPlayerPlatform {
-  _FakeVideoPlatform({this.failSeek = false});
+  _FakeVideoPlatform({this.failSeek = false, this.size = const Size(640, 360)});
 
   final bool failSeek;
+  final Size size;
   static const duration = Duration(minutes: 2);
   final Map<int, Duration> _positions = {};
   final List<Duration> seeks = [];
@@ -32,7 +33,7 @@ class _FakeVideoPlatform extends VideoPlayerPlatform {
     VideoEvent(
       eventType: VideoEventType.initialized,
       duration: duration,
-      size: const Size(640, 360),
+      size: size,
     ),
   );
 
@@ -243,6 +244,40 @@ void main() {
     expect(opened.platform.seeks, contains(const Duration(seconds: 42)));
   });
 
+  testWidgets('portrait fullscreen scales up video and keeps back working', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await openVideo(
+      tester,
+      repo: _MemoryRepo([_video()]),
+      platform: _FakeVideoPlatform(size: const Size(144, 256)),
+    );
+    await tester.tap(find.byTooltip('Fullscreen'));
+    await tester.pumpAndSettle();
+
+    final view = find.byKey(const ValueKey('fake-video-view'));
+    final topLeft = tester.getTopLeft(view);
+    final bottomRight = tester.getBottomRight(view);
+    expect(bottomRight.dx - topLeft.dx, closeTo(320, 0.01));
+    expect(bottomRight.dy - topLeft.dy, closeTo(320 * 256 / 144, 0.01));
+    expect(find.byTooltip('Exit fullscreen'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tapAt(const Offset(160, 20));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(VideoPlayerScreen), findsOneWidget);
+    expect(find.byTooltip('Fullscreen'), findsOneWidget);
+  });
+
   testWidgets('does not resume a tape that was already at the end', (
     tester,
   ) async {
@@ -267,9 +302,7 @@ void main() {
     expect(find.byTooltip('Play'), findsOneWidget);
   });
 
-  testWidgets('a failed progress save still leaves the player', (
-    tester,
-  ) async {
+  testWidgets('a failed progress save still leaves the player', (tester) async {
     await openVideo(tester, repo: _FailingRepo([_video()]));
     await tester.tap(find.byTooltip('Back'));
     await tester.pump(const Duration(milliseconds: 400));

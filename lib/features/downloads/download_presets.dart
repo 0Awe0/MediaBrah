@@ -284,29 +284,43 @@ class DownloadPreset {
       final hasSeparateAudio = source.formats.any(
         (format) => format.isAudioOnly,
       );
-      final heights = <int>{
+      final resolutions = <int>{
         for (final format in source.formats)
-          if (format.height case final int height
+          if (format.resolution case final int resolution
               when format.hasVideo && (format.hasAudio || hasSeparateAudio))
-            height,
+            resolution,
       };
-      available = available?.intersection(heights) ?? heights;
+      available = available?.intersection(resolutions) ?? resolutions;
       if (available.isEmpty) break;
     }
+    final resolutions = available?.toList() ?? <int>[];
+    resolutions.sort((a, b) => b.compareTo(a));
     return [
-      for (final preset in videoPresets)
-        if (preset == videoBest ||
-            preset == videoSmallest ||
-            available?.contains(videoHeightLimit(preset.formatSelector)) ==
-                true)
-          preset,
+      videoBest,
+      for (final resolution in resolutions) byId('video.$resolution'),
+      videoSmallest,
     ];
   }
+
+  static final _resolutionId = RegExp(r'^video\.([1-9][0-9]*)$');
 
   /// Falls back to the best matching preset for unknown ids (stored jobs from
   /// older versions, for example).
   static DownloadPreset byId(String id) {
-    return all.firstWhere((preset) => preset.id == id, orElse: () => videoBest);
+    final known = all.where((preset) => preset.id == id).firstOrNull;
+    if (known != null) return known;
+    final resolution = int.tryParse(
+      _resolutionId.firstMatch(id)?.group(1) ?? '',
+    );
+    if (resolution == null) return videoBest;
+    return DownloadPreset(
+      id: id,
+      label: '${resolution}p',
+      subtitle: 'Up to ${resolution}p',
+      kind: DownloadKind.video,
+      formatSelector: 'bv*[height<=$resolution]+ba/b[height<=$resolution]',
+      extraArguments: _videoExtras,
+    );
   }
 
   @override

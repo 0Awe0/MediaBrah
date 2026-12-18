@@ -51,6 +51,14 @@ class MediaFormat {
   final int? height;
   final double? fps;
 
+  /// The shorter side of the video, including for portrait sources.
+  int? get resolution {
+    final w = width;
+    final h = height;
+    if (h == null || h <= 0) return w != null && w > 0 ? w : null;
+    return w != null && w > 0 && w < h ? w : h;
+  }
+
   /// Total bitrate in kbps.
   final double? bitrate;
   final double? audioBitrate;

@@ -8,6 +8,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.util.Rational
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -124,6 +127,21 @@ class MainActivity : AudioServiceFragmentActivity() {
                         } else {
                             result.success(false)
                         }
+                    }
+
+                    "setFullscreen" -> {
+                        val controller = WindowCompat.getInsetsController(window, window.decorView)
+                        val bars = WindowInsetsCompat.Type.systemBars()
+                        if (call.arguments == true) {
+                            controller.systemBarsBehavior =
+                                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            controller.hide(bars)
+                        } else {
+                            controller.show(bars)
+                            controller.systemBarsBehavior =
+                                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                        }
+                        result.success(null)
                     }
 
                     "setBrightness" -> {

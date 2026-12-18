@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediabrah/core/engine/download_extras.dart';
 import 'package:mediabrah/core/engine/media_metadata.dart';
 import 'package:mediabrah/features/downloads/download_presets.dart';
 
@@ -95,5 +96,43 @@ void main() {
     );
     expect(DownloadPreset.audioFlac.supportsBitrate, isFalse);
     expect(DownloadPreset.audioOriginal.audioFormat, isNull);
+  });
+
+  test('portrait and nonstandard resolutions are offered and restored', () {
+    const source = MediaMetadata(
+      id: 'portrait',
+      title: 'Portrait tape',
+      formats: [
+        MediaFormat(
+          formatId: 'hd',
+          ext: 'mp4',
+          width: 720,
+          height: 1280,
+          audioCodec: 'aac',
+          videoCodec: 'avc1',
+        ),
+        MediaFormat(
+          formatId: 'short',
+          ext: 'mp4',
+          width: 576,
+          height: 1024,
+          audioCodec: 'aac',
+          videoCodec: 'avc1',
+        ),
+      ],
+    );
+
+    final presets = DownloadPreset.videoPresetsFor([source]);
+    expect(presets.map((preset) => preset.label), [
+      'Best',
+      '720p',
+      '576p',
+      'Smallest',
+    ]);
+    final restored = DownloadPreset.byId(presets[2].id);
+    expect(restored.formatSelector, presets[2].formatSelector);
+    final selector = ytDlpVideoSelector(restored.formatSelector);
+    expect(selector, contains('[height<=576][aspect_ratio>=?1]'));
+    expect(selector, contains('[width<=576][aspect_ratio<1]'));
   });
 }

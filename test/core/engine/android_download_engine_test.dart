@@ -133,6 +133,8 @@ void main() {
         job.extraArguments,
         containsAll([
           '--no-overwrites',
+          '--format-sort',
+          'res,vcodec:h264,vcodec:vp9,hdr:0,fps,acodec:aac',
           '--remux-video',
           'mp4',
           '--write-subs',

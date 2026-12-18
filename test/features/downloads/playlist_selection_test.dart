@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +43,7 @@ void main() {
     WidgetTester tester,
     _Engine engine, {
     bool selectPlaylist = true,
+    Future<MediaMetadata> Function()? loadFullMetadata,
   }) async {
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1;
@@ -66,6 +69,7 @@ void main() {
           {'format_id': '140', 'acodec': 'aac'},
         ],
       }),
+      loadFullMetadata: loadFullMetadata,
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -109,6 +113,56 @@ void main() {
     final task = container.read(downloadQueueProvider).tasks.single;
     expect(task.preset, DownloadPreset.video1080);
   });
+
+  testWidgets(
+    'preview quality choices are updated without silently changing the selection',
+    (tester) async {
+      final details = Completer<MediaMetadata>();
+      final container = await open(
+        tester,
+        _Engine(),
+        selectPlaylist: false,
+        loadFullMetadata: () => details.future,
+      );
+      final pending720p = find.widgetWithText(ChoiceChip, '720p');
+      expect(pending720p, findsOneWidget);
+      await tester.tap(pending720p);
+      await tester.pumpAndSettle();
+
+      details.complete(
+        const MediaMetadata(
+          id: 'abcdefghijk',
+          title: 'Portrait tape',
+          formats: [
+            MediaFormat(
+              formatId: 'portrait',
+              ext: 'mp4',
+              width: 360,
+              height: 640,
+              videoCodec: 'avc1',
+              audioCodec: 'aac',
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pending720p, findsNothing);
+      expect(
+        find.text('720p is unavailable. Choose another quality.'),
+        findsOneWidget,
+      );
+      expect(container.read(downloadQueueProvider).tasks, isEmpty);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '360p'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start recording'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(downloadQueueProvider).tasks.single.preset,
+        DownloadPreset.video360,
+      );
+    },
+  );
 
   testWidgets('video-plus-playlist queues only chosen individual entries', (
     tester,

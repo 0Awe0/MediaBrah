@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// Thin bridge to the Android host activity for features that need the
-/// platform window: picture-in-picture and app-level screen brightness.
+/// platform window: fullscreen, picture-in-picture and screen brightness.
 /// Calls are best-effort so desktop and tests never throw.
 abstract final class NativeVideo {
   static const MethodChannel _channel = MethodChannel('mediabrah/native');
@@ -18,6 +18,12 @@ abstract final class NativeVideo {
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<void> setFullscreen(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setFullscreen', enabled);
+    } catch (_) {}
   }
 
   /// [value] is 0.01–1.0, or a negative number to restore the system level.

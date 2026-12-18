@@ -94,3 +94,15 @@ final _videoHeightLimit = RegExp(r'\[height<=(\d+)\]');
 /// Reads the height cap from the selectors stored in download presets.
 int? videoHeightLimit(String selector) =>
     int.tryParse(_videoHeightLimit.firstMatch(selector)?.group(1) ?? '');
+
+/// Stored presets use a height cap. Apply it to the shorter side in yt-dlp,
+/// while leaving custom selectors alone.
+String ytDlpVideoSelector(String selector) {
+  final limit = videoHeightLimit(selector);
+  if (limit == null || selector != 'bv*[height<=$limit]+ba/b[height<=$limit]') {
+    return selector;
+  }
+  final landscape = '[height<=$limit][aspect_ratio>=?1]';
+  final portrait = '[width<=$limit][aspect_ratio<1]';
+  return 'bv*$landscape+ba/b$landscape/bv*$portrait+ba/b$portrait';
+}

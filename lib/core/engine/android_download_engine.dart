@@ -94,6 +94,10 @@ class AndroidDownloadEngine implements DownloadEngine {
               if (audio && !job.extraArguments.contains('--extract-audio'))
                 '--extract-audio',
               if (!audio) ...[
+                if (job.formatSelector != smallestVideoSelector) ...[
+                  '--format-sort',
+                  'res,vcodec:h264,vcodec:vp9,hdr:0,fps,acodec:aac',
+                ],
                 '--merge-output-format',
                 'mp4',
                 '--remux-video',

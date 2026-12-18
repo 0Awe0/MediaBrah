@@ -155,10 +155,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _caption.dispose();
     _seekPreview.dispose();
     if (_fullscreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      if (Platform.isWindows) {
-        unawaited(windowManager.setFullScreen(false).catchError((_) {}));
-      }
+      unawaited(_setWindowFullscreen(false));
     }
     if (Platform.isAndroid) {
       NativeVideo.setBrightness(-1);
@@ -171,10 +168,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (c == null || !_ready) return;
     final pos = c.value.position.inSeconds;
     try {
-      await ref.read(libraryProvider.notifier).updateProgress(
-        widget.item.id,
-        pos < 0 ? 0 : pos,
-      );
+      await ref
+          .read(libraryProvider.notifier)
+          .updateProgress(widget.item.id, pos < 0 ? 0 : pos);
     } catch (_) {
       // Leaving the player must still work if the index cannot be saved.
     }
@@ -189,9 +185,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (!mounted) return;
     if (playAsAudio) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => MusicPlayerScreen(item: widget.item),
-        ),
+        MaterialPageRoute(builder: (_) => MusicPlayerScreen(item: widget.item)),
       );
     } else {
       Navigator.of(context).pop();
@@ -267,14 +261,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       // Start with a clean picture; tapping reveals the controls again.
       _showControls = !next;
     });
+    await _setWindowFullscreen(next);
+  }
+
+  Future<void> _setWindowFullscreen(bool enabled) async {
+    if (Platform.isAndroid) {
+      await NativeVideo.setFullscreen(enabled);
+      return;
+    }
     if (Platform.isWindows) {
       // Hide the Windows title/menu bar as well as the app chrome.
       try {
-        await windowManager.setFullScreen(next);
+        await windowManager.setFullScreen(enabled);
       } catch (_) {}
     }
     await SystemChrome.setEnabledSystemUIMode(
-      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
     );
   }
 
@@ -292,108 +294,114 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_leave());
+        if (didPop) return;
+        if (_fullscreen) {
+          unawaited(_toggleFullscreen());
+        } else {
+          unawaited(_leave());
+        }
       },
       child: PlayerKeyboardSurface(
-      onRevealControls: () {
-        if (!_showControls) setState(() => _showControls = true);
-      },
-      onKey: (key) {
-        if (key == LogicalKeyboardKey.space) {
-          _togglePlay();
-        } else if (key == LogicalKeyboardKey.arrowRight) {
-          _seekBy(10);
-        } else if (key == LogicalKeyboardKey.arrowLeft) {
-          _seekBy(-10);
-        } else if (key == LogicalKeyboardKey.keyF) {
-          _toggleFullscreen();
-        } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
-          _toggleFullscreen();
-        } else if (key == LogicalKeyboardKey.keyC && _cues.isNotEmpty) {
-          _toggleCaptions();
-        } else {
-          return false;
-        }
-        return true;
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          top: !_fullscreen,
-          bottom: !_fullscreen,
-          left: !_fullscreen,
-          right: !_fullscreen,
-          child: _error
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        color: c.accent,
-                        size: 48,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Could not play this tape',
-                        style: TextStyle(color: c.creamWhite),
-                      ),
-                      const SizedBox(height: 12),
-                      TextButton(
-                        onPressed: () => unawaited(_leave()),
-                        child: const Text('Go back'),
-                      ),
-                    ],
-                  ),
-                )
-              : !_ready || _controller == null
-              ? const Center(child: CircularProgressIndicator())
-              : GestureDetector(
-                  onTap: () => setState(() => _showControls = !_showControls),
-                  onDoubleTapDown: (details) {
-                    _doubleTapLeft =
-                        details.localPosition.dx <
-                        MediaQuery.sizeOf(context).width / 2;
-                  },
-                  onDoubleTap: () => _seekBy(_doubleTapLeft ? -10 : 10),
-                  onVerticalDragStart: _onVerticalStart,
-                  onVerticalDragUpdate: _onVerticalUpdate,
-                  onVerticalDragEnd: (_) {
-                    if (!_dragBrightness) {
-                      _preferences.saveVideo(volume: _volume);
-                    }
-                  },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Center(
-                        child: RepaintBoundary(
-                          child: FittedBox(
-                            fit: _videoFit,
-                            child: SizedBox(
-                              width: _videoSize.width,
-                              height: _videoSize.height,
-                              child: VideoPlayer(_controller!),
+        onRevealControls: () {
+          if (!_showControls) setState(() => _showControls = true);
+        },
+        onKey: (key) {
+          if (key == LogicalKeyboardKey.space) {
+            _togglePlay();
+          } else if (key == LogicalKeyboardKey.arrowRight) {
+            _seekBy(10);
+          } else if (key == LogicalKeyboardKey.arrowLeft) {
+            _seekBy(-10);
+          } else if (key == LogicalKeyboardKey.keyF) {
+            _toggleFullscreen();
+          } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
+            _toggleFullscreen();
+          } else if (key == LogicalKeyboardKey.keyC && _cues.isNotEmpty) {
+            _toggleCaptions();
+          } else {
+            return false;
+          }
+          return true;
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            top: !_fullscreen,
+            bottom: !_fullscreen,
+            left: !_fullscreen,
+            right: !_fullscreen,
+            child: _error
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: c.accent,
+                          size: 48,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Could not play this tape',
+                          style: TextStyle(color: c.creamWhite),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => unawaited(_leave()),
+                          child: const Text('Go back'),
+                        ),
+                      ],
+                    ),
+                  )
+                : !_ready || _controller == null
+                ? const Center(child: CircularProgressIndicator())
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _showControls = !_showControls),
+                    onDoubleTapDown: (details) {
+                      _doubleTapLeft =
+                          details.localPosition.dx <
+                          MediaQuery.sizeOf(context).width / 2;
+                    },
+                    onDoubleTap: () => _seekBy(_doubleTapLeft ? -10 : 10),
+                    onVerticalDragStart: _onVerticalStart,
+                    onVerticalDragUpdate: _onVerticalUpdate,
+                    onVerticalDragEnd: (_) {
+                      if (!_dragBrightness) {
+                        _preferences.saveVideo(volume: _volume);
+                      }
+                    },
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (!_videoSize.isEmpty)
+                          RepaintBoundary(
+                            child: FittedBox(
+                              fit: _videoFit,
+                              clipBehavior: Clip.hardEdge,
+                              child: SizedBox(
+                                width: _videoSize.width,
+                                height: _videoSize.height,
+                                child: VideoPlayer(_controller!),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      if (_showControls) _buildControls(context, c),
-                      if (_captionsOn)
-                        ValueListenableBuilder(
-                          valueListenable: _caption,
-                          builder: (_, text, _) => text == null
-                              ? const SizedBox.shrink()
-                              : _buildCaption(text),
-                        ),
-                      if (_gestureLabel != null)
-                        _buildGestureOverlay(_gestureLabel!),
-                    ],
+                        if (_showControls) _buildControls(context, c),
+                        if (_captionsOn)
+                          ValueListenableBuilder(
+                            valueListenable: _caption,
+                            builder: (_, text, _) => text == null
+                                ? const SizedBox.shrink()
+                                : _buildCaption(text),
+                          ),
+                        if (_gestureLabel != null)
+                          _buildGestureOverlay(_gestureLabel!),
+                      ],
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
-    ),
     );
   }
 
@@ -460,24 +468,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     final ctrl = _controller!;
     return Container(
       color: Colors.black45,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          // Top bar
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Back',
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                  ),
-                  onPressed: () => unawaited(_leave()),
-                ),
-                Expanded(
-                  child: Text(
+      child: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            // Top bar
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: LayoutBuilder(
+                builder: (_, constraints) {
+                  final back = IconButton(
+                    tooltip: 'Back',
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.white,
+                    ),
+                    onPressed: () => unawaited(_leave()),
+                  );
+                  final title = Text(
                     widget.item.title,
                     style: const TextStyle(
                       color: Colors.white,
@@ -485,84 +493,125 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (_cues.isNotEmpty)
-                  IconButton(
-                    tooltip: _captionsOn ? 'Hide subtitles' : 'Show subtitles',
+                  );
+                  final actions = [
+                    if (_cues.isNotEmpty)
+                      IconButton(
+                        tooltip: _captionsOn
+                            ? 'Hide subtitles'
+                            : 'Show subtitles',
+                        icon: Icon(
+                          _captionsOn
+                              ? Icons.closed_caption_rounded
+                              : Icons.closed_caption_off_rounded,
+                          color: Colors.white,
+                        ),
+                        onPressed: _toggleCaptions,
+                      ),
+                    // Speed
+                    PopupMenuButton<double>(
+                      tooltip: 'Playback speed',
+                      icon: const Icon(
+                        Icons.speed_rounded,
+                        color: Colors.white,
+                      ),
+                      onSelected: _setSpeed,
+                      itemBuilder: (_) => [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+                          .map(
+                            (s) =>
+                                PopupMenuItem(value: s, child: Text('${s}x')),
+                          )
+                          .toList(),
+                    ),
+                    PopupMenuButton<BoxFit>(
+                      tooltip: 'Aspect ratio',
+                      icon: const Icon(
+                        Icons.aspect_ratio_rounded,
+                        color: Colors.white,
+                      ),
+                      onSelected: (v) {
+                        _preferences.saveVideo(fit: v.name);
+                        setState(() => _videoFit = v);
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: BoxFit.contain,
+                          child: Text('Fit'),
+                        ),
+                        PopupMenuItem(value: BoxFit.cover, child: Text('Fill')),
+                        PopupMenuItem(
+                          value: BoxFit.fill,
+                          child: Text('Stretch'),
+                        ),
+                      ],
+                    ),
+                    IconButton(
+                      tooltip: 'Play as audio',
+                      icon: const Icon(
+                        Icons.headphones_rounded,
+                        color: Colors.white,
+                      ),
+                      onPressed: _playAsAudio,
+                    ),
+                    if (NativeVideo.supportsPip)
+                      IconButton(
+                        tooltip: 'Picture in picture',
+                        icon: const Icon(
+                          Icons.picture_in_picture_alt_rounded,
+                          color: Colors.white,
+                        ),
+                        onPressed: _enterPip,
+                      ),
+                  ];
+                  final fullscreen = IconButton(
+                    tooltip: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
                     icon: Icon(
-                      _captionsOn
-                          ? Icons.closed_caption_rounded
-                          : Icons.closed_caption_off_rounded,
+                      _fullscreen
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
                       color: Colors.white,
                     ),
-                    onPressed: _toggleCaptions,
-                  ),
-                // Speed
-                PopupMenuButton<double>(
-                  tooltip: 'Playback speed',
-                  icon: const Icon(Icons.speed_rounded, color: Colors.white),
-                  onSelected: _setSpeed,
-                  itemBuilder: (_) => [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-                      .map((s) => PopupMenuItem(value: s, child: Text('${s}x')))
-                      .toList(),
-                ),
-                PopupMenuButton<BoxFit>(
-                  tooltip: 'Aspect ratio',
-                  icon: const Icon(
-                    Icons.aspect_ratio_rounded,
-                    color: Colors.white,
-                  ),
-                  onSelected: (v) {
-                    _preferences.saveVideo(fit: v.name);
-                    setState(() => _videoFit = v);
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: BoxFit.contain, child: Text('Fit')),
-                    PopupMenuItem(value: BoxFit.cover, child: Text('Fill')),
-                    PopupMenuItem(value: BoxFit.fill, child: Text('Stretch')),
-                  ],
-                ),
-                IconButton(
-                  tooltip: 'Play as audio',
-                  icon: const Icon(
-                    Icons.headphones_rounded,
-                    color: Colors.white,
-                  ),
-                  onPressed: _playAsAudio,
-                ),
-                if (NativeVideo.supportsPip)
-                  IconButton(
-                    tooltip: 'Picture in picture',
-                    icon: const Icon(
-                      Icons.picture_in_picture_alt_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: _enterPip,
-                  ),
-                IconButton(
-                  tooltip: _fullscreen ? 'Exit fullscreen' : 'Fullscreen',
-                  icon: Icon(
-                    _fullscreen
-                        ? Icons.fullscreen_exit_rounded
-                        : Icons.fullscreen_rounded,
-                    color: Colors.white,
-                  ),
-                  onPressed: _toggleFullscreen,
-                ),
-              ],
+                    onPressed: _toggleFullscreen,
+                  );
+                  if (constraints.maxWidth < 400) {
+                    return Column(
+                      children: [
+                        Row(
+                          children: [
+                            back,
+                            Expanded(child: title),
+                            fullscreen,
+                          ],
+                        ),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          children: actions,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      back,
+                      Expanded(child: title),
+                      ...actions,
+                      fullscreen,
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          const Spacer(),
-          ValueListenableBuilder(
-            valueListenable: ctrl,
-            builder: (_, value, _) => ValueListenableBuilder(
-              valueListenable: _seekPreview,
-              builder: (_, preview, _) =>
-                  _buildTransport(c, ctrl, value, preview),
+            const Spacer(),
+            ValueListenableBuilder(
+              valueListenable: ctrl,
+              builder: (_, value, _) => ValueListenableBuilder(
+                valueListenable: _seekPreview,
+                builder: (_, preview, _) =>
+                    _buildTransport(c, ctrl, value, preview),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
