@@ -17,6 +17,8 @@ import '../../core/util/app_version.dart';
 import '../../core/util/formatters.dart';
 import '../downloads/download_queue.dart';
 import '../library/library_provider.dart';
+import '../library/media_deletion.dart';
+import '../library/vault_unlock_dialog.dart';
 import '../playlists/playlist_provider.dart';
 import '../lock/lock_provider.dart';
 import '../../core/theme/theme_settings.dart';
@@ -331,6 +333,29 @@ class SettingsScreen extends ConsumerWidget {
                             ? '${usage.fileCount} files · ${usage.missingCount} missing'
                             : '${usage.fileCount} files in your library',
                       ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.delete_outline_rounded, color: c.inkMuted),
+                title: const Text('Removed files'),
+                subtitle: const Text(
+                  'Review files removed from the library but still on this device.',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  // Older ignored paths do not say which files were private.
+                  if (AppLock.instance.isEnabledSync() &&
+                      !ref.read(libraryProvider).vaultUnlocked &&
+                      !await showVaultUnlockDialog(context, ref)) {
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  Navigator.of(context, rootNavigator: true).push(
+                    MaterialPageRoute(
+                      builder: (_) => const RemovedFilesScreen(),
+                    ),
+                  );
+                },
               ),
               const Divider(height: 1),
               ListTile(

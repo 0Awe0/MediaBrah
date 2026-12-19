@@ -25,7 +25,9 @@ class InspectedLink {
 
   /// Playlist-only links always download as a collection. A video that happens
   /// to carry a `list=` parameter starts as a single tape and can opt in.
-  bool get startsAsPlaylist => link.isPlaylist && link.videoId == null;
+  bool get startsAsPlaylist =>
+      (link.isPlaylist && link.videoId == null) ||
+      (!link.isYouTube && metadata.isPlaylist);
 
   int get playlistLength =>
       metadata.entries.isNotEmpty ? metadata.entries.length : 0;

@@ -19,6 +19,8 @@ import 'package:mediabrah/core/storage/library_repository.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
 import 'package:mediabrah/features/player/music_player_screen.dart';
 import 'package:mediabrah/features/player/now_playing_bar.dart';
+import 'package:mediabrah/features/player/play_random_button.dart';
+import 'package:mediabrah/features/playlists/save_queue_dialog.dart';
 
 class _NativePlayer extends Fake implements AudioPlayer {
   final _sequenceEvents = StreamController<SequenceState>.broadcast(sync: true);
@@ -277,6 +279,41 @@ void main() {
         createdAt: DateTime(2026),
       ),
   ];
+
+  testWidgets(
+    'Play random starts unlocked music and offers the exact queue for saving',
+    (tester) async {
+      final player = _NativePlayer();
+      addTearDown(player.dispose);
+      final handler = MediaBrahAudioHandler(player: player);
+      final repo = _MemoryRepo([
+        ...tapes.take(2),
+        tapes.last.copyWith(isPrivate: true),
+      ]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audioHandlerProvider.overrideWithValue(handler),
+            libraryRepositoryProvider.overrideWithValue(repo),
+            libraryProvider.overrideWith(_LibraryWithoutScan.new),
+          ],
+          child: const MaterialApp(home: Scaffold(body: PlayRandomButton())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Play random · 2'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      expect(handler.playbackOrder, unorderedEquals(['One', 'Two']));
+      expect(player.currentIndex, 0);
+      await tester.tap(find.text('Save playlist'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SaveQueueDialog>(find.byType(SaveQueueDialog)).ids,
+        handler.playbackOrder,
+      );
+    },
+  );
 
   testWidgets('music player displays a downloaded language-suffixed SRT', (
     tester,
@@ -573,7 +610,7 @@ void main() {
       expect(find.text('First line'), findsOneWidget);
       final sungLine = tester.widget<Text>(find.text('Second line'));
       expect(sungLine.style?.fontWeight, FontWeight.bold);
-      Navigator.of(tester.element(find.text('Second line'))).pop();
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       tester.view.physicalSize = const Size(320, 560);

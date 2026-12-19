@@ -180,7 +180,8 @@ class YtDlpEngine implements DownloadEngine {
         throw const YouTubeRateLimitException();
       }
       throw EngineException(
-        'Could not read that link. Is it public and still online?',
+        (!youtube ? _websiteError(stderr) : null) ??
+            'Could not read that link. Is it public and still online?',
         details: _tail(result.stderr),
       );
     }
@@ -400,6 +401,32 @@ class YtDlpOutputParser {
   }
 }
 
+String? _websiteError(String stderr) {
+  final text = stderr.toLowerCase();
+  if (text.contains('drm protected') || text.contains('drm-protected')) {
+    return 'This video is DRM-protected and cannot be downloaded.';
+  }
+  if (text.contains('no video found') ||
+      text.contains('no video could be found') ||
+      text.contains('unsupported url') ||
+      text.contains('no video formats')) {
+    return 'No public video found. Try a link to the specific post or video.';
+  }
+  if (text.contains('login required') ||
+      text.contains('log in') ||
+      text.contains('sign in') ||
+      text.contains('requires authentication') ||
+      text.contains('logged-in') ||
+      text.contains('private video')) {
+    return 'This video requires sign-in or is private. Try a public video.';
+  }
+  if (text.contains('http error 403') ||
+      text.contains('not available in your country')) {
+    return 'The site blocked access to this video.';
+  }
+  return null;
+}
+
 class _YtDlpSession implements DownloadSession {
   _YtDlpSession(this._process, {required bool youtube, this._stopProcess}) {
     final parser = YtDlpOutputParser();
@@ -444,7 +471,9 @@ class _YtDlpSession implements DownloadSession {
     return DownloadResult(
       exitCode: exitCode,
       filePath: parser.filePath,
-      error: parser.errorText,
+      error:
+          (!youtube ? _websiteError(parser.errorText ?? '') : null) ??
+          parser.errorText,
       stopped: _stopped,
       rateLimited: youtube && parser.rateLimited,
       warning: parser.warning,

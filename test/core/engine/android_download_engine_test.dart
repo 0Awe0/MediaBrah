@@ -8,15 +8,20 @@ import 'package:mediabrah/core/engine/download_extras.dart';
 import 'package:mediabrah/core/engine/download_job.dart';
 import 'package:mediabrah/core/engine/download_paths.dart';
 import 'package:mediabrah/core/engine/media_metadata.dart';
+import 'package:mediabrah/core/links/media_link.dart';
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
-class _BundledYouTube extends UnavailableEngine {
-  _BundledYouTube() : super('not implemented');
+class _BundledEngine extends UnavailableEngine {
+  _BundledEngine() : super('not implemented');
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async =>
-      MediaMetadata(id: 'test', title: playlist ? 'Playlist' : 'Video');
+      MediaMetadata(
+        id: 'test',
+        title: playlist ? 'Playlist' : 'Video',
+        webpageUrl: url,
+      );
 
   DownloadJob? requestedJob;
 
@@ -107,10 +112,8 @@ void main() {
   test(
     'Android uses the bundled engine for YouTube inspection and recording',
     () async {
-      final bundled = _BundledYouTube();
-      final engine = AndroidDownloadEngine(
-        prepareYouTubeEngine: () async => bundled,
-      );
+      final bundled = _BundledEngine();
+      final engine = AndroidDownloadEngine(prepareYtDlp: () async => bundled);
       final directory = await Directory.systemTemp.createTemp('yt-dlp-route-');
       addTearDown(() => directory.delete(recursive: true));
       final metadata = await engine.fetchMetadata(youtubeUrl, playlist: true);
@@ -139,6 +142,44 @@ void main() {
           'mp4',
           '--write-subs',
         ]),
+      );
+    },
+  );
+
+  test(
+    'shared social posts, embedded pages and manifests reach yt-dlp intact',
+    () async {
+      final bundled = _BundledEngine();
+      final engine = AndroidDownloadEngine(prepareYtDlp: () async => bundled);
+      final directory = await Directory.systemTemp.createTemp('web-route-');
+      addTearDown(() => directory.delete(recursive: true));
+      for (final url in [
+        'https://x.com/user/status/123?s=20',
+        'https://twitter.com/user/status/123/video/1',
+        'https://www.facebook.com/watch/?v=456',
+        'https://www.facebook.com/reel/456/',
+        'https://fb.watch/abc/',
+        'https://example.org/article',
+        'https://example.org/live.m3u8?token=abc',
+      ]) {
+        final link = MediaLinkParser.parse('Shared post: $url');
+        expect(
+          (await engine.fetchMetadata(link.uri)).webpageUrl.toString(),
+          url,
+        );
+        await engine.startDownload(
+          DownloadJob(
+            url: link.uri,
+            formatSelector: 'bv*+ba/b',
+            outputTemplate: DownloadPaths.outputTemplate(directory.path),
+          ),
+        );
+        expect(bundled.requestedJob!.url.toString(), url);
+        expect(bundled.requestedJob!.extraArguments, contains('--remux-video'));
+      }
+      await expectLater(
+        engine.fetchMetadata(Uri.parse('file:///video.mp4')),
+        throwsA(isA<EngineException>()),
       );
     },
   );
@@ -271,7 +312,10 @@ void main() {
         await server.close(force: true);
       });
 
-      final metadata = await AndroidDownloadEngine()
+      final engine = AndroidDownloadEngine(
+        prepareYtDlp: () => fail('Direct files should skip yt-dlp'),
+      );
+      final metadata = await engine
           .fetchMetadata(
             Uri.parse('http://127.0.0.1:${server.port}/100%25%20tape.mp3'),
           )
@@ -292,7 +336,10 @@ void main() {
       await request.response.close();
     });
 
-    final session = await AndroidDownloadEngine().startDownload(
+    final engine = AndroidDownloadEngine(
+      prepareYtDlp: () => fail('Direct files should skip yt-dlp'),
+    );
+    final session = await engine.startDownload(
       DownloadJob(
         url: Uri.parse('http://127.0.0.1:${server.port}/100%25%20tape.mp3'),
         formatSelector: 'b',

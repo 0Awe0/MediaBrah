@@ -23,6 +23,40 @@ void main() {
     expect(DownloadPreset.videoPresets.every((p) => !p.isAudio), isTrue);
   });
 
+  test('X streams with unspecified codecs still offer video qualities', () {
+    final post = MediaMetadata.fromJson({
+      'formats': [
+        {
+          'ext': 'mp4',
+          'url': 'https://example.org/audio.m3u8',
+          'vcodec': 'none',
+        },
+        {
+          'ext': 'mp4',
+          'url': 'https://example.org/video.m3u8',
+          'vcodec': 'avc1',
+          'acodec': 'none',
+          'width': 720,
+          'height': 900,
+        },
+        {
+          'ext': 'mp4',
+          'url': 'https://example.org/combined.mp4',
+          'width': 480,
+          'height': 600,
+        },
+      ],
+    });
+    expect(post.formats.first.isAudioOnly, isTrue);
+    expect(post.formats[1].hasAudio, isFalse);
+    expect(DownloadPreset.videoPresetsFor([post]), [
+      DownloadPreset.videoBest,
+      DownloadPreset.video720,
+      DownloadPreset.video480,
+      DownloadPreset.videoSmallest,
+    ]);
+  });
+
   test('video choices offer resolutions shared by the selected entries', () {
     MediaMetadata source(List<int> heights, {bool hasAudio = true}) =>
         MediaMetadata(

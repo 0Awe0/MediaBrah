@@ -29,9 +29,7 @@ void main() {
     ProviderContainer makeContainer() => ProviderContainer.test(
       overrides: [
         libraryRepositoryProvider.overrideWithValue(repo),
-        libraryScanDirectoriesProvider.overrideWith(
-          (ref) async => {temp.path},
-        ),
+        libraryScanDirectoriesProvider.overrideWith((ref) async => {temp.path}),
       ],
     );
 
@@ -54,6 +52,71 @@ void main() {
     await restarted.read(libraryProvider.notifier).scanAndImportDownloads();
     expect(restarted.read(libraryProvider).items, isEmpty);
     expect(await repo.loadAll(), isEmpty);
+    final cleanup = restarted.read(libraryProvider.notifier);
+    final removed = (await cleanup.removedFiles()).firstWhere(
+      (entry) => p.equals(entry.path, media.path),
+    );
+    expect(removed.bytes, 4);
+    await cleanup.deleteFromDevice(removed.path);
+    expect(await media.exists(), isFalse);
+    expect(await cleanup.removedFiles(), isNot(contains(removed)));
+    // A new download can reuse the deleted filename.
+    await media.writeAsBytes([5, 6]);
+    await cleanup.scanAndImportDownloads();
+    expect(restarted.read(libraryProvider).items.single.localPath, media.path);
+  });
+
+  test('device deletion targets one file, preserving other downloads from the same URL', () async {
+    final temp = await Directory.systemTemp.createTemp('mediabrah-delete-');
+    addTearDown(() => temp.delete(recursive: true));
+    final repo = JsonLibraryRepository(
+      file: File(p.join(temp.path, 'library.json')),
+    );
+    final video = File(p.join(temp.path, 'clip.mp4'));
+    final audio = File(p.join(temp.path, 'clip.mp3'));
+    final other = File(p.join(temp.path, 'other.mp3'));
+    for (final file in [video, audio, other]) {
+      await file.writeAsBytes([1, 2, 3]);
+    }
+    await repo.saveAll([
+      for (final file in [video, audio])
+        MediaItem(
+          id: p.basename(file.path),
+          title: 'Clip',
+          kind: file == video ? MediaKind.video : MediaKind.audio,
+          format: file == video ? 'mp4' : 'mp3',
+          sourceUrl: 'https://example.org/clip',
+          localPath: file.path,
+          createdAt: DateTime(2026),
+        ),
+    ]);
+    final container = ProviderContainer.test(
+      overrides: [
+        libraryRepositoryProvider.overrideWithValue(repo),
+        libraryProvider.overrideWith(_LibraryWithoutStartupScan.new),
+      ],
+    );
+    final library = container.read(libraryProvider.notifier);
+    expect(container.read(libraryProvider).items, hasLength(2));
+    await expectLater(
+      library.deleteFromDevice(other.path),
+      throwsA(isA<FileSystemException>()),
+    );
+    await expectLater(
+      library.deleteFromDevice(audio.path, id: 'clip.mp4'),
+      throwsA(isA<FileSystemException>()),
+    );
+    await library.deleteFromDevice(video.path, id: 'clip.mp4');
+    expect(await video.exists(), isFalse);
+    expect(await audio.exists(), isTrue);
+    expect(await other.exists(), isTrue);
+    expect((await repo.loadAll()).single.localPath, audio.path);
+    await audio.delete();
+    await expectLater(
+      library.deleteFromDevice(audio.path, id: 'clip.mp3'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(container.read(libraryProvider).items.single.localPath, audio.path);
   });
 
   test('clearing library data resets providers and saved indexes', () async {

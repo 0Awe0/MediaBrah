@@ -43,6 +43,7 @@ void main() {
     WidgetTester tester,
     _Engine engine, {
     bool selectPlaylist = true,
+    InspectedLink? page,
     Future<MediaMetadata> Function()? loadFullMetadata,
   }) async {
     tester.view.physicalSize = const Size(900, 1800);
@@ -56,21 +57,28 @@ void main() {
     final queue = container.read(downloadQueueProvider.notifier);
     queue.setWifiOnly(true);
     queue.setOnWifi(false);
-    final inspected = InspectedLink(
-      link: MediaLinkParser.parse(
-        'https://youtube.com/watch?v=abcdefghijk&list=PLtest',
-      ),
-      metadata: MediaMetadata.fromJson({
-        'id': 'abcdefghijk',
-        'title': 'First tape',
-        'formats': [
-          {'format_id': '18', 'height': 360, 'vcodec': 'avc1', 'acodec': 'aac'},
-          {'format_id': '137', 'height': 1080, 'vcodec': 'avc1'},
-          {'format_id': '140', 'acodec': 'aac'},
-        ],
-      }),
-      loadFullMetadata: loadFullMetadata,
-    );
+    final inspected =
+        page ??
+        InspectedLink(
+          link: MediaLinkParser.parse(
+            'https://youtube.com/watch?v=abcdefghijk&list=PLtest',
+          ),
+          metadata: MediaMetadata.fromJson({
+            'id': 'abcdefghijk',
+            'title': 'First tape',
+            'formats': [
+              {
+                'format_id': '18',
+                'height': 360,
+                'vcodec': 'avc1',
+                'acodec': 'aac',
+              },
+              {'format_id': '137', 'height': 1080, 'vcodec': 'avc1'},
+              {'format_id': '140', 'acodec': 'aac'},
+            ],
+          }),
+          loadFullMetadata: loadFullMetadata,
+        );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -96,6 +104,46 @@ void main() {
     }
     return container;
   }
+
+  testWidgets('embedded videos queue only the selected original page index', (
+    tester,
+  ) async {
+    final link = MediaLinkParser.parse('https://example.org/article');
+    final page = InspectedLink(
+      link: link,
+      metadata: MediaMetadata.fromJson({
+        'title': 'Page',
+        'entries': [
+          for (final index in [1, 3])
+            {
+              'title': 'Clip $index',
+              'playlist_index': index,
+              'webpage_url': link.uri.toString(),
+              'formats': [
+                {'url': 'https://example.org/$index.mp4', 'ext': 'mp4'},
+              ],
+            },
+        ],
+      }),
+    );
+    final container = await open(
+      tester,
+      _Engine(),
+      selectPlaylist: false,
+      page: page,
+    );
+    await tester.ensureVisible(find.text('Clip 1'));
+    await tester.tap(find.text('Clip 1'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Record 1 tape'));
+    await tester.tap(find.text('Record 1 tape'));
+    await tester.pumpAndSettle();
+    final task = container.read(downloadQueueProvider).tasks.single;
+    expect(task.url, link.uri);
+    expect(task.title, 'Clip 3');
+    expect(task.preset, DownloadPreset.videoBest);
+    expect(task.extraArguments, containsAllInOrder(['--playlist-items', '3']));
+  });
 
   testWidgets('only reported video resolutions are shown and queued', (
     tester,

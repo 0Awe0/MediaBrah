@@ -45,12 +45,17 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
     state = state.copyWith(playlists: items, loading: false);
   }
 
-  Future<Playlist> create(String name, {String? description}) async {
+  Future<Playlist> create(
+    String name, {
+    String? description,
+    Iterable<String> itemIds = const [],
+  }) async {
     final repo = ref.read(playlistRepositoryProvider);
     final playlist = Playlist(
       id: const Uuid().v4(),
       name: name,
       description: description,
+      itemIds: List.unmodifiable(itemIds.toSet()),
       createdAt: DateTime.now(),
     );
     try {

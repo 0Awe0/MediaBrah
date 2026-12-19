@@ -14,8 +14,10 @@ import '../../core/services/sound_service.dart';
 import '../downloads/download_flow.dart';
 import '../player/video_player_screen.dart';
 import '../playlists/playlist_provider.dart';
+import '../playlists/playlists_screen.dart';
 import '../player/embedded_deck_player.dart';
 import '../player/music_player_screen.dart';
+import '../player/play_random_button.dart';
 import '../../core/theme/cassette_theme.dart';
 import '../../core/theme/cassette_tokens.dart';
 import '../../core/theme/cassette_typography.dart';
@@ -25,6 +27,7 @@ import '../../widgets/cassette_deck.dart';
 import '../../widgets/media_thumbnail.dart';
 import '../../widgets/page_layout.dart';
 import 'library_provider.dart';
+import 'media_deletion.dart';
 import 'vault_unlock_dialog.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -229,7 +232,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           accent: c.accent,
         );
       case 2:
-        return SliverToBoxAdapter(child: _PlaylistsTabPlaceholder());
+        return const PlaylistShelf();
       case 3:
         return _DownloadsTab(state: state, notifier: notifier);
       case 4:
@@ -310,6 +313,11 @@ class _MediaTab extends StatelessWidget {
           formats: formats,
           accent: accent,
         ),
+        if (state.selectedTab == 1)
+          SizedBox(
+            width: double.infinity,
+            child: PlayRandomButton(items: items),
+          ),
         const SizedBox(height: CassetteSpace.md),
       ],
     );
@@ -1013,8 +1021,16 @@ class _MediaMenu extends ConsumerWidget {
           const PopupMenuItem(value: 'redownload', child: Text('Re-download')),
         const PopupMenuItem(
           value: 'forget',
-          child: Text('Remove from library'),
+          child: Text('Remove from library only'),
         ),
+        if (item.localPath.isNotEmpty)
+          PopupMenuItem(
+            value: 'delete',
+            child: Text(
+              'Delete from device',
+              style: TextStyle(color: c.danger),
+            ),
+          ),
       ],
     );
 
@@ -1045,7 +1061,19 @@ class _MediaMenu extends ConsumerWidget {
           await inspectAndDownload(context, ref, url);
         }
       case 'forget':
+        final messenger = ScaffoldMessenger.of(context);
         await notifier.remove(item.id);
+        if (messenger.mounted && item.localPath.isNotEmpty) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'File kept on device. Review it in Settings → Removed files.',
+              ),
+            ),
+          );
+        }
+      case 'delete':
+        await confirmMediaDeletion(context, ref, item.localPath, id: item.id);
     }
   }
 
@@ -1141,17 +1169,6 @@ Future<void> _addToPlaylist(
   messenger.showSnackBar(
     const SnackBar(content: Text('Added to your mixtape.')),
   );
-}
-
-class _PlaylistsTabPlaceholder extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return const EmptyStateCard(
-      icon: Icons.queue_music_rounded,
-      title: 'Mixtape shelf',
-      message: 'Open the Playlists tab to manage your mixtapes.',
-    );
-  }
 }
 
 class _DownloadsTab extends StatelessWidget {

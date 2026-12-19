@@ -34,7 +34,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _error = false;
   double _speed = 1.0;
   bool _showControls = true;
-  BoxFit _videoFit = BoxFit.contain;
+  BoxFit? _videoFit;
   bool _fullscreen = false;
   double _volume = 1;
   double _brightness = 1;
@@ -59,7 +59,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _preferences = PlayerPreferences();
     _speed = _preferences.speed;
     _volume = _preferences.volume;
-    _videoFit = BoxFit.values.byName(_preferences.fit);
+    if (_preferences.savedFit case final fit?) {
+      _videoFit = BoxFit.values.byName(fit);
+    }
     _init();
   }
 
@@ -266,7 +268,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Future<void> _setWindowFullscreen(bool enabled) async {
     if (Platform.isAndroid) {
-      await NativeVideo.setFullscreen(enabled);
+      await NativeVideo.setFullscreen(
+        enabled,
+        landscape: _videoSize.width >= _videoSize.height,
+      );
       return;
     }
     if (Platform.isWindows) {
@@ -291,6 +296,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.cassette;
+    // Fill wide phone screens once rotation has finished. An explicit Fit,
+    // Fill or Stretch choice always wins, including on the next playback.
+    final fillLandscape =
+        Platform.isAndroid &&
+        _fullscreen &&
+        _videoSize.width > _videoSize.height &&
+        MediaQuery.orientationOf(context) == Orientation.landscape;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -377,7 +389,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         if (!_videoSize.isEmpty)
                           RepaintBoundary(
                             child: FittedBox(
-                              fit: _videoFit,
+                              fit:
+                                  _videoFit ??
+                                  (fillLandscape
+                                      ? BoxFit.cover
+                                      : BoxFit.contain),
                               clipBehavior: Clip.hardEdge,
                               child: SizedBox(
                                 width: _videoSize.width,

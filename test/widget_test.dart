@@ -2,12 +2,74 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediabrah/app.dart';
+import 'package:mediabrah/core/models/playlist.dart';
+import 'package:mediabrah/core/storage/playlist_repository.dart';
 import 'package:mediabrah/core/theme/cassette_tokens.dart';
 import 'package:mediabrah/core/theme/theme_settings.dart';
 import 'package:mediabrah/features/library/library_provider.dart';
+import 'package:mediabrah/features/playlists/playlist_detail_screen.dart';
+import 'package:mediabrah/features/playlists/playlist_provider.dart';
+import 'package:mediabrah/features/playlists/save_queue_dialog.dart';
 import 'package:mediabrah/widgets/navigation/cassette_navigation.dart';
 
+class _MemoryPlaylistRepository extends Fake implements PlaylistRepository {
+  final _playlists = {
+    'saved': Playlist(
+      id: 'saved',
+      name: 'Saved mixtape',
+      createdAt: DateTime(2026),
+    ),
+  };
+
+  @override
+  List<Playlist> loadAllSync() => _playlists.values.toList();
+
+  @override
+  Future<List<Playlist>> loadAll() async => loadAllSync();
+
+  @override
+  Future<void> upsert(Playlist playlist) async {
+    _playlists[playlist.id] = playlist;
+  }
+}
+
 void main() {
+  testWidgets('a mix is saved only on confirmation and keeps playback order', (
+    tester,
+  ) async {
+    final repo = _MemoryPlaylistRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [playlistRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<String>(
+                  context: context,
+                  builder: (_) => const SaveQueueDialog(ids: ['c', 'a', 'b']),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(repo.loadAllSync(), hasLength(1));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Evening mix');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(repo.loadAllSync().last.name, 'Evening mix');
+    expect(repo.loadAllSync().last.itemIds, ['c', 'a', 'b']);
+  });
+
   testWidgets(
     'Reduce motion applies immediately, persists, and honors the OS',
     (tester) async {
@@ -73,10 +135,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('LARGE'));
     await tester.pumpAndSettle();
-    expect(
-      Theme.of(nav).textTheme.bodyMedium!.fontSize,
-      greaterThan(baseSize),
-    );
+    expect(Theme.of(nav).textTheme.bodyMedium!.fontSize, greaterThan(baseSize));
 
     await tester.ensureVisible(find.text('COMPACT'));
     await tester.pumpAndSettle();
@@ -135,6 +194,53 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('YOUR SHELF OF TAPES'), findsOneWidget);
+  });
+
+  testWidgets('Library shows saved playlists and opens a newly created one', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playlistRepositoryProvider.overrideWithValue(
+            _MemoryPlaylistRepository(),
+          ),
+        ],
+        child: const MediaBrahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.video_library_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'PLAYLISTS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved mixtape'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.queue_music_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Create playlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'New mixtape from Playlists',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.video_library_outlined));
+    await tester.pumpAndSettle();
+    final newPlaylist = find.text('New mixtape from Playlists');
+    expect(newPlaylist, findsOneWidget);
+    await tester.tap(newPlaylist);
+    await tester.pumpAndSettle();
+    final details = tester.widget<PlaylistDetailScreen>(
+      find.byType(PlaylistDetailScreen),
+    );
+    expect(details.playlist.name, 'New mixtape from Playlists');
   });
 
   testWidgets('backgrounding the app locks the private vault', (tester) async {

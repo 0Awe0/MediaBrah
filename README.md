@@ -9,8 +9,9 @@
 MediaBrah is a local-first media grabber, converter and library for **Android** and
 **Windows**, built from a single Flutter codebase.
 
-Paste a link, pick a format, and MediaBrah records it like a tape. Windows uses
-yt-dlp and FFmpeg; Android supports YouTube and direct media links. Downloads go
+Paste a link, pick a format, and MediaBrah records it like a tape. Android and
+Windows use yt-dlp and FFmpeg for public videos on YouTube, X/Twitter, Facebook
+and other supported sites. You can also paste direct media links. Downloads go
 into a built-in library of videos, music and mixtape-style playlists.
 
 ![MediaBrah on Windows, showing the Home screen with sample downloads and quality presets](docs/screenshots/mediabrah-windows.png)

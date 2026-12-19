@@ -1,5 +1,12 @@
 # Known limitations and follow-up work
 
+## Public video pages
+
+Paste or share the individual post, reel or video URL. MediaBrah can also
+detect embedded players on some web pages. Support depends on what yt-dlp can
+read without signing in. Private posts, DRM-protected streams, regional
+restrictions and some JavaScript-only players can prevent downloads.
+
 ## YouTube sign-in and bot checks
 
 YouTube sometimes asks for a sign-in check ("confirm you're not a bot") before
@@ -25,8 +32,8 @@ Private, unavailable, or restricted videos may still fail.
 
 ## Android video resolution and container
 
-Both platforms use yt-dlp and FFmpeg for YouTube resolution presets. Android
-merges or remuxes YouTube video to MP4. Its direct file downloader and local
+Both platforms use yt-dlp and FFmpeg for website resolution presets. Android
+merges or remuxes website video to MP4. Its direct file downloader and local
 audio converter still use FFmpeg Kit.
 
 Windows can download and convert videos, but the built-in player has no

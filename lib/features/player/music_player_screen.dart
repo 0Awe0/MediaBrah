@@ -9,10 +9,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio/audio_handler.dart';
 import '../../core/audio/audio_provider.dart';
-import '../../core/lyrics/lrc_parser.dart';
-import '../../core/lyrics/track_lyrics.dart';
-import '../../core/subtitles/subtitle_parser.dart';
-import '../../core/subtitles/subtitle_sidecars.dart';
+import '../playlists/save_queue_dialog.dart';
+import 'lyrics_view.dart';
 import '../../core/player/deck_playback.dart';
 import '../../core/player/playback_order.dart';
 import '../../core/player/sleep_timer.dart';
@@ -34,6 +32,7 @@ class MusicPlayerScreen extends ConsumerStatefulWidget {
     required this.item,
     this.queue,
     this.startAt,
+    this.randomMix = false,
   }) : _attachToSession = false;
 
   /// Opens the existing playback session, including when it is paused.
@@ -42,9 +41,11 @@ class MusicPlayerScreen extends ConsumerStatefulWidget {
     required this.item,
     this.queue,
   }) : startAt = null,
+       randomMix = false,
        _attachToSession = true;
 
   final MediaItem item;
+  final bool randomMix;
 
   /// Optional play queue; [item] must be one of its entries.
   final List<MediaItem>? queue;
@@ -72,6 +73,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   bool _error = false;
   String? _errorMessage;
   bool _shuffle = false;
+  bool _lyricsOpen = false;
   LoopMode _repeat = LoopMode.off;
   bool _miniPlayer = false;
   bool _miniPlayerBusy = false;
@@ -109,8 +111,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
   void initState() {
     super.initState();
     _preferences = PlayerPreferences();
-    _shuffle = _preferences.shuffle;
+    // A random mix is already shuffled. Keep its queue editable and stable.
+    _shuffle = !widget.randomMix && _preferences.shuffle;
     _repeat = LoopMode.values.byName(_preferences.repeat);
+    if (widget.randomMix && _repeat == LoopMode.one) _repeat = LoopMode.off;
     _speed = _preferences.musicSpeed;
     if (ref.read(libraryProvider.exists)) {
       _library = ref.read(libraryProvider.notifier);
@@ -132,7 +136,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     _handler = ref.read(audioHandlerProvider);
     if (_handler == null && Platform.isWindows) {
       _deck = ref.read(deckPlaybackProvider);
-      if (widget._attachToSession) _shuffledOrder = _deck?.shuffledOrder;
+      if (widget._attachToSession) {
+        _shuffledOrder = _deck?.shuffledOrder;
+        _shuffle = _shuffledOrder != null;
+      }
     }
     if (_handler != null) {
       _player = _handler.player;
@@ -657,169 +664,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     }
   }
 
-  void _showLyrics() {
-    final item = _item;
-    var lyrics = TrackLyrics.read(item).then(
-      (text) async =>
-          (text: text, captions: await SubtitleSidecars.read(item.localPath)),
-    );
-    var searched = false;
-    var showCaptions = false;
-    showModalBottomSheet<void>(
+  Future<void> _savePlaylist() async {
+    final ids = _handler?.playbackOrder ?? _desktopOrder;
+    if (ids.isEmpty) return;
+    final name = await showDialog<String>(
       context: context,
-      isScrollControlled: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, refresh) => FutureBuilder(
-          future: lyrics,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const SafeArea(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    heightFactor: 1,
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-              );
-            }
-            final content = snapshot.data;
-            if (content != null &&
-                (content.text != null || content.captions.isNotEmpty)) {
-              final hasBoth =
-                  content.text != null && content.captions.isNotEmpty;
-              final usingCaptions = content.text == null || showCaptions;
-              return _lyricsView(
-                content.text ?? '',
-                item.id,
-                usingCaptions ? content.captions : const [],
-                changeSource: hasBoth
-                    ? TextButton(
-                        onPressed: () =>
-                            refresh(() => showCaptions = !showCaptions),
-                        child: Text(
-                          usingCaptions
-                              ? 'Show song lyrics'
-                              : 'Show source subtitles',
-                        ),
-                      )
-                    : null,
-              );
-            }
-            final canSearch = TrackLyrics.lookupUri(item) != null;
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(switch ((snapshot.hasError, searched, canSearch)) {
-                      (true, _, _) => 'Could not reach LRCLIB. Try again.',
-                      (_, true, _) =>
-                        'LRCLIB has no matching lyrics for this track.',
-                      (_, _, false) => 'No lyrics or source subtitles saved. Add a matching .lrc or .srt file beside the audio.',
-                      _ =>
-                        'No lyrics or source subtitles saved for this track.',
-                    }),
-                    if (canSearch)
-                      TextButton(
-                        onPressed: () => refresh(() {
-                          searched = true;
-                          lyrics = _findLyrics(item).then(
-                            (text) =>
-                                (text: text, captions: const <SubtitleCue>[]),
-                          );
-                        }),
-                        child: const Text('Find on LRCLIB'),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+      builder: (_) => SaveQueueDialog(ids: ids),
     );
-  }
-
-  Future<String?> _findLyrics(MediaItem item) async {
-    final text = await TrackLyrics.find(item);
-    if (text != null) {
-      try {
-        await TrackLyrics.save(item, text);
-      } on FileSystemException {
-        // Lyrics can still be displayed for a read-only media folder.
-      }
+    if (mounted && name != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Saved “$name” to Playlists')));
     }
-    return text;
-  }
-
-  Widget _lyricsView(
-    String text,
-    String itemId,
-    List<SubtitleCue> captions, {
-    Widget? changeSource,
-  }) {
-    final lines = captions.isNotEmpty
-        ? [
-            for (final cue in captions)
-              (text: cue.text, start: cue.start, end: cue.end),
-          ]
-        : [
-            for (final line in LrcParser.parse(text))
-              (text: line.text, start: line.time, end: null),
-          ];
-    final header = [
-      if (captions.isNotEmpty) const ListTile(title: Text('Source subtitles')),
-      ?changeSource,
-    ];
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.6,
-      builder: (context, controller) {
-        if (lines.isEmpty) {
-          return ListView(
-            controller: controller,
-            padding: const EdgeInsets.all(24),
-            children: [...header, SelectableText(text)],
-          );
-        }
-        final c = context.cassette;
-        return StreamBuilder<Duration>(
-          stream: _timeline,
-          initialData: _player.position,
-          builder: (context, snapshot) {
-            final current = _item.id == itemId
-                ? lines.lastIndexWhere(
-                    (line) =>
-                        line.start <= snapshot.requireData &&
-                        (line.end == null || line.end! >= snapshot.requireData),
-                  )
-                : -1;
-            return ListView.builder(
-              controller: controller,
-              itemCount: lines.length + header.length,
-              itemBuilder: (context, i) {
-                if (i < header.length) return header[i];
-                final index = i - header.length;
-                return ListTile(
-                  title: Text(
-                    lines[index].text,
-                    style: index == current
-                        ? TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: c.accent,
-                          )
-                        : null,
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
   }
 
   void _showSleepTimer() {
@@ -1267,7 +1122,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
     );
   }
 
-  Widget _playbackControls(BuildContext context) {
+  Widget _playbackControls(BuildContext context, {bool compact = false}) {
     final c = context.cassette;
     final sleepActive = ref.watch(sleepTimerProvider).isActive;
     return Column(
@@ -1309,59 +1164,63 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
             ),
           ],
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: 'Sleep timer',
-              icon: Icon(
-                Icons.bedtime_outlined,
-                color: sleepActive ? c.accent : c.inkMuted,
+        if (!compact)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Sleep timer',
+                icon: Icon(
+                  Icons.bedtime_outlined,
+                  color: sleepActive ? c.accent : c.inkMuted,
+                ),
+                onPressed: _showSleepTimer,
               ),
-              onPressed: _showSleepTimer,
-            ),
-            IconButton(
-              tooltip: _shuffle ? 'Disable shuffle' : 'Enable shuffle',
-              icon: Icon(
-                Icons.shuffle_rounded,
-                color: _shuffle ? c.accent : c.inkMuted,
+              IconButton(
+                tooltip: _shuffle ? 'Disable shuffle' : 'Enable shuffle',
+                icon: Icon(
+                  Icons.shuffle_rounded,
+                  color: _shuffle ? c.accent : c.inkMuted,
+                ),
+                onPressed: _queue.length > 1 ? _toggleShuffle : null,
               ),
-              onPressed: _queue.length > 1 ? _toggleShuffle : null,
-            ),
-            IconButton(
-              tooltip: 'Repeat: ${_repeat.musicLabel}',
-              icon: Icon(switch (_repeat) {
-                LoopMode.off => Icons.repeat_rounded,
-                LoopMode.all => Icons.repeat_on_rounded,
-                LoopMode.one => Icons.repeat_one_rounded,
-              }, color: _repeat == LoopMode.off ? c.inkMuted : c.accent),
-              onPressed: _cycleRepeat,
-            ),
-            PopupMenuButton<double>(
-              tooltip: 'Playback speed',
-              initialValue: _speed,
-              onSelected: _setSpeed,
-              itemBuilder: (_) => [
-                for (final speed in PlayerPreferences.speeds)
-                  PopupMenuItem<double>(value: speed, child: Text('${speed}x')),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.speed_rounded,
-                      color: _speed == 1 ? c.inkMuted : c.accent,
+              IconButton(
+                tooltip: 'Repeat: ${_repeat.musicLabel}',
+                icon: Icon(switch (_repeat) {
+                  LoopMode.off => Icons.repeat_rounded,
+                  LoopMode.all => Icons.repeat_on_rounded,
+                  LoopMode.one => Icons.repeat_one_rounded,
+                }, color: _repeat == LoopMode.off ? c.inkMuted : c.accent),
+                onPressed: _cycleRepeat,
+              ),
+              PopupMenuButton<double>(
+                tooltip: 'Playback speed',
+                initialValue: _speed,
+                onSelected: _setSpeed,
+                itemBuilder: (_) => [
+                  for (final speed in PlayerPreferences.speeds)
+                    PopupMenuItem<double>(
+                      value: speed,
+                      child: Text('${speed}x'),
                     ),
-                    const SizedBox(width: 4),
-                    Text('${_speed}x'),
-                  ],
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.speed_rounded,
+                        color: _speed == 1 ? c.inkMuted : c.accent,
+                      ),
+                      const SizedBox(width: 4),
+                      Text('${_speed}x'),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }
@@ -1378,7 +1237,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
       child: Scaffold(
         backgroundColor: c.background,
         appBar: AppBar(
-          title: const Text('Now playing'),
+          title: Text(_lyricsOpen ? 'Lyrics' : 'Now playing'),
           backgroundColor: Colors.transparent,
           actions: [
             if (Platform.isWindows)
@@ -1398,9 +1257,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                 onPressed: _toggleMiniPlayer,
               ),
             IconButton(
-              tooltip: 'Lyrics',
-              icon: const Icon(Icons.lyrics_outlined),
-              onPressed: _showLyrics,
+              tooltip: _lyricsOpen ? 'Show artwork' : 'Lyrics',
+              icon: Icon(
+                _lyricsOpen ? Icons.album_outlined : Icons.lyrics_outlined,
+              ),
+              onPressed: () => setState(() => _lyricsOpen = !_lyricsOpen),
             ),
             if (_ready && _item.isMp3)
               IconButton(
@@ -1462,6 +1323,29 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
               )
             : !_ready
             ? const Center(child: CircularProgressIndicator())
+            : _lyricsOpen
+            ? PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (popped, _) {
+                  if (!popped) setState(() => _lyricsOpen = false);
+                },
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LyricsView(
+                          key: ValueKey(_item.id),
+                          item: _item,
+                          timeline: _timeline,
+                          position: () => _player.position,
+                          onSeek: _player.seek,
+                        ),
+                      ),
+                      _playbackControls(context, compact: true),
+                    ],
+                  ),
+                ),
+              )
             : LayoutBuilder(
                 builder: (context, viewport) => SingleChildScrollView(
                   child: ConstrainedBox(
@@ -1472,8 +1356,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(
-                            width: 240,
-                            height: 240,
+                            width: (viewport.maxHeight - 390).clamp(
+                              120.0,
+                              240.0,
+                            ),
+                            height: (viewport.maxHeight - 390).clamp(
+                              120.0,
+                              240.0,
+                            ),
                             decoration: BoxDecoration(
                               color: c.surface,
                               borderRadius: BorderRadius.circular(16),
@@ -1520,7 +1410,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> {
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          const SizedBox(height: 24),
+                          if (_queue.length > 1 || widget.randomMix)
+                            TextButton.icon(
+                              onPressed: _savePlaylist,
+                              icon: const Icon(Icons.playlist_add_rounded),
+                              label: const Text('Save playlist'),
+                            )
+                          else
+                            const SizedBox(height: 24),
                           StreamBuilder<Duration>(
                             stream: _timeline,
                             initialData: _player.position,

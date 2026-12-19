@@ -22,11 +22,23 @@ class MediaFormat {
   });
 
   factory MediaFormat.fromJson(Map<String, dynamic> json) {
+    // HTML embeds and X often omit codecs for MP4s and HLS audio tracks.
+    // Like yt-dlp, distinguish an unknown codec from explicit "none".
+    final ext = _string(json['ext']);
+    final videoContainer = const {
+      'mp4',
+      'webm',
+      'mkv',
+      'mov',
+      'm4v',
+      'ogv',
+    }.contains(ext);
+    final unknown = videoContainer && json['url'] != null ? 'unknown' : null;
     return MediaFormat(
       formatId: _string(json['format_id']) ?? 'unknown',
-      ext: _string(json['ext']) ?? 'mp4',
-      videoCodec: _string(json['vcodec']),
-      audioCodec: _string(json['acodec']),
+      ext: ext ?? 'mp4',
+      videoCodec: _string(json['vcodec']) ?? unknown,
+      audioCodec: _string(json['acodec']) ?? unknown,
       width: _int(json['width']),
       height: _int(json['height']),
       fps: _double(json['fps']),
@@ -96,6 +108,7 @@ class MediaMetadata {
     this.description,
     this.thumbnailUrl,
     this.webpageUrl,
+    this.playlistIndex,
     this.duration,
     this.isLive = false,
     this.viewCount,
@@ -148,6 +161,7 @@ class MediaMetadata {
       description: _string(json['description']),
       thumbnailUrl: _string(json['thumbnail']) ?? _lastThumbnail(json),
       webpageUrl: webpageUrl,
+      playlistIndex: _int(json['playlist_index']),
       duration: _duration(json['duration']),
       isLive: json['is_live'] == true || json['live_status'] == 'is_live',
       viewCount: _int(json['view_count']),
@@ -165,6 +179,7 @@ class MediaMetadata {
   final String? description;
   final String? thumbnailUrl;
   final Uri? webpageUrl;
+  final int? playlistIndex;
   final Duration? duration;
   final bool isLive;
   final int? viewCount;

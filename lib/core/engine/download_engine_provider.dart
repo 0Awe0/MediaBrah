@@ -9,7 +9,7 @@ import 'yt_dlp_engine.dart';
 
 /// The extraction engine for the current platform.
 ///
-/// Both platforms use yt-dlp for supported YouTube links. Android handles
+/// Both platforms use yt-dlp for web pages. Android handles
 /// direct files through its local downloader.
 final downloadEngineProvider = Provider<DownloadEngine>((ref) {
   if (Platform.isWindows) {
@@ -18,7 +18,7 @@ final downloadEngineProvider = Provider<DownloadEngine>((ref) {
   if (Platform.isAndroid) {
     Future<YtDlpEngine>? prepared;
     return AndroidDownloadEngine(
-      prepareYouTubeEngine: () =>
+      prepareYtDlp: () =>
           prepared ??= prepareAndroidYtDlp().onError<Object>((error, stack) {
             prepared = null;
             Error.throwWithStackTrace(error, stack);

@@ -78,7 +78,7 @@ abstract final class MediaLinkParser {
     }
 
     final uri = _toUri(candidate);
-    if (uri == null || !uri.hasAuthority) {
+    if (uri == null || uri.host.isEmpty) {
       throw const FormatException(
         'That link is missing a site address. Try copying it again.',
       );
@@ -113,7 +113,7 @@ abstract final class MediaLinkParser {
     return MediaLink(
       raw: input.trim(),
       uri: cleaned,
-      source: _directFile.hasMatch(cleaned.path)
+      source: isDirectFile(cleaned)
           ? MediaSource.direct
           : MediaSource.web,
     );
@@ -149,6 +149,8 @@ abstract final class MediaLinkParser {
     if (uri.scheme != 'http' && uri.scheme != 'https') return null;
     return uri;
   }
+
+  static bool isDirectFile(Uri uri) => _directFile.hasMatch(uri.path);
 
   static bool isYouTubeHost(String host) {
     return host == 'youtu.be' ||

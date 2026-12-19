@@ -22,11 +22,13 @@ class PlayerPreferences {
     return value is num && value.isFinite ? value.toDouble().clamp(0, 1) : 1;
   }
 
-  String get fit {
+  String get fit => savedFit ?? 'contain';
+
+  String? get savedFit {
     final value = _store.read('videoPlayer')['fit'];
     return const ['contain', 'cover', 'fill'].contains(value)
         ? value as String
-        : 'contain';
+        : null;
   }
 
   bool get shuffle => _store.read('musicPlayer')['shuffle'] == true;

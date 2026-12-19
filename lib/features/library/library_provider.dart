@@ -28,7 +28,9 @@ final libraryScanDirectoriesProvider = FutureProvider<Set<String>>((ref) async {
   if (defaultDir != null && defaultDir.isNotEmpty) dirs.add(defaultDir);
   dirs.addAll(await DownloadPaths.androidScanDirectories());
   final prefDir = ref.watch(
-    appPreferencesProvider.select((preferences) => preferences.downloadDirectory),
+    appPreferencesProvider.select(
+      (preferences) => preferences.downloadDirectory,
+    ),
   );
   if (prefDir != null && prefDir.isNotEmpty) dirs.add(prefDir);
   return dirs;
@@ -250,7 +252,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
           (item.sourceUrl ?? '').trim().isNotEmpty;
       if (!hasSource) continue;
       if (item.title.trim().isEmpty) continue;
-      final key = item.sourceUrl ?? item.localPath;
+      // One post can produce several videos or separate audio/video files.
+      final key = item.localPath.isNotEmpty
+          ? _pathKey(item.localPath)
+          : item.sourceUrl ?? '';
       if (key.isEmpty) continue;
       if (seen.containsKey(key)) continue;
       seen[key] = item;
@@ -295,8 +300,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<void> add(MediaItem item) async {
     final repo = ref.read(libraryRepositoryProvider);
     if (item.localPath.trim().isNotEmpty) {
-      final ignored = _readIgnoredPaths()
-        ..remove(_pathKey(item.localPath));
+      final ignored = _readIgnoredPaths()..remove(_pathKey(item.localPath));
       _writeIgnoredPaths(ignored);
     }
     await repo.upsert(item);
@@ -307,12 +311,71 @@ class LibraryNotifier extends Notifier<LibraryState> {
     final repo = ref.read(libraryRepositoryProvider);
     final item = state.items.where((entry) => entry.id == id).firstOrNull;
     if (item != null && item.localPath.trim().isNotEmpty) {
-      final ignored = _readIgnoredPaths()
-        ..add(_pathKey(item.localPath));
+      final ignored = _readIgnoredPaths()..add(_pathKey(item.localPath));
       _writeIgnoredPaths(ignored);
     }
     await repo.delete(id);
     await _load();
+  }
+
+  bool _mediaPath(String path) =>
+      p.isAbsolute(path) &&
+      _isMediaExt(p.extension(path).toLowerCase().replaceFirst('.', ''));
+
+  /// Older versions recorded the paths of hidden files, not their metadata.
+  /// Show only files still on disk and not subsequently reimported.
+  Future<List<({String path, int bytes})>> removedFiles() async {
+    final indexed = state.items.map((item) => _pathKey(item.localPath)).toSet();
+    final files = <({String path, int bytes})>[];
+    for (final path in _readIgnoredPaths().difference(indexed)) {
+      if (!_mediaPath(path)) continue;
+      final stat = await FileStat.stat(path);
+      if (stat.type == FileSystemEntityType.file) {
+        files.add((path: path, bytes: stat.size));
+      }
+    }
+    files.sort((a, b) => b.bytes.compareTo(a.bytes));
+    return files;
+  }
+
+  /// A null id is only valid for a previously removed file. Never forget an
+  /// indexed tape when its drive is disconnected or deletion fails.
+  Future<void> deleteFromDevice(String path, {String? id}) async {
+    final repo = ref.read(libraryRepositoryProvider);
+    final key = _pathKey(path);
+    final indexed = state.items.where(
+      (item) => _pathKey(item.localPath) == key,
+    );
+    final allowed = id == null
+        ? indexed.isEmpty && _readIgnoredPaths().contains(key)
+        : indexed.length == 1 &&
+              indexed.single.id == id &&
+              state.isRevealed(indexed.single);
+    if (!allowed ||
+        !_mediaPath(path) ||
+        await FileSystemEntity.type(path, followLinks: false) !=
+            FileSystemEntityType.file) {
+      throw FileSystemException('Media file unavailable', path);
+    }
+
+    await ref.read(audioHandlerProvider)?.releaseFile(path);
+    if (ref.read(deckPlaybackProvider.exists)) {
+      final deck = ref.read(deckPlaybackProvider);
+      if (deck.current != null && _pathKey(deck.current!.localPath) == key) {
+        await deck.stop();
+      } else {
+        for (final item in deck.queue.where(
+          (item) => _pathKey(item.localPath) == key,
+        )) {
+          deck.removeFromQueue(item.id);
+        }
+      }
+    }
+    await File(path).delete();
+    if (id != null) await repo.delete(id);
+    final ignored = _readIgnoredPaths();
+    if (ignored.remove(key)) _writeIgnoredPaths(ignored);
+    if (ref.mounted) await _load();
   }
 
   /// Clears the saved index while leaving media files on disk.

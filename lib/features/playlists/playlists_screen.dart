@@ -17,14 +17,26 @@ import 'playlist_provider.dart';
 import 'choose_playlist_cover.dart';
 import 'smart_playlist_screen.dart';
 
-class PlaylistsScreen extends ConsumerStatefulWidget {
+class PlaylistsScreen extends StatelessWidget {
   const PlaylistsScreen({super.key});
 
   @override
-  ConsumerState<PlaylistsScreen> createState() => _PlaylistsScreenState();
+  Widget build(BuildContext context) => PageLayout.slivers(
+    sliverBuilder: (_) => const [PlaylistShelf(showPageHeader: true)],
+  );
 }
 
-class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
+/// The saved mixtapes shared by the Playlists screen and the Library.
+class PlaylistShelf extends ConsumerStatefulWidget {
+  const PlaylistShelf({super.key, this.showPageHeader = false});
+
+  final bool showPageHeader;
+
+  @override
+  ConsumerState<PlaylistShelf> createState() => _PlaylistShelfState();
+}
+
+class _PlaylistShelfState extends ConsumerState<PlaylistShelf> {
   final TextEditingController _nameController = TextEditingController();
 
   @override
@@ -79,10 +91,72 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
   Widget build(BuildContext context) {
     final c = context.cassette;
     final state = ref.watch(playlistProvider);
-    final library = ref.watch(libraryProvider);
+    final revealed = ref.watch(libraryProvider).revealed;
     final notifier = ref.read(playlistProvider.notifier);
 
-    return PageLayout(
+    return SliverMainAxisGroup(
+      slivers: [
+        if (widget.showPageHeader)
+          SliverToBoxAdapter(
+            child: _buildPageHeader(context, revealed, notifier),
+          ),
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: CassetteSpace.md),
+            child: SectionHeader(label: 'Your mixtapes'),
+          ),
+        ),
+        if (state.playlists.isEmpty)
+          SliverToBoxAdapter(
+            child: EmptyStateCard(
+              icon: Icons.queue_music_rounded,
+              iconColor: c.mustard,
+              title: 'Mixtape shelf is empty',
+              message: 'Group tapes into playlists and give each one a label.',
+              actionLabel: 'Create playlist',
+              onAction: _showCreateDialog,
+            ),
+          )
+        else
+          SliverList.builder(
+            itemCount: state.playlists.length,
+            itemBuilder: (context, index) {
+              final playlist = state.playlists[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: CassetteSpace.sm),
+                child: _PlaylistTile(
+                  playlist: playlist,
+                  items: notifier.resolveItems(playlist, revealed),
+                  onDelete: () => notifier.delete(playlist.id),
+                  onRename: () => _renameDialog(playlist),
+                  onCover: () => choosePlaylistCover(context, ref, playlist.id),
+                  onResetCover: () => choosePlaylistCover(
+                    context,
+                    ref,
+                    playlist.id,
+                    reset: true,
+                  ),
+                  onOpen: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PlaylistDetailScreen(playlist: playlist),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPageHeader(
+    BuildContext context,
+    List<MediaItem> revealed,
+    PlaylistNotifier notifier,
+  ) {
+    final c = context.cassette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
@@ -109,54 +183,24 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen> {
           icon: Icons.fiber_new_rounded,
           title: 'Recently added',
           subtitle: 'Last 20 tapes',
-          count: notifier.recentlyAdded(library.revealed).length,
+          count: notifier.recentlyAdded(revealed).length,
           onTap: () => _openSmart(context, SmartMixtape.recentlyAdded),
         ),
         _SmartPlaylistTile(
           icon: Icons.trending_up_rounded,
           title: 'Most played',
           subtitle: 'Your most-spun tapes',
-          count: notifier.mostPlayed(library.revealed).length,
+          count: notifier.mostPlayed(revealed).length,
           onTap: () => _openSmart(context, SmartMixtape.mostPlayed),
         ),
         _SmartPlaylistTile(
           icon: Icons.favorite_rounded,
           title: 'Favorites',
           subtitle: 'Tapes you love',
-          count: notifier.favorites(library.revealed).length,
+          count: notifier.favorites(revealed).length,
           onTap: () => _openSmart(context, SmartMixtape.favorites),
         ),
         const SizedBox(height: CassetteSpace.lg),
-        const SectionHeader(label: 'Your mixtapes'),
-        const SizedBox(height: CassetteSpace.md),
-        if (state.playlists.isEmpty)
-          EmptyStateCard(
-            icon: Icons.queue_music_rounded,
-            iconColor: c.mustard,
-            title: 'Mixtape shelf is empty',
-            message: 'Group tapes into playlists and give each one a label.',
-            actionLabel: 'Create playlist',
-            onAction: _showCreateDialog,
-          )
-        else
-          for (final playlist in state.playlists)
-            Padding(
-              padding: const EdgeInsets.only(bottom: CassetteSpace.sm),
-              child: _PlaylistTile(
-                playlist: playlist,
-                items: notifier.resolveItems(playlist, library.revealed),
-                onDelete: () => notifier.delete(playlist.id),
-                onRename: () => _renameDialog(playlist),
-                onCover: () => choosePlaylistCover(context, ref, playlist.id),
-                onResetCover: () =>
-                    choosePlaylistCover(context, ref, playlist.id, reset: true),
-                onOpen: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PlaylistDetailScreen(playlist: playlist),
-                  ),
-                ),
-              ),
-            ),
       ],
     );
   }

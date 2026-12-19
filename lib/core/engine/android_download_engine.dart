@@ -15,28 +15,24 @@ import 'mobile_ffmpeg.dart';
 import '../subtitles/subtitle_parser.dart';
 import '../subtitles/subtitle_writer.dart';
 
-/// Android downloader for YouTube and direct media URLs.
-///
-/// Supports YouTube video/audio extraction and direct media URLs. Audio is
-/// transcoded with FFmpeg Kit so the MP3 preset produces a real `.mp3` file.
-/// For other platforms, falls back to UnavailableEngine.
+/// Uses yt-dlp for web pages and a local HTTP downloader for direct files.
 class AndroidDownloadEngine implements DownloadEngine {
-  AndroidDownloadEngine({YoutubeExplode? youtube, this.prepareYouTubeEngine})
+  AndroidDownloadEngine({YoutubeExplode? youtube, this.prepareYtDlp})
     : _yt = youtube ?? YoutubeExplode();
 
   final YoutubeExplode _yt;
-  final Future<DownloadEngine> Function()? prepareYouTubeEngine;
+  final Future<DownloadEngine> Function()? prepareYtDlp;
 
   @override
   Future<String> version() async {
-    final prepare = prepareYouTubeEngine;
+    final prepare = prepareYtDlp;
     if (prepare == null) return 'youtube_explode_dart 3.1.0';
     return (await prepare()).version();
   }
 
   @override
   Future<String> updateEngine() async {
-    if (prepareYouTubeEngine != null) {
+    if (prepareYtDlp != null) {
       return 'The Android download engine updates with the app.';
     }
     return 'Using youtube_explode_dart (pure Dart, no native update needed)';
@@ -44,20 +40,10 @@ class AndroidDownloadEngine implements DownloadEngine {
 
   @override
   Future<MediaMetadata> fetchMetadata(Uri url, {bool playlist = false}) async {
-    if (_isYouTube(url)) {
-      final prepare = prepareYouTubeEngine;
-      if (prepare != null) {
-        return (await prepare()).fetchMetadata(url, playlist: playlist);
-      }
-      return _fetchYouTubeMetadata(url, playlist: playlist);
-    }
-    if (_isDirectMediaUrl(url)) {
-      return _fetchDirectMediaMetadata(url);
-    }
-    throw EngineException(
-      'This site is not supported on Android yet. '
-      'YouTube and direct media URLs work; other sites need the Windows engine.',
-    );
+    if (_useDirectDownloader(url)) return _fetchDirectMediaMetadata(url);
+    final prepare = prepareYtDlp;
+    if (prepare == null) return _fetchYouTubeMetadata(url, playlist: playlist);
+    return (await prepare()).fetchMetadata(url, playlist: playlist);
   }
 
   @override
@@ -74,63 +60,58 @@ class AndroidDownloadEngine implements DownloadEngine {
         'another download folder in Settings, then retry.',
       );
     }
-    if (_isYouTube(job.url)) {
-      final prepare = prepareYouTubeEngine;
-      if (prepare != null) {
-        final audio = _isAudioJob(job);
-        final taskId = job.taskId?.replaceAll(RegExp(r'[^a-zA-Z0-9-]'), '');
-        final suffix = taskId == null || taskId.isEmpty ? '%(id)s' : taskId;
-        return (await prepare()).startDownload(
-          DownloadJob(
-            url: job.url,
-            formatSelector: job.formatSelector,
-            outputTemplate: job.outputTemplate.replaceFirst(
-              '.%(ext)s',
-              ' [$suffix].%(ext)s',
-            ),
-            playlist: job.playlist,
-            extraArguments: [
-              '--no-overwrites',
-              if (audio && !job.extraArguments.contains('--extract-audio'))
-                '--extract-audio',
-              if (!audio) ...[
-                if (job.formatSelector != smallestVideoSelector) ...[
-                  '--format-sort',
-                  'res,vcodec:h264,vcodec:vp9,hdr:0,fps,acodec:aac',
-                ],
-                '--merge-output-format',
-                'mp4',
-                '--remux-video',
-                'mp4',
-              ],
-              ...job.extraArguments,
-            ],
-          ),
-        );
-      }
-      // Each session owns its client so pause/cancel can close the sockets
-      // without affecting other queued downloads.
+    if (_useDirectDownloader(job.url)) return _AndroidDirectSession(job);
+    final prepare = prepareYtDlp;
+    if (prepare == null) {
+      // Each session owns its client so cancellation only closes its sockets.
       return _AndroidYouTubeSession(job, YoutubeExplode());
     }
-    if (_isDirectMediaUrl(job.url)) {
-      return _AndroidDirectSession(job);
-    }
-    throw EngineException('Unsupported URL for download on Android');
+    final audio = _isAudioJob(job);
+    final taskId = job.taskId?.replaceAll(RegExp(r'[^a-zA-Z0-9-]'), '');
+    final suffix = taskId == null || taskId.isEmpty ? '%(id)s' : taskId;
+    // Social posts can use the entire caption as the title. Leave space
+    // for the task id, format id and temporary extensions in one filename.
+    final template = MediaLinkParser.isYouTubeHost(job.url.host)
+        ? job.outputTemplate
+        : job.outputTemplate.replaceFirst('%(title)s', '%(title).150B');
+    return (await prepare()).startDownload(
+      DownloadJob(
+        url: job.url,
+        formatSelector: job.formatSelector,
+        outputTemplate: template.replaceFirst('.%(ext)s', ' [$suffix].%(ext)s'),
+        playlist: job.playlist,
+        extraArguments: [
+          '--no-overwrites',
+          if (audio && !job.extraArguments.contains('--extract-audio'))
+            '--extract-audio',
+          if (!audio) ...[
+            if (job.formatSelector != smallestVideoSelector) ...[
+              '--format-sort',
+              'res,vcodec:h264,vcodec:vp9,hdr:0,fps,acodec:aac',
+            ],
+            '--merge-output-format',
+            'mp4',
+            '--remux-video',
+            'mp4',
+          ],
+          ...job.extraArguments,
+        ],
+      ),
+    );
   }
 
-  bool _isYouTube(Uri url) => MediaLinkParser.isYouTubeHost(url.host);
-
-  bool _isDirectMediaUrl(Uri url) {
-    final path = url.path.toLowerCase();
-    return path.endsWith('.mp3') ||
-        path.endsWith('.m4a') ||
-        path.endsWith('.aac') ||
-        path.endsWith('.flac') ||
-        path.endsWith('.ogg') ||
-        path.endsWith('.opus') ||
-        path.endsWith('.mp4') ||
-        path.endsWith('.mkv') ||
-        path.endsWith('.webm');
+  bool _useDirectDownloader(Uri url) {
+    if (url.host.isEmpty || !['http', 'https'].contains(url.scheme)) {
+      throw const EngineException('Use an HTTP or HTTPS media link.');
+    }
+    if (MediaLinkParser.isYouTubeHost(url.host)) return false;
+    if (MediaLinkParser.isDirectFile(url)) return true;
+    if (prepareYtDlp == null) {
+      throw const EngineException(
+        'The website download engine is unavailable.',
+      );
+    }
+    return false;
   }
 
   Future<MediaMetadata> _fetchYouTubeMetadata(

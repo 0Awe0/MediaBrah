@@ -355,9 +355,12 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       // Queue each chosen entry on its own so it gets independent progress,
       // retry handling and a reliable library import. This also keeps playlist
       // downloads working on Android, whose engine fetches one video per job.
+      // Embedded videos can all share the same page URL. Select by original
+      // yt-dlp index so each job saves only the chosen item, even on retry.
+      final indexed = !link.isYouTube;
       final urls = <Uri>[];
       for (final index in selected) {
-        final uri = _entryUri(link, entries[index]);
+        final uri = indexed ? link.uri : _entryUri(link, entries[index]);
         if (uri == null) {
           urls.clear();
           break;
@@ -375,7 +378,13 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
             thumbnailUrl: entry.thumbnailUrl ?? _metadata.thumbnailUrl,
             channel: entry.channelLabel,
             duration: entry.duration,
-            extraArguments: List<String>.of(extras),
+            extraArguments: [
+              ...extras,
+              if (indexed) ...[
+                '--playlist-items',
+                '${entry.playlistIndex ?? selected[i] + 1}',
+              ],
+            ],
             fetchLyrics:
                 _kind == DownloadKind.audio && _fetchLyrics && !_trimEnabled,
           );

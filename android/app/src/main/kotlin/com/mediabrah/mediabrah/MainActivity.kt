@@ -2,6 +2,7 @@ package com.mediabrah.mediabrah
 
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : AudioServiceFragmentActivity() {
     private val channelName = "mediabrah/native"
     private var shareChannel: MethodChannel? = null
+    private var orientationBeforeVideo: Int? = null
 
     companion object {
         // Retain shares across activity recreation until Dart consumes them.
@@ -132,11 +134,21 @@ class MainActivity : AudioServiceFragmentActivity() {
                     "setFullscreen" -> {
                         val controller = WindowCompat.getInsetsController(window, window.decorView)
                         val bars = WindowInsetsCompat.Type.systemBars()
-                        if (call.arguments == true) {
+                        if (call.argument<Boolean>("enabled") == true) {
+                            if (orientationBeforeVideo == null) {
+                                orientationBeforeVideo = requestedOrientation
+                            }
+                            requestedOrientation = if (call.argument<Boolean>("landscape") == true) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            }
                             controller.systemBarsBehavior =
                                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                             controller.hide(bars)
                         } else {
+                            orientationBeforeVideo?.let { requestedOrientation = it }
+                            orientationBeforeVideo = null
                             controller.show(bars)
                             controller.systemBarsBehavior =
                                 WindowInsetsControllerCompat.BEHAVIOR_DEFAULT

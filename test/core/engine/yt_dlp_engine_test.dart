@@ -204,6 +204,31 @@ void main() {
       },
     );
 
+    test('explains website access and extraction failures', () async {
+      for (final error in {
+        'Unsupported URL': 'No public video',
+        'No video could be found in this tweet': 'No public video',
+        'This video requires authentication': 'sign-in',
+        'This video is DRM protected': 'DRM',
+        'HTTP Error 403: Forbidden': 'blocked',
+      }.entries) {
+        final engine = YtDlpEngine(
+          executablePath: 'yt-dlp',
+          runner: (_) async => ProcessResult(0, 1, '', 'ERROR: ${error.key}'),
+        );
+        await expectLater(
+          engine.fetchMetadata(Uri.parse('https://example.org/post')),
+          throwsA(
+            isA<EngineException>().having(
+              (e) => e.message,
+              'message',
+              contains(error.value),
+            ),
+          ),
+        );
+      }
+    });
+
     test('surfaces stderr when the engine fails', () async {
       final engine = YtDlpEngine(
         executablePath: 'yt-dlp',

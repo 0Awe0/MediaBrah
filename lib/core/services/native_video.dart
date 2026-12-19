@@ -20,9 +20,15 @@ abstract final class NativeVideo {
     }
   }
 
-  static Future<void> setFullscreen(bool enabled) async {
+  static Future<void> setFullscreen(
+    bool enabled, {
+    required bool landscape,
+  }) async {
     try {
-      await _channel.invokeMethod<void>('setFullscreen', enabled);
+      await _channel.invokeMethod<void>('setFullscreen', {
+        'enabled': enabled,
+        'landscape': landscape,
+      });
     } catch (_) {}
   }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/media_item.dart' as model;
 import '../player/playback_order.dart';
@@ -58,6 +59,11 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     final track = _player.sequenceState.currentSource?.tag;
     return track is _Track ? track.item : null;
   }
+
+  List<String> get playbackOrder => [
+    for (final source in _player.sequenceState.effectiveSequence)
+      if (source.tag case final _Track track) track.item.id,
+  ];
 
   List<model.MediaItem> itemsIn(SequenceState state) => [
     for (final source in state.sequence)
@@ -280,6 +286,21 @@ class MediaBrahAudioHandler extends BaseAudioHandler with SeekHandler {
     });
     if (sequence.length > 1 && index >= 0) {
       await _player.removeAudioSourceAt(index);
+    }
+  });
+
+  /// Unlike queue editing, deleting a file can also remove the last track.
+  Future<void> releaseFile(String path) => _run(() async {
+    for (var i = _player.sequence.length - 1; i >= 0; i--) {
+      final track = _player.sequence[i].tag;
+      if (track is! _Track || !p.equals(track.item.localPath, path)) continue;
+      if (_player.currentIndex == i) await _player.pause();
+      if (_player.sequence.length == 1) {
+        await _player.stop();
+        await _player.clearAudioSources();
+      } else {
+        await _player.removeAudioSourceAt(i);
+      }
     }
   });
 

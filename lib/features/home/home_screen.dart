@@ -22,6 +22,7 @@ import '../../core/services/sound_service.dart';
 import '../library/library_provider.dart';
 import '../player/video_player_screen.dart';
 import '../player/music_player_screen.dart';
+import '../player/play_random_button.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -69,6 +70,7 @@ class HomeScreen extends ConsumerWidget {
         SpeechBubble(message: greeting, mood: mood),
         const SizedBox(height: CassetteSpace.md),
         const _PasteBar(),
+        const PlayRandomButton(),
         const SizedBox(height: CassetteSpace.xl),
         SectionHeader(
           label: 'Recent tapes',
